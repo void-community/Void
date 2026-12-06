@@ -32,6 +32,34 @@ public class SimpleMinecraftChannelBuilderService(ILogger<SimpleMinecraftChannel
 
         logger.LogTrace("Searching for channel builder for a {Player} player", player);
 
+        // A player that has its channel sent its handshake to the builder that built it. Another builder, as the player has after the
+        // plugin of that one unloaded, has no handshake to read, and asks the protocols which of them plays the player.
+        var handshake = player.Context.Channel is null ? await ReadHandshakeAsync(player, cancellationToken) : Memory<byte>.Empty;
+
+        var searchProtocolCodec = new SearchChannelBuilderEvent(player, handshake);
+        await events.ThrowAsync(searchProtocolCodec, cancellationToken);
+
+        if (searchProtocolCodec.Result is not null)
+        {
+            _builder = searchProtocolCodec.Result;
+        }
+        else
+        {
+            _builder = FallbackBuilder;
+            IsFallbackBuilder = true;
+
+            if (handshake.IsEmpty)
+                logger.LogTrace("No protocol plays a {Player} player any more", player);
+            else
+                logger.LogWarning("Channel builder not found for a {Player} player", player);
+        }
+
+        _buffer = searchProtocolCodec.Buffer;
+        _executed = true;
+    }
+
+    private static async ValueTask<Memory<byte>> ReadHandshakeAsync(IPlayer player, CancellationToken cancellationToken)
+    {
         var stream = player.Client.GetStream();
         var buffer = new byte[MaxHandshakeSize];
 
@@ -49,22 +77,7 @@ public class SimpleMinecraftChannelBuilderService(ILogger<SimpleMinecraftChannel
         if (length <= 0)
             throw new EndOfStreamException($"No handshake data is read data from {player}.");
 
-        var searchProtocolCodec = new SearchChannelBuilderEvent(player, buffer.AsMemory(0, length));
-        await events.ThrowAsync(searchProtocolCodec, cancellationToken);
-
-        if (searchProtocolCodec.Result is not null)
-        {
-            _builder = searchProtocolCodec.Result;
-        }
-        else
-        {
-            _builder = FallbackBuilder;
-            IsFallbackBuilder = true;
-            logger.LogWarning("Channel builder not found for a {Player} player", player);
-        }
-
-        _buffer = searchProtocolCodec.Buffer;
-        _executed = true;
+        return buffer.AsMemory(0, length);
     }
 
     public async ValueTask<INetworkChannel> BuildPlayerChannelAsync(IPlayer player, CancellationToken cancellationToken = default)

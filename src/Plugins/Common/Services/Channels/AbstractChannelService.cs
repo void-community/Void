@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using System.Net.Sockets;
 using Void.Minecraft.Network;
+using Void.Minecraft.Players.Extensions;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Channels;
 using Void.Proxy.Api.Network;
@@ -19,6 +20,15 @@ public abstract class AbstractChannelService : IPluginCommonService
     [Subscribe]
     public async ValueTask OnSearchChannelBuilder(SearchChannelBuilderEvent @event, CancellationToken cancellationToken)
     {
+        // A player that already plays sends no handshake again, and the protocol that plays it builds the channels of the servers it joins
+        if (@event.Buffer.IsEmpty)
+        {
+            if (@event.Player.IsMinecraft && IsSupportedVersion(@event.Player.ProtocolVersion))
+                @event.Result = ChannelBuilderAsync;
+
+            return;
+        }
+
         if (!IsSupportedHandshake(@event.Buffer, out var protocolVersion))
             return;
         
@@ -29,6 +39,8 @@ public abstract class AbstractChannelService : IPluginCommonService
     }
 
     protected abstract bool IsSupportedHandshake(Memory<byte> memory, [MaybeNullWhen(false)] out ProtocolVersion protocolVersion);
+
+    protected abstract bool IsSupportedVersion(ProtocolVersion protocolVersion);
 
     private async ValueTask<INetworkChannel> ChannelBuilderAsync(IPlayer player, Side side, NetworkStream stream, CancellationToken cancellationToken)
     {

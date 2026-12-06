@@ -60,6 +60,11 @@ public class ChannelService : AbstractChannelService
             @event.Link.PlayerChannel.Resume();
     }
 
+    protected override bool IsSupportedVersion(ProtocolVersion protocolVersion)
+    {
+        return Plugin.SupportedVersions.Contains(protocolVersion);
+    }
+
     protected override bool IsSupportedHandshake(Memory<byte> memory, [MaybeNullWhen(false)] out ProtocolVersion protocolVersion)
     {
         try

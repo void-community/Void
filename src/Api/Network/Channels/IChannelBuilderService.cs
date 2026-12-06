@@ -14,7 +14,8 @@ public interface IChannelBuilderService
     public bool IsFallbackBuilder { get; }
 
     /// <summary>
-    /// Reads the player's initial data and asks channel-discovery listeners to select a builder.
+    /// Reads the player's initial data and asks channel-discovery listeners to select a builder. A player that already has its channel has
+    /// no initial data left to read, and the listeners are asked without it.
     /// </summary>
     /// <param name="player">The player whose protocol and builder are being discovered.</param>
     /// <param name="cancellationToken">A token used to cancel initial network I/O and event processing.</param>
