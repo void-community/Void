@@ -12,10 +12,10 @@ using Microsoft.Diagnostics.Tracing.Parsers.Clr;
 namespace Void.Proxy.Plugins.Retention;
 
 /// <summary>
-/// Finds what keeps an unloaded plugin alive from a snapshot of the heap that the runtime sends over EventPipe, for a runtime that has no
-/// createdump or DAC to read its memory with, as on Android. The snapshot tells the objects, their types and which objects reference which, but
-/// not through which fields, so the chains tell the types they pass through. The proxy takes the snapshot of itself, which tells the types by
-/// their handles, so the proxy names them.
+/// Finds what keeps an unloaded plugin alive from a heap snapshot that the runtime sends over EventPipe. It is used where the runtime has no
+/// createdump or DAC to read its memory, as on Android. The snapshot lists the objects, their types, and which object references which.
+/// It doesn't say through which fields, so the chains show only the types they pass through. The proxy takes the snapshot of itself.
+/// The snapshot gives types as handles, and the proxy turns the handles into names.
 /// </summary>
 internal static class PluginRetentionSnapshot
 {
@@ -26,7 +26,7 @@ internal static class PluginRetentionSnapshot
     private const int LoaderAllocatorStaticsDepth = 3;
     private static readonly TimeSpan SnapshotTimeout = TimeSpan.FromMinutes(1);
 
-    /// <summary>Describes the chains of references that keep the plugin alive, as <see cref="PluginRetentionAnalyzer" /> writes them.</summary>
+    /// <summary>Describes the chains of references that keep the plugin alive, in the format <see cref="PluginRetentionAnalyzer" /> writes.</summary>
     /// <param name="plugin">A weak handle to a type of the plugin or to its load context.</param>
     public static async ValueTask<string> DescribeAsync(GCHandle plugin, CancellationToken cancellationToken)
     {
@@ -79,7 +79,7 @@ internal static class PluginRetentionSnapshot
         return new PluginRetentionChain.TypeLink(RuntimeName(type), assembly, type.Assembly.IsCollectible ? assembly : null);
     }
 
-    // The snapshot tells types by their handles, which name them in this process only.
+    // The snapshot gives types as handles. A handle names a type only inside this process.
     private static Type? ResolveType(Dictionary<ulong, Type?> types, ulong handle)
     {
         if (types.TryGetValue(handle, out var type))
@@ -98,7 +98,8 @@ internal static class PluginRetentionSnapshot
         return type;
     }
 
-    // Names a type as the runtime names it, the way the analyzer of a dump reads the names, which nests a type in its generic declaring type.
+    // Names a type the way the runtime does, because the dump analyzer reads names that way. A nested type goes inside its generic
+    // declaring type.
     private static string RuntimeName(Type type)
     {
         if (type.IsArray && type.GetElementType() is { } elementType)
@@ -130,7 +131,7 @@ internal static class PluginRetentionSnapshot
         return builder.ToString();
     }
 
-    // The runtime collects the heap as the session starts, and tells each object it marks.
+    // The runtime collects the heap when the session starts, and reports each object it marks.
     private static Heap Collect(int processId)
     {
         var client = new DiagnosticsClient(processId);
@@ -150,14 +151,14 @@ internal static class PluginRetentionSnapshot
                 collection = data.Count;
         };
 
-        // The session stops once the collection that took the snapshot ends, which another thread does while this one reads its events
+        // Stop the session when the collection that took the snapshot ends. Another thread does that while this thread reads the events.
         source.Clr.GCStop += data =>
         {
             if (data.Count == collection && Interlocked.Exchange(ref stopping, 1) is 0)
                 Task.Run(session.Stop);
         };
 
-        // Edges come in the order of the objects they leave from, so an object's first edge follows the edges of the objects before it
+        // Edges arrive in the order of the objects they start from. So an object's first edge comes right after the edges of the objects before it.
         source.Clr.GCBulkNode += data =>
         {
             for (var index = 0; index < data.Count; index++)
@@ -180,7 +181,7 @@ internal static class PluginRetentionSnapshot
             {
                 var root = data.Values(index);
 
-                // A weak handle keeps nothing alive
+                // A weak handle keeps nothing alive.
                 if (root.GCRootFlag.HasFlag(GCRootFlags.WeakRef))
                     continue;
 
@@ -216,8 +217,8 @@ internal static class PluginRetentionSnapshot
         return heap;
     }
 
-    // Searches from all roots at once, so each object of the plugin is reached the shortest way, and stops at the first object of the plugin on
-    // a way, as the plugin's references among its own objects go when it does.
+    // Searches from all roots at once, so each object of the plugin is reached by the shortest path. A path stops at the first object of
+    // the plugin, because references between the plugin's own objects disappear together with the plugin.
     private static IEnumerable<((string Kind, string? First) Origin, List<ulong> Path)> FindPaths(Heap heap, Dictionary<ulong, Type?> types, Assembly plugin)
     {
         var parents = new Dictionary<ulong, ulong>();
@@ -225,7 +226,7 @@ internal static class PluginRetentionSnapshot
         var queue = new Queue<ulong>();
         var dependents = heap.DependentEdges.ToLookup(edge => edge.Key, edge => edge.Value);
 
-        // Static fields name the root best, so they're searched from first
+        // Static fields give the best name for a root, so search from them first.
         foreach (var root in heap.Roots.OrderBy(root => root.Kind is StaticFieldRoot ? 0 : 1))
         {
             if (!heap.Nodes.TryGetValue(root.Address, out var rootNode) || origins.ContainsKey(root.Address))
@@ -237,8 +238,8 @@ internal static class PluginRetentionSnapshot
             {
                 var declaringTypes = FindDeclaringTypes(fieldName, ResolveType(types, root.FieldType) ?? ResolveType(types, rootNode.Type));
 
-                // The plugin's own static fields go with it, and one the plugin declares too may be the plugin's, as the static fields that cache
-                // the lambdas of each assembly are
+                // The plugin's own static fields disappear together with the plugin. A static field that the plugin declares too may belong to the
+                // plugin, such as the static fields that cache the lambdas of each assembly.
                 if (declaringTypes.Any(type => type.Assembly == plugin))
                     continue;
 
@@ -260,7 +261,7 @@ internal static class PluginRetentionSnapshot
                 continue;
             }
 
-            // A loader allocator keeps the static fields of its plugin's types, which lead to that plugin's own objects only
+            // A loader allocator keeps the static fields of its plugin's types. They lead only to objects of that same plugin.
             if (type?.FullName is LoaderAllocatorTypeName)
                 continue;
 
@@ -278,8 +279,8 @@ internal static class PluginRetentionSnapshot
         }
     }
 
-    // The loader allocator of the plugin, which a reference to a type of the plugin keeps, holds the static fields of the plugin's types a few
-    // arrays away, which hold objects of the plugin.
+    // Tells whether this is the plugin's loader allocator. A reference to a type of the plugin keeps it. A few arrays away, it holds the
+    // static fields of the plugin's types, and those hold objects of the plugin.
     private static bool IsPluginLoaderAllocator(Heap heap, ulong loaderAllocator, Dictionary<ulong, Type?> types, Assembly plugin)
     {
         var level = new List<ulong> { loaderAllocator };
@@ -324,7 +325,7 @@ internal static class PluginRetentionSnapshot
         return origins[path[0]];
     }
 
-    // The snapshot tells a static field by its name and its declared type only, which few loaded types declare a static field of.
+    // The snapshot gives a static field only by its name and its declared type. Few loaded types declare such a static field.
     private static List<Type> FindDeclaringTypes(string fieldName, Type? fieldType)
     {
         var declaringTypes = new List<Type>();
@@ -357,7 +358,7 @@ internal static class PluginRetentionSnapshot
 
     private readonly record struct HeapNode(ulong Type, int FirstEdge, int EdgeCount);
 
-    // A static field is told by its name and its declared type
+    // A static field is known by its name and its declared type.
     private readonly record struct HeapRoot(ulong Address, string Kind, string? FieldName, ulong FieldType);
 
     private sealed class Heap

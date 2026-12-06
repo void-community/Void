@@ -60,10 +60,10 @@ public interface IPluginService
     /// <param name="name">The exact name of the plugin, such as <c>Void.Proxy.Plugins.Essentials.dll</c>.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     /// <exception cref="InvalidOperationException">
-    ///     The plugin is already loaded, or no plugin has that name. Of concurrent loads of one name, all but one throw.
+    ///     The plugin is already loaded, or no plugin has that name. When several loads of one name run at once, all but one throw.
     /// </exception>
     /// <exception cref="Exception">
-    ///     The plugin's assembly couldn't be read, or it failed to load. The plugin isn't kept then, and can be loaded again.
+    ///     The plugin's assembly couldn't be read, or the plugin failed to load. The plugin isn't kept in that case, and can be loaded again.
     /// </exception>
     ValueTask LoadPluginAsync(string name, CancellationToken cancellationToken = default);
 
@@ -71,28 +71,28 @@ public interface IPluginService
     ///     Unloads every loaded plugin.
     /// </summary>
     /// <param name="cancellationToken">
-    ///     A token to cancel the wait for the plugins to be collected. Plugins that began to unload unload regardless.
+    ///     A token to cancel the wait for the plugins to be collected. Plugins that have started to unload still finish unloading.
     /// </param>
     ValueTask UnloadPluginsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     Unloads the plugin with the given name: fires <c>PluginUnloadingEvent</c> and <c>PluginUnloadedEvent</c> for every
-    ///     <see cref="IPlugin" /> implementation it contains, cancels the plugin's cancellation token, and unloads its assemblies,
-    ///     waiting up to 10 seconds until nothing references the plugin's types or objects any more.
+    ///     Unloads the plugin with the given name. It fires <c>PluginUnloadingEvent</c> and <c>PluginUnloadedEvent</c> for every
+    ///     <see cref="IPlugin" /> implementation the plugin contains, cancels the plugin's cancellation token, and unloads its assemblies.
+    ///     Then it waits up to 10 seconds until nothing references the plugin's types or objects any more.
     /// </summary>
     /// <remarks>
-    ///     A plugin that something still references after that refuses to unload, and the exception tells what references
-    ///     it: each chain of references, by type and field, from a static field, a thread or a handle to the plugin. It
-    ///     leaves <see cref="Names" /> once nothing references it any more. A listener that fails one of the events is
-    ///     logged, and doesn't stop the unload.
+    ///     If something still references the plugin after that, the plugin refuses to unload. The exception then tells what references
+    ///     it: each chain of references, by type and field, from a static field, a thread or a handle to the plugin. The plugin
+    ///     leaves <see cref="Names" /> once nothing references it any more. When a listener fails one of the events, the failure is
+    ///     logged and the unload continues.
     /// </remarks>
     /// <param name="name">The name of the plugin to unload, as returned by <see cref="Names" />.</param>
     /// <param name="cancellationToken">
-    ///     A token to cancel the wait for the plugin to be collected. A plugin that began to unload unloads regardless.
+    ///     A token to cancel the wait for the plugin to be collected. A plugin that has started to unload still finishes unloading.
     /// </param>
     /// <exception cref="Exception">
     ///     Thrown when the plugin is not found, is still loading, is already unloading or unloaded, or refuses to unload within the
-    ///     timeout. Of concurrent unloads of one plugin, all but one throw.
+    ///     timeout. When several unloads of one plugin run at once, all but one throw.
     /// </exception>
     ValueTask UnloadPluginAsync(string name, CancellationToken cancellationToken = default);
 }

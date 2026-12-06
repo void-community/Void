@@ -303,8 +303,8 @@ public static class PlayerExtensions
         }
     }
 
-    // Returns the loaded plugin that T belongs to. Returns null when that plugin has already unloaded, which happens when one of its
-    // listeners is still running at that moment; there is nothing left to register its packets with, so callers skip the registration.
+    // Returns the loaded plugin that T belongs to. Returns null when that plugin has already unloaded. This happens when one of its
+    // listeners is still running at that moment. Nothing is left to register the packets with, so callers skip the registration.
     // Still throws for a type that never belonged to a plugin.
     private static IPlugin? FindPlugin<T>(IPlayer player)
     {

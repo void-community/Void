@@ -28,25 +28,26 @@ public class WeakPluginContainer
     public IEnumerable<IPlugin> Plugins => GetReferences();
 
     /// <summary>
-    /// Gets the plugins of the container that are still alive, which those of a container that unloads stop being as it's collected.
+    /// Gets the plugins of the container that are still alive. The plugins of an unloading container stop being alive when they are collected.
     /// </summary>
     public IEnumerable<IPlugin> AlivePlugins => _references.Snapshot.Select(reference => reference.TryGetTarget(out var plugin) ? plugin : null).OfType<IPlugin>();
     public bool IsAlive => _references.Snapshot.All(plugin => plugin.TryGetTarget(out _));
     public PluginAssemblyLoadContext Context { get; }
 
     /// <summary>
-    /// Gets whether the container started to unload, and is still referenced, as a container that refused to unload is.
+    /// Gets whether the container has started to unload and is still referenced. A container that refused to unload stays in this state.
     /// </summary>
     public bool IsUnloading => _state is State.Unloading;
 
     /// <summary>
-    /// Gets whether the container started to unload and none of its plugins is alive any more, whether or not anything waited to see it.
+    /// Gets whether the container has started to unload and none of its plugins is alive any more. It doesn't matter whether anything waited
+    /// for that.
     /// </summary>
     public bool IsUnloaded => IsUnloading && !AlivePlugins.Any();
     public CancellationTokenSource CancellationTokenSource { get; } = new();
 
     /// <summary>
-    /// Marks the plugins of the container as loaded, after which the container can be unloaded.
+    /// Marks the plugins of the container as loaded. Only then can the container be unloaded.
     /// </summary>
     public void MarkLoaded()
     {
@@ -54,9 +55,9 @@ public class WeakPluginContainer
     }
 
     /// <summary>
-    /// Claims the container for unloading, which one caller can, once its plugins are loaded.
+    /// Claims the container for unloading. Only one caller can claim it, and only after its plugins are loaded.
     /// </summary>
-    /// <returns><see langword="true" /> for the caller that claimed it; <see langword="false" /> while it loads, or once another caller claimed it.</returns>
+    /// <returns><see langword="true" /> for the caller that claimed it; <see langword="false" /> while it is loading, or after another caller claimed it.</returns>
     public bool TryBeginUnload()
     {
         if (Interlocked.CompareExchange(ref _state, State.Unloading, State.Loaded) is not State.Loaded)

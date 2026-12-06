@@ -9,7 +9,7 @@
 public interface ICommandSource
 {
     /// <summary>
-    /// Sends a message to the source where it reads it, such as the chat of a player or the log of the console.
+    /// Sends a message to the source, to the place where the source reads messages: the chat for a player, the log for the console.
     /// </summary>
     /// <param name="message">The message to send.</param>
     /// <param name="cancellationToken">Token used to cancel sending.</param>

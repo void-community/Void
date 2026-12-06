@@ -63,7 +63,7 @@ public static class NetworkTransformations
                 RegisterMappings<NbtDisconnectPacket>(link, PlayDisconnect.SelectMany(playDisconnect => playDisconnect.Mappings));
                 break;
             case Phase.Configuration:
-                // Players are disconnected while they configure too, with the reason as JSON before 1.20.3
+                // Players can also be disconnected during configuration. Before 1.20.3 the reason is sent as JSON.
                 ArgumentNullException.ThrowIfNull(link);
                 RegisterMappings<NbtDisconnectPacket>(link, PlayDisconnect.SelectMany(playDisconnect => playDisconnect.Mappings));
                 break;

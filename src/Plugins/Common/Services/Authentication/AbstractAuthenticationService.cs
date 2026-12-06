@@ -176,8 +176,8 @@ public abstract class AbstractAuthenticationService(IEventService events, IPlaye
         if (channel.IsPausedRead)
             channel.Resume(Operation.Read);
 
-        // The player's handshake may be read already, as the search for its protocol does, or its channel may not read one, and then the
-        // player is closed without why
+        // The reason can't always be sent. The player's handshake may already be read, as the search for its protocol reads it. Or the
+        // player's channel may not read handshakes at all. In both cases the player is closed without a reason.
         if (!channel.TryGet<IMinecraftPacketMessageStream>(out var stream) || !stream.Registries.PacketIdSystem.Contains<HandshakePacket>())
             return;
 

@@ -17,23 +17,23 @@ namespace Void.IntegrationTests.Infrastructure.Harness;
 /// </summary>
 internal static class ModLoaderFixes
 {
-    /// <summary>Where a game or server finds the agent in its container.</summary>
+    /// <summary>The path of the agent inside the container of a game or a server.</summary>
     public const string ContainerPath = "/opt/modloaderfixes/modloaderfixes.jar";
 
-    // The Java agent of the latest release, a jar that loads with -javaagent on every architecture, which GitHub serves through its releases and
-    // its API, whose front ends are down apart
+    // The Java agent of the latest release. It is a jar that loads with -javaagent on every architecture. GitHub serves it through its
+    // releases and through its API. The two have separate front ends, so one can be down while the other works.
     private const string AssetName = "modloaderfixes.jar";
     private static readonly Uri Url = new($"https://github.com/void-community/ModLoaderFixes/releases/latest/download/{AssetName}");
     private static readonly Uri LatestRelease = new("https://api.github.com/repos/void-community/ModLoaderFixes/releases/latest");
 
-    // GitHub's release downloads are sometimes down for longer than a test waits for a server, so a run downloads the agent once, and waits for
-    // it for longer, rather than every container downloading it as it starts
+    // GitHub's release downloads are sometimes down for longer than a test waits for a server. So a run downloads the agent once, and
+    // waits longer for it. Otherwise every container would download it when it starts.
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan AttemptTimeout = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(15);
     private static readonly Lazy<Task<byte[]>> Agent = new(DownloadAsync);
 
-    /// <summary>Copies the agent into a container, whose game or server then loads it.</summary>
+    /// <summary>Copies the agent into a container. The game or server in the container then loads it.</summary>
     public static async Task<ContainerBuilder> AddToAsync(ContainerBuilder builder, CancellationToken cancellationToken)
     {
         var agent = await Agent.Value.WaitAsync(cancellationToken);
@@ -45,7 +45,7 @@ internal static class ModLoaderFixes
         using var httpClient = new HttpClient { Timeout = AttemptTimeout };
         using var timeout = new CancellationTokenSource(DownloadTimeout);
 
-        // GitHub's API asks every request to tell what makes it
+        // GitHub's API requires every request to say which client sends it.
         httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Void.IntegrationTests");
 
         for (var attempt = 1; !timeout.IsCancellationRequested; attempt++)

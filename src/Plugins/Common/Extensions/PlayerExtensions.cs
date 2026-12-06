@@ -18,8 +18,8 @@ namespace Void.Proxy.Plugins.Common.Extensions;
 public static class PlayerExtensions
 {
     /// <summary>
-    /// Gets the bundles of the player that a protocol plugin keeps. Every protocol plugin keeps its own for each player, and which of them the
-    /// player's services find first changes as plugins load and unload, so the protocol that tells bundles apart asks its own.
+    /// Gets the player's bundles that a given protocol plugin keeps. Every protocol plugin keeps its own bundles for each player. Which of them
+    /// the player's services return first changes as plugins load and unload. So a protocol that needs its bundles asks for its own.
     /// </summary>
     public static IBundleService GetBundles(this IPlayer player, System.Reflection.Assembly protocolAssembly)
     {

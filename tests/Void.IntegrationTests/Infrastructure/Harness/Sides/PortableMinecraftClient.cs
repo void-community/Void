@@ -48,7 +48,7 @@ public record PortableMinecraftClient(IContainer Container, HttpClient HttpClien
         return await Container.ReadLogsAsync(since, cancellationToken);
     }
 
-    /// <summary>Starts a client, every game of which loads <see cref="ModLoaderFixes" />.</summary>
+    /// <summary>Starts a client. Every game of the client loads <see cref="ModLoaderFixes" />.</summary>
     public static async Task<PortableMinecraftClient> CreateAsync(CancellationToken cancellationToken = default)
     {
         var image = Environment.GetEnvironmentVariable("VOID_CLIENT_IMAGE");
@@ -98,7 +98,7 @@ public record PortableMinecraftClient(IContainer Container, HttpClient HttpClien
         private const string ThreadDumpHeader = "Full thread dump";
         private const int ThreadDumps = 3;
         private static readonly TimeSpan ThreadDumpInterval = TimeSpan.FromSeconds(5);
-        // Longer than the client's own limit of 5 minutes to install a game, so an install that stalls fails with the client's report of it
+        // Longer than the client's own limit of 5 minutes for installing a game. So a stalled install fails with the client's own report.
         private static readonly TimeSpan ReadyTimeout = TimeSpan.FromMinutes(7);
 
         private ApiProblemDetails? _lastPlayersProblem;
@@ -224,7 +224,7 @@ public record PortableMinecraftClient(IContainer Container, HttpClient HttpClien
             await EnsureSuccessAsync(response, $"Disconnecting {GameName}", cancellationToken);
         }
 
-        /// <summary>Waits until the server the game plays on removes it, and fails unless the game shows <paramref name="expectedReason"/> as why.</summary>
+        /// <summary>Waits until the server the game plays on removes the game. Fails unless the game shows <paramref name="expectedReason"/> as the reason.</summary>
         public async Task ExpectKickAsync(string expectedReason, CancellationToken cancellationToken = default)
         {
             var status = await ReadStatusAsync(cancellationToken);
@@ -406,7 +406,7 @@ public record PortableMinecraftClient(IContainer Container, HttpClient HttpClien
         }
 
         // A JVM writes where each of its threads is, and which locks they hold, to its output on SIGQUIT, so a game that hangs shows where.
-        // Dumps some seconds apart tell a thread that is stuck, which stays where it was, from one that is only slow.
+        // Takes several dumps a few seconds apart. A stuck thread stays in the same place in all of them. A slow thread moves.
         internal async Task TryDumpThreadsAsync()
         {
             try
@@ -424,7 +424,7 @@ public record PortableMinecraftClient(IContainer Container, HttpClient HttpClien
                 // The JVM writes the dump on a thread of its own after the signal.
                 await Task.Delay(TimeSpan.FromSeconds(2));
 
-                // The file starts with the game's command line, which holds the client agent's token, so only the dumps are kept.
+                // The file starts with the game's command line, which contains the client agent's token. So only the dumps are kept.
                 var output = await TryReadJvmOutputAsync();
                 var dumpStart = output.IndexOf(ThreadDumpHeader, Math.Min(dumpedBefore, output.Length), StringComparison.Ordinal);
 
@@ -438,7 +438,7 @@ public record PortableMinecraftClient(IContainer Container, HttpClient HttpClien
                 var dump = WebUtility.HtmlDecode(string.Join('\n', output[dumpStart..].Split('\n').Where(line => !line.StartsWith('<'))));
                 var dumpPath = Path.Combine(WorkingDirectory, "threads.log");
 
-                // The dumps of a game add up, as one taken while the game took long tells more than the one taken once its test failed
+                // The dumps of a game are appended to one file. A dump taken while the game was slow says more than one taken after its test failed.
                 Directory.CreateDirectory(WorkingDirectory);
                 await File.AppendAllTextAsync(dumpPath, $"Dumped at {DateTime.UtcNow:HH:mm:ss}:\n{dump}\n", Timeouts.StepTimeoutToken);
                 await LogAsync($"Dumped {GameName} threads into {dumpPath}", CancellationToken.None);
@@ -449,7 +449,7 @@ public record PortableMinecraftClient(IContainer Container, HttpClient HttpClien
             }
         }
 
-        // A game that never started, such as one whose install stalled, has written no output
+        // A game that never started, for example because its install stalled, has written no output.
         private async Task<string> TryReadJvmOutputAsync()
         {
             try

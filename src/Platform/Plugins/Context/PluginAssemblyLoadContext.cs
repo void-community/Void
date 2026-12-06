@@ -13,13 +13,13 @@ public class PluginAssemblyLoadContext : AssemblyLoadContext
 
     /// <summary>
     /// The plugin assembly, until the context starts unloading. The runtime keeps an unloading context alive until its assemblies are
-    /// collected, so a context that kept its assembly would never unload.
+    /// collected. So a context that kept a reference to its assembly would never unload.
     /// </summary>
     public Assembly? PluginAssembly { get; private set; }
 
     /// <summary>
-    /// Gets whether the context's container started to unload, from before its plugins are told, so services that keep what plugins give
-    /// them take nothing more from the plugin meanwhile.
+    /// Gets whether the context's container has started to unload. It becomes true before the plugins are notified. Services that keep
+    /// things a plugin gives them use it to accept nothing more from that plugin.
     /// </summary>
     public bool IsUnloading => _unloading;
 

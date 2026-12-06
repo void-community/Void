@@ -184,7 +184,7 @@ public class NetworkTransformationsTests
     [Fact]
     public void DecodePacket_ConfigurationDisconnectOf1_20_2_ReadsReasonWrittenAsJson()
     {
-        // Servers of 1.20.2 write the reason they disconnect a configuring player for as JSON, as games read it as NBT only from 1.20.3
+        // A 1.20.2 server writes the reason for disconnecting a configuring player as JSON. Games read it as NBT only from 1.20.3.
         var protocolVersion = ProtocolVersion.MINECRAFT_1_20_2;
         var serverPacketStream = new MinecraftPacketMessageStream();
         using var serverChannel = new SimpleMinecraftChannel(serverPacketStream);

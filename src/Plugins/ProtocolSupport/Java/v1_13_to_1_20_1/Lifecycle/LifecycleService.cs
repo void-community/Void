@@ -49,7 +49,8 @@ public class LifecycleService(ILogger<LifecycleService> logger, IEventService ev
 
         if (await player.IsPlayingAsync(cancellationToken))
         {
-            // A player in the middle of a bundle handles nothing until the bundle ends, so the kick would wait in it until the player is gone
+            // A player in the middle of a bundle handles nothing until the bundle ends. The kick would wait inside the bundle until the
+            // player is gone. So end the bundle first.
             if (player.GetBundles(GetType().Assembly).IsActivated)
                 await channel.SendPacketAsync(new BundleDelimiterPacket(), cancellationToken);
 

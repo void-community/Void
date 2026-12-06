@@ -3,29 +3,30 @@ using Microsoft.Diagnostics.Runtime;
 namespace Void.Proxy.Plugins.Retention;
 
 /// <summary>
-/// Finds what keeps an unloaded plugin alive in a dump of the proxy, from a weak handle to one of the plugin's types or to its load context: each
-/// chain of references from a root of the heap to the plugin's loader allocator, which lives as long as anything references a type or an object
-/// of the plugin, or to the load context, which outlives the plugin's types while anything references it or an object of the plugin.
+/// Finds what keeps an unloaded plugin alive, in a dump of the proxy. It starts from a weak handle to one of the plugin's types or to its
+/// load context. It reports each chain of references from a heap root to the plugin's loader allocator or to its load context.
+/// The loader allocator lives as long as anything references a type or an object of the plugin. The load context can live longer than the
+/// plugin's types, while something references the context or an object of the plugin.
 /// </summary>
 internal static class PluginRetentionAnalyzer
 {
     private const int MaximumChains = 8;
     private const int MaximumFrames = 12;
 
-    // Threads that wait for work, which tell nothing of what stops a plugin's code from being freed
+    // Frames of threads that only wait for work. They say nothing about why a plugin's code isn't freed.
     private static readonly string[] IdleFrames = ["WaitHandle.", "LowLevelLifoSemaphore", "Monitor.Wait", "Thread.Sleep", "WaitForSocketEvents", "SpinThenBlockingWait", "ManualResetEventSlim.Wait", "SemaphoreSlim.Wait", "PortableThreadPool+GateThread", "WaitSubsystem", "LowLevelMonitor"];
     private const string RuntimeTypeName = "System.RuntimeType";
     private static readonly TimeSpan SearchTimeout = TimeSpan.FromMinutes(1);
 
-    /// <summary>The line after the chains that the same chains follow, as the runtime names their frames.</summary>
+    /// <summary>The line between the chains and the same chains written with the runtime's own frame names.</summary>
     public const string FramesHeader = "--- frames ---";
 
     /// <param name="dumpPath">The dump of the proxy.</param>
     /// <param name="handleAddress">The address of the weak handle to a type of the plugin or to its load context, in the dumped proxy.</param>
     /// <param name="dacPath">The DAC of the dumped runtime, or <see langword="null" /> to find it next to the runtime the dump names.</param>
     /// <param name="output">
-    ///     Where the chains are written, each a line of its root and the lines of its references below it, apart by a blank line, and then
-    ///     after <see cref="FramesHeader" /> the same chains as the runtime names their frames.
+    ///     Where the chains are written. Each chain is one line for its root, then one line per reference. A blank line separates chains.
+    ///     After <see cref="FramesHeader" /> the same chains follow, written with the runtime's own frame names.
     /// </param>
     public static void Analyze(string dumpPath, ulong handleAddress, string? dacPath, TextWriter output)
     {
@@ -42,7 +43,7 @@ internal static class PluginRetentionAnalyzer
             return;
         }
 
-        // A load context left of a plugin whose types are collected may still have objects of the plugin, or only itself
+        // When the plugin's types are collected, only its load context is left. Objects of the plugin may still exist, or only the context.
         var context = handleObject.Type?.Name is RuntimeTypeName ? 0 : handleObject.Address;
         var loaderAllocatorHandle = context is 0 ? (runtime.GetTypeByMethodTable(handleObject.ReadField<ulong>("m_handle")) ?? throw new InvalidOperationException("The dump holds no type of the plugin")).LoaderAllocatorHandle : FindLoaderAllocatorHandle(runtime, context);
         var loaderAllocator = loaderAllocatorHandle is 0 ? 0 : target.DataReader.ReadPointer(loaderAllocatorHandle);
@@ -53,7 +54,7 @@ internal static class PluginRetentionAnalyzer
         var chains = new HashSet<string>();
         var frames = new List<string>();
 
-        // An object of the plugin keeps its loader allocator alive through its type rather than a field, so chains to its objects count too.
+        // An object of the plugin keeps the loader allocator alive through its type, not through a field. So chains to its objects count too.
         var targets = new List<ulong>();
 
         if (loaderAllocator is not 0)
@@ -72,14 +73,15 @@ internal static class PluginRetentionAnalyzer
             for (var link = path; link is not null; link = link.Next)
                 links.Add(heap.GetObject(link.Object));
 
-            // The plugin references itself, as its own static fields and types do, which unloading collects with it, and the runtime keeps the load
-            // context of a plugin it hasn't collected yet with a handle of its own. A thread keeps what its stack references, even the plugin's own.
+            // Skip chains that don't matter. The plugin references itself through its own static fields and types, and unloading collects those.
+            // The runtime also keeps the load context of a plugin it hasn't collected yet with a handle of its own.
+            // A thread is different: it keeps whatever its stack references, even the plugin's own objects.
             if (ownStatics.Contains(links[0].Address) || root is not ClrStackRoot && links.SkipLast(1).All(link => IsOfPlugin(link, loaderAllocatorHandle, runtime)))
                 continue;
 
             var (origin, chain) = PluginRetentionChain.Describe(root, links, staticFields.Value, runtime);
 
-            // A chain is reached from several roots at once, such as a static field that a thread uses too, which tell nothing more.
+            // Several roots can reach the same chain, such as a static field that a thread also uses. Report the chain once.
             if (!chains.Add(chain))
                 continue;
 
@@ -96,8 +98,8 @@ internal static class PluginRetentionAnalyzer
 
         if (chains.Count is 0)
         {
-            // The runtime frees the code of a plugin nothing references any more a while after it collected the plugin's loader allocator, once no
-            // other collectible code it was bound to is left
+            // Nothing references the plugin, but its code is still loaded. The runtime frees the code some time after it collects the loader
+            // allocator, once no other collectible code it was bound to is left.
             output.WriteLine(loaderAllocator is 0 ? "Nothing references the plugin any more, and the runtime hasn't freed its code yet" : "Nothing outside of the plugin references it");
             DescribeCollectibleModules(runtime, loaderAllocatorHandle, output);
             DescribeThreads(runtime, output);
@@ -108,7 +110,7 @@ internal static class PluginRetentionAnalyzer
         output.WriteLine(string.Join("\n\n", frames));
     }
 
-    // The loader allocator keeps the arrays that hold the static fields of the plugin's types, which roots of the heap reach too.
+    // The loader allocator keeps the arrays that hold the static fields of the plugin's types. Heap roots reach these arrays too.
     private static HashSet<ulong> FindOwnStatics(ClrObject loaderAllocator)
     {
         var own = new HashSet<ulong>();
@@ -132,11 +134,11 @@ internal static class PluginRetentionAnalyzer
         if (type.IsCollectible && type.LoaderAllocatorHandle == loaderAllocatorHandle)
             return true;
 
-        // A type of the plugin, which its loader allocator keeps
+        // A type of the plugin. The plugin's loader allocator keeps it.
         return type.Name is RuntimeTypeName && runtime.GetTypeByMethodTable(link.ReadField<ulong>("m_handle")) is { IsCollectible: true } runtimeType && runtimeType.LoaderAllocatorHandle == loaderAllocatorHandle;
     }
 
-    // Other collectible code, such as of other plugins or assemblies emitted to be collected, that the plugin's code may still be bound to
+    // Lists other collectible code that the plugin's code may still be bound to, such as other plugins or assemblies emitted to be collected.
     private static void DescribeCollectibleModules(ClrRuntime runtime, ulong loaderAllocatorHandle, TextWriter output)
     {
         var modules = new List<string>();
@@ -156,8 +158,8 @@ internal static class PluginRetentionAnalyzer
         output.WriteLine(modules.Count is 0 ? "No collectible code is loaded" : $"Collectible code still loaded:\n{string.Join("\n", modules)}");
     }
 
-    // The runtime doesn't free the code of an unloaded plugin while a thread lists the loaded assemblies, which takes every collectible one alive for
-    // as long as it lists them, so what the threads do tells what stops it
+    // The runtime doesn't free an unloaded plugin's code while a thread lists the loaded assemblies. Listing keeps every collectible assembly
+    // alive until it ends. So what the threads are doing shows what stops the runtime.
     private static void DescribeThreads(ClrRuntime runtime, TextWriter output)
     {
         output.WriteLine();
@@ -177,8 +179,8 @@ internal static class PluginRetentionAnalyzer
         }
     }
 
-    // The types of the plugin tell their load context and loader allocator, which a module's first loaded type tells for all of its types. A context
-    // none of whose types is loaded any more has no loader allocator left.
+    // Finds the loader allocator from the plugin's types. The first loaded type of a module gives it for all types of the module.
+    // A context with no loaded type left has no loader allocator any more.
     private static ulong FindLoaderAllocatorHandle(ClrRuntime runtime, ulong context)
     {
         foreach (var module in runtime.EnumerateModules())

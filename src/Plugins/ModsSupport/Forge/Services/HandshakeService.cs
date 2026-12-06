@@ -29,8 +29,9 @@ public class HandshakeService(IPlayerContext context) : IEventListener
     private readonly LegacyHandshake _legacyHandshake = new();
     private bool _joinedServer;
 
-    // The handshake recorded here is how a modded player joins the next server, which a plugin loaded again has no record of, so the player
-    // leaves with why rather than with a switch that fails. First, as the kick needs the packet registries that unloading disposes of.
+    // A modded player joins the next server with the handshake recorded here. After a reload the plugin has no such record. So the
+    // player is kicked with the reason, instead of a server switch that fails. This runs first, because the kick needs the packet
+    // registries that unloading disposes.
     [Subscribe(PostOrder.First)]
     public async ValueTask OnPluginUnloading(PluginUnloadingEvent @event, CancellationToken cancellationToken)
     {
@@ -212,7 +213,8 @@ public class HandshakeService(IPlayerContext context) : IEventListener
         }
     }
 
-    // After the protocol sets up the registries of the channel, which listeners of the same order would run after once the protocol reloads
+    // Runs after the protocol sets up the channel's registries. With the same order, this listener would run before the protocol's
+    // once the protocol reloads.
     [Subscribe(PostOrder.First + 1)]
     public void OnPhaseChanged(PhaseChangedEvent @event)
     {

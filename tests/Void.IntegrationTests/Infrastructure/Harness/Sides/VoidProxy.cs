@@ -26,13 +26,13 @@ public record VoidProxy(CollectingTextWriter LogWriter, VoidEntryPoint.RunResult
     public IEnumerable<string> Logs => LogWriter.Lines;
     public int Port => RunResult.ListeningPort;
 
-    /// <summary>The plugin service of the proxy, kept from its start, so a proxy that stopped still prints.</summary>
+    /// <summary>The plugin service of the proxy. It is taken when the proxy starts, so it can still be read after the proxy stopped.</summary>
     public required IPluginService Plugins { get; init; }
 
     /// <summary>The directory the proxy keeps its settings and plugins in.</summary>
     public string WorkingDirectory { get; private init; } = string.Empty;
 
-    /// <summary>The plugin containers the proxy loaded as it started, in the order it loaded them.</summary>
+    /// <summary>The plugin containers the proxy loaded when it started, in the order it loaded them.</summary>
     public IReadOnlyList<string> StartupContainers { get; private init; } = [];
 
     public static Task<VoidProxy> CreateAsync(string workingDirectory, string targetServer, int proxyPort = 0, bool ignoreFileServers = true, bool offlineMode = true, CancellationToken cancellationToken = default)
@@ -87,10 +87,10 @@ public record VoidProxy(CollectingTextWriter LogWriter, VoidEntryPoint.RunResult
         return new VoidProxy(logWriter, result, cancellationTokenSource) { Plugins = plugins, WorkingDirectory = workingDirectory, StartupContainers = [.. plugins.Names] };
     }
 
-    /// <summary>Runs a command on the proxy's console, and waits until the proxy logged a line that answers it.</summary>
+    /// <summary>Runs a command on the proxy's console, and waits until the proxy logs a line that answers it.</summary>
     public async Task<string> RunConsoleCommandAsync(string command, Func<string, bool> isAnswer, CancellationToken cancellationToken = default)
     {
-        // The console runs commands in the background, so its answer shows that it ran.
+        // The console runs commands in the background. So the answer in the log shows that the command ran.
         var answerTask = LogWriter.WaitForLineAsync(isAnswer, cancellationToken);
         var result = await RunResult.Services.GetRequiredService<ICommandService>().ExecuteAsync(RunResult.Services.GetRequiredService<IConsoleService>(), command, cancellationToken);
 
@@ -140,7 +140,7 @@ public record VoidProxy(CollectingTextWriter LogWriter, VoidEntryPoint.RunResult
             Assert.Fail($"Void emitted Warning or higher logs outside of tests:\n{string.Join('\n', unexpectedLogs)}");
     }
 
-    // An entry's exception follows it on lines of no level of their own, which tell why it was logged
+    // The exception of a log entry follows the entry on lines that have no level of their own. Those lines show why it was logged.
     private static string[] SelectEntriesAtOrAbove(IEnumerable<string> lines, LogLevel minimumLogLevel)
     {
         var selected = new List<string>();
@@ -188,8 +188,8 @@ public record VoidProxy(CollectingTextWriter LogWriter, VoidEntryPoint.RunResult
         var linkStopping = false;
         var linkStopped = false;
 
-        // The player's link may finish stopping before or after the player is told to have disconnected, and a player that never got a link
-        // only disconnects
+        // The player's link may finish stopping before or after the proxy logs that the player disconnected. A player that never got a
+        // link only disconnects.
         await LogWriter.WaitForLineAsync(line =>
         {
             using var _ = stateLock.EnterScope();
@@ -221,9 +221,9 @@ public record VoidProxy(CollectingTextWriter LogWriter, VoidEntryPoint.RunResult
             if (line.Contains($"connected to {serverName}", StringComparison.Ordinal))
                 connected = true;
 
-            // The proxy tells the player answered a keep-alive of the server once it loaded into the server, which no plugin a test reloads
-            // as the player joins tells. A keep-alive forwarded to the server tells it too once the player joined, as a player configuring
-            // forwards them as well.
+            // The proxy logs that the player answered a keep-alive of the server once the player has loaded into the server. No plugin that a
+            // test reloads during a join logs that. A keep-alive forwarded to the server shows the same thing, but only after the player has
+            // joined, because a player in configuration forwards keep-alives too.
             bool answerForwarded = connected && line.Contains("Forwarding Keep Alive response ", StringComparison.Ordinal) && line.Contains($" to {serverName}", StringComparison.Ordinal);
 
             return answerForwarded || line.Contains($"answered a Keep Alive on {serverName}", StringComparison.Ordinal);

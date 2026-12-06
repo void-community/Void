@@ -24,7 +24,7 @@ public class Link(IPlayer player, IServer server, INetworkChannel playerChannel,
     private readonly CancellationTokenSource _ctsServerToPlayerForce = new();
     private readonly AsyncLock _lock = new();
     private readonly ConcurrentDictionary<Direction, State> _states = [];
-    // Each direction stops the other one as it stops, which it can only once both are started
+    // When one direction stops, it stops the other one too. It can do that only after both have started.
     private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task<Task>? _onStoppingTask;
 
@@ -137,7 +137,8 @@ public class Link(IPlayer player, IServer server, INetworkChannel playerChannel,
     {
         await _started.Task;
 
-        // A server that closes its connection may have sent something last, such as why it kicks the player, which the other direction reads
+        // A server that closes its connection may have sent one last thing, such as the reason it kicks the player. The other direction
+        // still reads it.
         var serverClosed = false;
 
         while (sourceChannel is { CanRead: true } && destinationChannel is { CanWrite: true })
@@ -169,8 +170,8 @@ public class Link(IPlayer player, IServer server, INetworkChannel playerChannel,
             }
             catch (Exception exception) when (exception is StreamException or ObjectDisposedException)
             {
-                // A listener that sent to a side that closed meanwhile, as one answering a server that kicks the player, failed rather than the read,
-                // and what the source sent before it closed, such as why, is still read
+                // A listener sent to a side that had closed in the meantime, for example when it answered a server that kicks the player. So the
+                // listener failed, not the read. What the source sent before it closed, such as the reason, is still read.
                 if (_states[direction] is State.MessageReceivedEventStart)
                     continue;
 
@@ -256,8 +257,8 @@ public class Link(IPlayer player, IServer server, INetworkChannel playerChannel,
 
             switch (direction)
             {
-                // Each direction tells it stops before it reads whether the other does, and a full fence keeps the read after the write, so the
-                // two never both wait for each other
+                // Each direction first marks that it stops, and only then reads whether the other one stops. A full memory fence keeps the read
+                // after the write. So the two directions never both wait for each other.
                 case Direction.Clientbound:
                     _serverToPlayerTaskDisposed = true;
                     Interlocked.MemoryBarrier();
@@ -267,8 +268,8 @@ public class Link(IPlayer player, IServer server, INetworkChannel playerChannel,
                     _playerToServerTaskDisposed = true;
                     Interlocked.MemoryBarrier();
 
-                    // The other direction reads what the server sent before it closed, until the connection ends, unless it stops already and
-                    // waits for this one
+                    // The other direction keeps reading what the server sent before it closed, until the connection ends. The exception is when it has
+                    // already stopped and is waiting for this direction.
                     if (serverClosed && !_serverToPlayerTaskDisposed && _serverToPlayerTask is not null)
                         await WaitWithTimeout(_serverToPlayerTask);
 

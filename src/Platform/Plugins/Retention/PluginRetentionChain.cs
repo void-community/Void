@@ -5,9 +5,9 @@ using Microsoft.Diagnostics.Runtime;
 namespace Void.Proxy.Plugins.Retention;
 
 /// <summary>
-/// Tells a chain of references the way code reads: fields and properties by their names, collections by the keys or indices of their elements,
-/// async methods by what awaits them and the locals they hold, lambdas by what they captured, and delegates by what they call. Each line goes a
-/// step to the right where the chain passes into another assembly.
+/// Describes a chain of references the way code reads. Fields and properties appear by name. Collection elements appear by key or index.
+/// An async method appears by what awaits it and the locals it holds. A lambda appears by what it captured, and a delegate by what it calls.
+/// A line is indented one step further each time the chain enters another assembly.
 /// </summary>
 internal static partial class PluginRetentionChain
 {
@@ -16,7 +16,7 @@ internal static partial class PluginRetentionChain
     private const int MaximumKeyLength = 48;
     private const int MaximumScannedElements = 1 << 20;
 
-    // The final line belongs to the plugin, whatever assembly the runtime puts its loader allocator in.
+    // The last line belongs to the plugin, whichever assembly the runtime puts its loader allocator in.
     private const string PluginAssembly = "\0plugin";
 
     private static readonly Dictionary<string, string> Aliases = new()
@@ -39,7 +39,7 @@ internal static partial class PluginRetentionChain
         ["System.Void"] = "void"
     };
 
-    // Collections whose internals are told as an indexer of the element they hold.
+    // Collections whose inner objects are shown as an indexer of the element they hold.
     private static readonly string[] Collections =
     [
         "System.Collections.Generic.List<",
@@ -57,22 +57,22 @@ internal static partial class PluginRetentionChain
         "System.Collections.Concurrent.ConcurrentBag<"
     ];
 
-    // Namespaces whose types are all internals of the collections they make up.
+    // Namespaces where every type is an inner part of a collection.
     private static readonly string[] CollectionNamespaces = ["System.Collections.Immutable.", "DryIoc.ImTools."];
 
-    // Fields collections keep their elements in.
+    // Names of the fields that collections keep their elements in.
     private static readonly string[] StorageFields = ["_items", "_array", "_entries", "_slots", "_buckets", "_tables", "_head", "_tail", "_root", "_list", "_node", "_nodes"];
 
     private static readonly string[] KeyFields = ["key", "_key", "Key", "<Key>k__BackingField"];
 
-    /// <summary>Describes the chain from its root to its last link, the plugin or its loader allocator.</summary>
+    /// <summary>Describes the chain from its root to its last link, which is the plugin or its loader allocator.</summary>
     /// <returns>The root, and the chain as lines below it.</returns>
     public static (string Origin, string Chain) Describe(ClrRoot root, IReadOnlyList<ClrObject> links, IReadOnlyDictionary<ulong, StaticField> staticFields, ClrRuntime runtime)
     {
         var writer = new Writer();
         var index = 0;
 
-        // The array the runtime keeps static fields in references their values, so the chain starts at the static field instead.
+        // The runtime keeps static fields in an array, and that array references their values. Start the chain at the static field instead.
         if (links.Count > 1 && staticFields.TryGetValue(links[1].Address, out var staticField))
         {
             writer.Start(staticField.Assembly, $"{ShortName(staticField.TypeName)}.{MemberName(staticField.FieldName)}", links[1].Type);
@@ -88,7 +88,7 @@ internal static partial class PluginRetentionChain
             var reference = FindReference(link, next.Address);
             var assembly = link.Type?.Module?.Name;
 
-            // DryIoc wraps a value it swaps at once, which code reads through
+            // DryIoc wraps a value in a Ref so that it can swap the value at once. Code reads through the Ref, so skip it.
             if (link.Type?.Name?.StartsWith("DryIoc.ImTools.Ref<") is true)
             {
                 index++;
@@ -122,7 +122,7 @@ internal static partial class PluginRetentionChain
                 }
                 else if (reference?.Field?.Name is "StateMachine")
                 {
-                    // A state machine of a debug build is an object of its own, which tells what it holds
+                    // In a debug build a state machine is a separate object. It shows what it holds.
                     index++;
                     continue;
                 }
@@ -143,7 +143,7 @@ internal static partial class PluginRetentionChain
             }
             else if (link.Type is { } taskType && IsTask(taskType))
             {
-                // The continuation a task runs is told by the line after it
+                // The next line describes the continuation that a task runs.
                 if (reference?.Field?.Name is "m_continuationObject" or null)
                     writer.Line(assembly, $"{arrival}{DescribeTask(taskType.Name ?? "?")}");
                 else
@@ -160,7 +160,7 @@ internal static partial class PluginRetentionChain
                 writer.Access(assembly, link, DescribeField(reference), next.Type);
             }
 
-            // A continuation awaits the task that references it, as an async method awaits the one it calls.
+            // A continuation awaits the task that references it, just as an async method awaits the method it calls.
             arrival = reference?.Field?.Name is { } field && (field.Contains("continuation", StringComparison.OrdinalIgnoreCase) || field.Contains("promise", StringComparison.OrdinalIgnoreCase)) ? "awaited by " : null;
             index++;
         }
@@ -171,7 +171,7 @@ internal static partial class PluginRetentionChain
         return (DescribeRoot(root), writer.ToString());
     }
 
-    /// <summary>Describes the chain as the runtime names its frames: each object's type and the field that references the next, one per line.</summary>
+    /// <summary>Describes the chain with the runtime's own names: each object's type and the field that references the next object, one per line.</summary>
     public static string DescribeFrames(ClrRoot root, IReadOnlyList<ClrObject> links, IReadOnlyDictionary<ulong, StaticField> staticFields)
     {
         var builder = new StringBuilder(root is ClrStackRoot { StackFrame: { } frame } ? $"stack of {frame.Method?.Signature ?? frame.FrameName ?? "a thread"}:" : $"{root.RootKind}:");
@@ -204,14 +204,14 @@ internal static partial class PluginRetentionChain
     }
 
     /// <summary>
-    ///     Describes a chain of which only the types of its objects are known, as a snapshot of the heap tells it: by the types it passes
-    ///     through, with the internals of collections, async methods and lambdas told as they are elsewhere.
+    ///     Describes a chain when only the types of its objects are known, as in a heap snapshot. It lists the types the chain passes through.
+    ///     Inner parts of collections, async methods and lambdas are shown the same way as elsewhere.
     /// </summary>
     /// <param name="links">The objects from the root to the plugin.</param>
     /// <param name="first">What the root is, such as a static field, when the snapshot names it.</param>
     public static string DescribeTypes(IReadOnlyList<TypeLink> links, string? first)
     {
-        // A line joins the types of one assembly, unless one of them tells an async method or a lambda, which goes on a line of its own
+        // Types of one assembly share a line. A type that stands for an async method or a lambda gets a line of its own.
         var lines = new List<(string? Assembly, List<string> Segments, bool Standalone)>();
         var family = (string?)null;
         var repeats = 1;
@@ -224,7 +224,7 @@ internal static partial class PluginRetentionChain
             var (name, assembly, plugin) = links[index];
             var last = index == links.Count - 1;
 
-            // The internals of a collection, and the array of its elements, are told by the collection
+            // The collection stands for its inner parts and for the array of its elements.
             if (!last && family is not null && (IsCollectionPart(name, family, field: null) || name.EndsWith(']')))
                 continue;
 
@@ -254,7 +254,7 @@ internal static partial class PluginRetentionChain
             if (plugin is not null)
                 text += $" of {plugin}";
 
-            // The nodes of a list, one after another, are told once with how many there are
+            // List nodes that follow one another are shown once, with their count.
             if (!standalone && index > 0 && links[index - 1].TypeName == name && lines is [.., { Standalone: false } previous] && previous.Segments.Count > 0)
             {
                 repeats++;
@@ -292,17 +292,17 @@ internal static partial class PluginRetentionChain
         return name.Contains("+AsyncStateMachineBox<") || name.StartsWith("System.Threading.Tasks.Task");
     }
 
-    // A box names the state machine it runs as its last generic argument
+    // The last generic argument of a box is the state machine that the box runs.
     private static string GetStateMachineName(string boxName)
     {
         var start = boxName.IndexOf("+AsyncStateMachineBox<", StringComparison.Ordinal) + "+AsyncStateMachineBox<".Length;
         return boxName.EndsWith('>') ? boxName[start..^1] : boxName[start..];
     }
 
-    /// <summary>An object of a chain that only its type is known of.</summary>
+    /// <summary>An object of a chain, of which only the type is known.</summary>
     /// <param name="TypeName">The type, as the runtime names it.</param>
     /// <param name="Assembly">The assembly of the type.</param>
-    /// <param name="Plugin">The plugin the type is of, if any.</param>
+    /// <param name="Plugin">The plugin the type belongs to, if any.</param>
     public readonly record struct TypeLink(string TypeName, string? Assembly, string? Plugin);
 
     private static string DescribeRoot(ClrRoot root)
@@ -323,14 +323,14 @@ internal static partial class PluginRetentionChain
             return;
         }
 
-        // A lambda's captures tell what it captured and an async method's box what awaits it, which says more than the method that runs them
+        // A lambda's captures show what it captured. An async method's box shows what awaits it. Both say more than the method that runs them.
         if (link.AsDelegate().GetDelegateTarget()?.Method is not { } method || GetStateMachineType(next) is not null || DisplayClassPattern().IsMatch(next.Type?.Name ?? string.Empty))
             return;
 
         writer.Line(method.Type?.Module?.Name, $"calls {DescribeMethod(method)}", next.Type);
     }
 
-    // The last internal of the collection that the link starts, whose next link is the element it holds.
+    // Finds the last inner object of the collection that starts at this link. The link after it is the element the collection holds.
     private static int? FindCollectionEnd(IReadOnlyList<ClrObject> links, int index)
     {
         if (links[index].Type?.Name is not { } name || GetCollectionFamily(name) is not { } family)
@@ -349,7 +349,7 @@ internal static partial class PluginRetentionChain
         if (CollectionNamespaces.FirstOrDefault(name.StartsWith) is { } collectionNamespace)
             return collectionNamespace;
 
-        // The collection itself rather than a type nested in it, though its generic arguments may be nested types
+        // Match the collection itself, not a type nested in it. Its generic arguments may still be nested types.
         return Collections.Any(name.StartsWith) && !name.EndsWith(']') && !name[(name.LastIndexOf('>') + 1)..].Contains('+') ? name : null;
     }
 
@@ -364,7 +364,7 @@ internal static partial class PluginRetentionChain
         return name.EndsWith("]") && field is not null && StorageFields.Contains(field);
     }
 
-    // Tells the element by its key where the collection keeps one, or by its index, as the collection's indexer reads it.
+    // Describes the element by its key if the collection has keys, otherwise by its index, as the collection's indexer would.
     private static string DescribeElement(IReadOnlyList<ClrObject> links, int end, ClrRuntime runtime)
     {
         var holder = links[end];
@@ -397,7 +397,7 @@ internal static partial class PluginRetentionChain
         if (KeyFields.Select(name => holder.Type?.GetFieldByName(name)).FirstOrDefault(key => key is not null) is { } holderKey && DescribeKey(holderKey, holder.Address, interior: false, runtime) is { } holderKeyText)
             return $"[{holderKeyText}]";
 
-        // A list keeps its elements in an array of its own
+        // A list keeps its elements in an array of its own.
         for (var index = end - 1; index >= 0 && links[index].Type is { } type && (type.IsArray || GetCollectionFamily(type.Name ?? string.Empty) is not null); index--)
         {
             if (type.IsArray && FindArrayElement(links[index], links[index + 1].Address) is ({ } arrayIndex and >= 0, null))
@@ -417,7 +417,7 @@ internal static partial class PluginRetentionChain
         return field is null ? $"[{index}]" : $"[{index}].{MemberName(field.Name ?? "?")}";
     }
 
-    // The index of the element, and the field of the struct at that index that references it, for an array of structs.
+    // For an array of structs: the index of the element, and the field of the struct at that index that references it.
     private static (int Index, ClrInstanceField? Field) FindArrayElement(ClrObject array, ulong element)
     {
         if (array.Type is not { ComponentType: var componentType } arrayType)
@@ -474,7 +474,7 @@ internal static partial class PluginRetentionChain
         if (value is null)
             return null;
 
-        // An enum is told by the name of its value
+        // Show an enum by the name of its value.
         if (type.IsEnum && type.AsEnum().EnumerateValues().FirstOrDefault(entry => Equals(Convert.ToInt64(entry.Item2), Convert.ToInt64(value))) is { Item1: { } name })
             return $"{ShortName(type.Name ?? "?")}.{name}";
 
@@ -531,14 +531,14 @@ internal static partial class PluginRetentionChain
         if (found.Field is not { } field)
             return found.IsDependentHandle ? " (through a dependent handle)" : ".?";
 
-        // An immutable array is read as the array it wraps
+        // Read an immutable array as the array it wraps.
         if (found.InnerField is { Field: { } inner } && field.Type?.Name?.StartsWith("System.Collections.Immutable.ImmutableArray<") is not true)
             return $".{MemberName(field.Name ?? "?")}.{MemberName(inner.Name ?? "?")}";
 
         return $".{MemberName(field.Name ?? "?")}";
     }
 
-    // Names a field as code names it: a property by its name, a parameter of a primary constructor or a hoisted local by theirs.
+    // Names a field the way code does: a property by its name, and a primary constructor parameter or a hoisted local by its own name.
     private static string MemberName(string name)
     {
         if (name is "<>4__this")
@@ -558,7 +558,7 @@ internal static partial class PluginRetentionChain
         if (link.Type?.Name?.Contains("+AsyncStateMachineBox<") is not true || link.Type.GetFieldByName("StateMachine") is not { } field)
             return null;
 
-        // A box of shared generic code names its state machine __Canon, which the state machine itself names
+        // A box of shared generic code names its state machine __Canon. The state machine itself has the real name.
         return field.IsObjectReference ? link.ReadObjectField(field).Type ?? field.Type : field.Type;
     }
 
@@ -598,7 +598,7 @@ internal static partial class PluginRetentionChain
         return ShortName(name);
     }
 
-    // Names the method a state machine runs, from the name the compiler gives it.
+    // Names the method that a state machine runs, from the name the compiler gave the state machine.
     private static string DescribeStateMachine(string name)
     {
         if (LambdaStateMachinePattern().Match(name) is { Success: true } lambda)
@@ -632,7 +632,7 @@ internal static partial class PluginRetentionChain
         return $"{ShortName(typeName)}.{method.Name}()";
     }
 
-    // The compiler names the class of a lambda's captures by the order of the method it's in, and its lambdas by the method's name.
+    // The compiler names the class of a lambda's captures after the position of the method it is in. It names the lambdas after that method.
     private static string DescribeDisplayClass(ClrType type)
     {
         var method = type.Methods.Select(method => LambdaPattern().Match(method.Name ?? string.Empty)).FirstOrDefault(match => match.Success)?.Groups["method"].Value;
@@ -644,7 +644,7 @@ internal static partial class PluginRetentionChain
         return ClosurePattern().Replace(name, string.Empty);
     }
 
-    /// <summary>Names a type of the runtime as C# does, without namespaces.</summary>
+    /// <summary>Names a runtime type the way C# does, without namespaces.</summary>
     public static string ShortName(string name)
     {
         var builder = new StringBuilder();
@@ -658,7 +658,7 @@ internal static partial class PluginRetentionChain
         return builder.ToString();
     }
 
-    // Writes the type at the position until the end of the generic argument it is.
+    // Writes the type that starts at the position, up to the end of the generic argument it is part of.
     private static void WriteTypeName(string name, ref int position, StringBuilder builder)
     {
         var segment = builder.Length;
@@ -671,7 +671,7 @@ internal static partial class PluginRetentionChain
 
             switch (character)
             {
-                // A name the compiler gives, such as <Method>d__1, which a segment starts with
+                // A compiler-generated name, such as <Method>d__1. A segment starts with it.
                 case '<' when builder.Length == segment:
                     {
                         var end = FindClosingBracket(name, position);
@@ -767,7 +767,7 @@ internal static partial class PluginRetentionChain
         return name.Length;
     }
 
-    // Names a type, and the plugin it's of, as the chain passes through plugins other than the one that refuses to unload too.
+    // Names a type and the plugin it belongs to. The chain can also pass through plugins other than the one that refuses to unload.
     private static string TypeNote(ClrType? type)
     {
         var name = ShortName(type?.Name ?? "?");
@@ -793,20 +793,20 @@ internal static partial class PluginRetentionChain
     /// <summary>A static field of a reference type, with the assembly of the type it's declared in.</summary>
     public readonly record struct StaticField(string TypeName, string FieldName, string? Assembly);
 
-    // Lines of a chain, each with the assembly of what it tells, which an access joins while the chain stays in that assembly, and the types
-    // of the objects the line passes through, which its code names leave out.
+    // Collects the lines of a chain. Each line has the assembly of what it describes. Accesses are joined on one line while the chain stays
+    // in that assembly. Each line also keeps the types of the objects it passes through, which the code-like names leave out.
     private sealed class Writer
     {
         private readonly List<(string? Assembly, StringBuilder Text, List<string> Types)> _lines = [];
         private bool _open;
 
-        // The access the open line ends with, where it starts on the line, and how many times it came one after another, as the nodes of a
-        // list are reached
+        // The access that the open line ends with, where it starts on the line, and how many times in a row it occurred.
+        // List nodes are reached this way.
         private string? _lastAccess;
         private int _lastAccessStart;
         private int _lastAccessRepeats;
 
-        // What the next line calls the object it starts with, as a lambda calls what it captured.
+        // What the next line calls the object it starts with. For example, a lambda calls what it captured by a name.
         public string? Receiver { get; set; }
 
         public string? Assembly => _open ? _lines[^1].Assembly : null;
@@ -885,7 +885,7 @@ internal static partial class PluginRetentionChain
 
                 builder.Insert(builder.Length, Indentation, depth).Append(text);
 
-                // A type the line passes through again, as the nodes of a list are, is told once
+                // A type that the line passes through several times in a row, as with list nodes, is shown once.
                 var distinct = types.Where((type, position) => position is 0 || type != types[position - 1]).ToArray();
 
                 if (distinct.Length > 0)

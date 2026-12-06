@@ -50,7 +50,7 @@ public static class LinkExtensions
         await link.SendTerminalPacketAsync(new T(), bundles, cancellationToken);
     }
 
-    // The bundles of the protocol that sends the packet, as each protocol keeps its own
+    // Takes the bundles of the protocol that sends the packet, because each protocol keeps its own bundles.
     public static async ValueTask SendTerminalPacketAsync<T>(this ILink link, T packet, IBundleService bundles, CancellationToken cancellationToken) where T : class, IMinecraftPacket
     {
         await bundles.WaitBundleCompletionAsync();

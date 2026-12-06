@@ -110,8 +110,8 @@ public class CommandService(ILogger<ICommandService> logger, IEventService event
         }
     }
 
-    // A command left with nothing to run once its plugin's handlers are gone is removed, so the plugin registers it anew as it loads again,
-    // with its suggestions, rather than merging into the remains of the old one.
+    // Removes a command that has nothing left to run after its plugin's handlers are gone. When the plugin loads again, it registers the
+    // command as new, with its suggestions. Otherwise the new command would be merged into what is left of the old one.
     private static bool RemoveUnusableNodes(CommandNode node)
     {
         foreach (var child in node.Children.ToArray())
@@ -165,7 +165,7 @@ public class CommandService(ILogger<ICommandService> logger, IEventService event
         }
     }
 
-    // A static method has no target, so its declaring type tells where it's from, as it does for a lambda's closure.
+    // A static method has no target, so its declaring type shows which assembly it comes from. The same is true for a lambda's closure.
     private static bool IsFromAssembly(Delegate value, Assembly assembly)
     {
         return value.Target?.GetType().Assembly == assembly || value.Method.DeclaringType?.Assembly == assembly;

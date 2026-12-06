@@ -41,16 +41,17 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
         logger.LogTrace("Player connecting: {Player}", @event.Result);
     }
 
-    // Players of the versions the plugin supports can't play without it, so they leave with why rather than with a game that stops working.
-    // Before the plugin's other listeners dispose of the packet registries the kick needs, and after it stopped taking new players.
+    // Players of the versions this plugin supports can't play without it. So they are kicked with the reason, instead of being left
+    // with a game that stops working. This runs before the plugin's other listeners dispose the packet registries that the kick needs,
+    // and after the plugin stopped accepting new players.
     [Subscribe(PostOrder.First + 1)]
     public async ValueTask OnPluginUnloading(PluginUnloadingEvent @event, CancellationToken cancellationToken)
     {
         if (@event.Plugin.GetType().Assembly != GetType().Assembly)
             return;
 
-        // A player that asks for the server's status, or hasn't said yet what it asks for, can't be told why, and is answered in moments, which
-        // only the plugin can answer
+        // A player that asks for the server's status, or hasn't said yet what it wants, can't be told the reason. Only this plugin can
+        // answer it, and the answer takes moments. So wait for those players to finish.
         var timestamp = Stopwatch.GetTimestamp();
 
         while (players.All.Any(IsAnswering) && Stopwatch.GetElapsedTime(timestamp) < AnsweringTimeout)
@@ -173,7 +174,7 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
             @event.Result = true;
         }
 
-        // The player is then disconnected without the reason, which its game shows as a lost connection
+        // The player is then disconnected without the reason. Its game shows that as a lost connection.
         if (!@event.Result)
             logger.LogDebug("Player {Player} in {Phase} phase has no packets to be told why it's kicked", @event.Player, @event.Player.Phase);
     }

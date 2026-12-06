@@ -7,15 +7,16 @@ using Microsoft.Diagnostics.Runtime;
 namespace Void.Proxy.Plugins.Retention;
 
 /// <summary>
-/// Reads a dump as the reader it wraps does, and reads the ELF modules of a Linux dump where that reader misses:
+/// Reads a dump like the reader it wraps. For a Linux dump it also reads the ELF modules in two cases where that reader fails:
 /// <list type="bullet">
 ///     <item>
-///         ClrMD looks for the version of the runtime in the first writable segment of its image only, while the runtime keeps it in another
-///         one, and without a version ClrMD takes the runtime for one of no version at all, matches no DAC to it, and reads its heap wrongly.
+///         ClrMD looks for the runtime's version only in the first writable segment of the runtime's image. The runtime keeps the version
+///         in another segment. Without a version, ClrMD treats the runtime as having no version, matches no DAC to it, and reads its
+///         heap wrongly.
 ///     </item>
 ///     <item>
-///         ClrMD reads the dynamic section of an image as glibc leaves it, with the addresses it points to, while musl leaves the offsets of
-///         the image there, so ClrMD finds no exports, and no runtime in a single-file build, which the runtime's exports tell.
+///         ClrMD expects the dynamic section of an image to hold addresses, as glibc leaves it. musl leaves offsets from the image there.
+///         So ClrMD finds no exports. In a single-file build it then finds no runtime, because it finds the runtime by its exports.
 ///     </item>
 /// </list>
 /// </summary>
@@ -120,11 +121,11 @@ internal sealed class RuntimeVersionDataReader(IDataReader reader) : IDataReader
                 MemorySize: is64Bit ? BinaryPrimitives.ReadUInt64LittleEndian(programHeader[0x28..]) : BinaryPrimitives.ReadUInt32LittleEndian(programHeader[0x14..])));
         }
 
-        // An executable that isn't position independent keeps the addresses it's loaded at, rather than offsets from its base
+        // An executable that isn't position independent keeps the addresses it is loaded at, not offsets from its base.
         return new ElfImage(imageBase, is64Bit, type is SharedObject ? imageBase : 0, segments);
     }
 
-    // Searches every writable segment that the image loads, as ClrMD does with the first one.
+    // Searches every writable segment that the image loads. ClrMD searches only the first one.
     private Version? FindElfVersion(ElfImage image)
     {
         foreach (var segment in image.Segments)
@@ -139,7 +140,8 @@ internal sealed class RuntimeVersionDataReader(IDataReader reader) : IDataReader
         return null;
     }
 
-    // Reads the symbols the image exports from its dynamic section, whose addresses glibc relocates and musl leaves as offsets of the image.
+    // Reads the exported symbols from the image's dynamic section. glibc turns the addresses there into real addresses.
+    // musl leaves them as offsets from the image.
     private ulong FindElfExport(ElfImage image, string name)
     {
         if (image.Segments.FirstOrDefault(segment => segment.Type is DynamicSegment) is not { MemorySize: > 0 } dynamic)
@@ -167,7 +169,7 @@ internal sealed class RuntimeVersionDataReader(IDataReader reader) : IDataReader
                 symbolEntrySize = value;
         }
 
-        // The symbol table ends where the string table starts, as linkers lay them out
+        // Linkers put the string table right after the symbol table, so the symbol table ends where the string table starts.
         if (stringTable is 0 || symbolTable is 0 || symbolEntrySize is 0 || stringTable <= symbolTable)
             return 0;
 
@@ -200,7 +202,7 @@ internal sealed class RuntimeVersionDataReader(IDataReader reader) : IDataReader
         return address < image.LoadBias ? image.LoadBias + address : address;
     }
 
-    // A dump leaves out the pages of a segment that were never written, and a read across such a page fails, so it reads a page at a time.
+    // A dump leaves out the pages of a segment that were never written. A read across such a page fails, so read one page at a time.
     private Version? FindVersion(ulong start, ulong size)
     {
         var pageSize = (ulong)Environment.SystemPageSize;

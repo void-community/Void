@@ -7,7 +7,7 @@ using Xunit;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// The proxy unloads all its containers at once and loads all of them again as it does when it starts, after which a game plays through it.
+/// The proxy unloads all its containers at once, then loads them all again the way it does at startup. After that a game plays through it.
 /// </summary>
 public abstract class UnloadedPluginsTestBase(ConnectionsFixture fixture) : PluginReloadTestBase(fixture)
 {

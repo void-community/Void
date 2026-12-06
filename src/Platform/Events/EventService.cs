@@ -87,11 +87,12 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
             {
                 var entry = entries[entryIndex];
 
-                // Most entries listen to other events, and the key holds weak references, which cost more than the check
+                // Check the event type first. Most entries listen to other events, and the key below holds weak references, which cost more than
+                // this check.
                 if (!eventType.IsAssignableTo(entry.EventType))
                     continue;
 
-                // Found by the entry itself, so an entry already invoked, as every one is on the last pass, costs no weak references
+                // Look the entry up by itself. An entry that was already invoked then costs no weak references. On the last pass that is every entry.
                 if (invokedEntries.Contains(entry))
                     continue;
 
@@ -276,9 +277,9 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
 
     private readonly record struct InvocationCandidate(PostOrder Order, int Sequence, WeakEntry WeakEntry);
 
-    // The invoked entries are kept weakly, as an event can take long to invoke, such as the one a player connects with while it waits for the
-    // player, and the plugins of the listeners it already invoked may unload meanwhile. They are the weak entries the event invokes anyway,
-    // told apart by the listener and method they were made of.
+    // The invoked entries are kept weakly. An event can take long, for example the event a player connects with, which waits for the
+    // player. The plugins of listeners that were already invoked may unload during that time. The set holds the same weak entries the event
+    // invokes anyway. Two entries are equal when they were made from the same listener and method.
     private sealed class InvokedEntryComparer : IEqualityComparer<WeakEntry>, IAlternateEqualityComparer<Entry, WeakEntry>
     {
         public static readonly InvokedEntryComparer Instance = new();

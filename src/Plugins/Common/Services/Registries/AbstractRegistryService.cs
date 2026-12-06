@@ -37,11 +37,11 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
     {
         foreach (var player in players.All)
         {
-            // The player's own channel keeps what plugins registered on it while it joins or moves between servers, without a link
+            // While a player joins or moves between servers it has no link. Its own channel still keeps what plugins registered on it.
             var pendingLink = links.TryGetWeakLink(player, out var weakLink) ? weakLink : null;
             INetworkChannel?[] channels = [player.Context.Channel, player.Link?.PlayerChannel, player.Link?.ServerChannel, pendingLink?.ServerChannel];
 
-            // A channel that carries no Minecraft packets, as one built while no protocol read its handshake does, keeps no registries
+            // Some channels carry no Minecraft packets, such as a channel built when no protocol read the handshake. They keep no registries.
             foreach (var channel in channels.OfType<INetworkChannel>().Distinct())
             {
                 if (channel.TryGet<IMinecraftPacketMessageStream>(out var stream))
@@ -212,8 +212,8 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
 
         players.ForEach(player =>
         {
-            // A player still connecting has no channel to keep the plugin's registries yet, and building one here would build it for the
-            // player as it was before a protocol took it
+            // A player that is still connecting has no channel yet to keep the plugin's registries. Building a channel here would build it
+            // for the player as it was before a protocol accepted it. So skip the player.
             if (player.Context.Channel is not { } channel || !channel.TryGet<IMinecraftPacketMessageStream>(out _))
                 return;
 
@@ -332,9 +332,9 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
 
     internal static void ClearLinkTransformations(INetworkChannel playerChannel, INetworkChannel serverChannel, bool preservePlayerChannel)
     {
-        // The player still plays its protocol without a link, so the proxy's own packets to it, such as a kick as the proxy stops, still
-        // need the system transformations of its version. The next link registers them only where they are missing, and the protocol plugin
-        // releases them as it unloads.
+        // Without a link, the player still plays its protocol. The proxy's own packets to it, such as a kick when the proxy stops, still
+        // need the system transformations of its version. So keep them. The next link registers them only where they are missing, and the
+        // protocol plugin releases them when it unloads.
         if (!preservePlayerChannel)
             ClearTransformations(playerChannel, system: false);
 

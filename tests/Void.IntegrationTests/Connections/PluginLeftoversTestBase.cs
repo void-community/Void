@@ -19,20 +19,20 @@ using Xunit;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// Unloaded containers leave nothing behind in the proxy, and reloaded ones restore everything they had exactly once: the commands, the
-/// listeners, those of a playing player's scope included, and the settings files. A game then plays, and each of its messages reaches its
-/// server once, as it would not with a packet registered twice.
+/// Unloaded containers leave nothing behind in the proxy. Reloaded containers bring back everything they had, exactly once: the commands,
+/// the listeners (including those in a playing player's scope) and the settings files. Then a game plays, and each of its messages reaches
+/// its server once. A packet registered twice would deliver a message twice.
 /// </summary>
 public abstract class PluginLeftoversTestBase(ConnectionsFixture fixture) : PluginReloadTestBase(fixture)
 {
-    // The proxy's own command, which plugins don't register.
+    // The proxy's own command. Plugins don't register it.
     private const string ProxyCommand = "plugins";
 
     protected Task RunAsync()
     {
         return RunReloadingAsync(async () =>
         {
-            // A player's scope brings listeners of its own, so the listeners are read once the previous test's players have left
+            // A player's scope adds listeners of its own. So read the listeners only after the players of the previous test have left.
             var players = Proxy.RunResult.Services.GetRequiredService<IPlayerService>();
 
             while (players.All.Any())
@@ -62,7 +62,7 @@ public abstract class PluginLeftoversTestBase(ConnectionsFixture fixture) : Plug
         });
     }
 
-    // The listeners of a playing player's scope are replaced by those of the reloaded containers, as many as before.
+    // The listeners in a playing player's scope are replaced by those of the reloaded containers. Their number stays the same.
     private async Task ReloadWhilePlayingAsync()
     {
         var containers = FindContainersBesidesProtocol();
@@ -89,7 +89,7 @@ public abstract class PluginLeftoversTestBase(ConnectionsFixture fixture) : Plug
         await playerDisconnectionTask;
     }
 
-    /// <summary>Every command the console can run, as the words that run it, with <c>*</c> after those that run something.</summary>
+    /// <summary>Every command the console can run, written as the words that run it. A <c>*</c> follows those that run something.</summary>
     private async Task<string[]> ReadCommandsAsync()
     {
         var services = Proxy.RunResult.Services;
@@ -108,7 +108,7 @@ public abstract class PluginLeftoversTestBase(ConnectionsFixture fixture) : Plug
         return self.Concat(node.Children.SelectMany(child => DescribeCommands(child, usage)));
     }
 
-    /// <summary>The types of the registered listeners, each with how many of it are registered.</summary>
+    /// <summary>The types of the registered listeners, each with the number of registered listeners of that type.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private string[] ReadListeners()
     {
@@ -118,7 +118,7 @@ public abstract class PluginLeftoversTestBase(ConnectionsFixture fixture) : Plug
             .Order(StringComparer.Ordinal)];
     }
 
-    /// <summary>The types of the registered listeners that plugins brought.</summary>
+    /// <summary>The types of the registered listeners that come from plugins.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     private string[] ReadPluginListeners()
     {

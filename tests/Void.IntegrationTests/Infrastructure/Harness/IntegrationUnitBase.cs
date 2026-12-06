@@ -50,8 +50,8 @@ public class IntegrationUnitBase
         }
     }
 
-    // A runner that runs short of memory slows every game, server and process on it, which fails a test in whatever it waited on, so a failed
-    // test tells how much memory the runner had left and how much each container used
+    // A runner that is short of memory slows every game, server and process on it. A test then fails at whatever it was waiting for.
+    // So a failed test reports how much memory the runner had left and how much each container used.
     private static async Task<string> DescribeMemoryAsync()
     {
         if (!OperatingSystem.IsLinux())
@@ -101,8 +101,8 @@ public class IntegrationUnitBase
         }
     }
 
-    // A proxy serves every test of its collection, and what an earlier test left behind, such as a connection that never ended, can fail a
-    // later one, so a failed test keeps all the proxy logged since it started.
+    // One proxy serves every test of its collection. Something an earlier test left behind, such as a connection that never ended, can
+    // fail a later test. So a failed test saves everything the proxy logged since it started.
     private static async Task SaveProxyLogsAsync(VoidProxy[] voidProxies)
     {
         var directory = GetFailureLogsDirectory("ProxyLogs");

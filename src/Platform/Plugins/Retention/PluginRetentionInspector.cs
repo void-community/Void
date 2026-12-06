@@ -5,31 +5,32 @@ using Microsoft.Diagnostics.NETCore.Client;
 namespace Void.Proxy.Plugins.Retention;
 
 /// <summary>
-/// Tells what keeps a plugin that refuses to unload alive. The proxy can't read its own heap while it runs, so it writes a dump of itself and
-/// has another process of its own executable read the dump. A runtime without createdump and DAC, as on Android, sends the proxy a snapshot of
-/// its heap instead.
+/// Finds what keeps alive a plugin that refuses to unload. The proxy can't read its own heap while it runs. So it writes a dump of itself,
+/// and a second process of its own executable reads the dump. Some runtimes have no createdump and no DAC, as on Android. There the
+/// runtime sends the proxy a snapshot of its heap instead.
 /// </summary>
 internal static class PluginRetentionInspector
 {
-    /// <summary>The argument that starts the proxy's executable as the analyzer of a dump, followed by the dump, the handle and the DAC.</summary>
+    /// <summary>The argument that starts the proxy's executable as the analyzer of a dump. The dump, the handle and the DAC follow it.</summary>
     public const string AnalyzeArgument = "--analyze-plugin-retention";
 
     private static readonly TimeSpan AnalysisTimeout = TimeSpan.FromMinutes(2);
 
-    // Yama lets a Linux process trace only its own descendants unless the traced one allows another, as the runtime does for its createdump
+    // With Yama, a Linux process may trace only its own descendants, unless the traced process allows another one.
+    // The runtime does the same for its createdump.
     private const int SetPtracer = 0x59616d61;
     private const nint AnyPtracer = -1;
 
     /// <summary>Describes the chains of references that keep the plugin alive.</summary>
     /// <param name="plugin">A weak handle to a type of the plugin or to its load context.</param>
-    /// <returns>The chains as code reads them, and the same chains as the runtime names their frames.</returns>
+    /// <returns>The chains written the way code reads, and the same chains written with the runtime's own frame names.</returns>
     public static async ValueTask<(string Chains, string Frames)> DescribeAsync(GCHandle plugin, CancellationToken cancellationToken)
     {
         if (!CarriesRuntimeDiagnostics(CreateDumpFileName) || !CarriesRuntimeDiagnostics(DacFileName))
             return (await PluginRetentionSnapshot.DescribeAsync(plugin, cancellationToken), string.Empty);
 
-        // The dump holds the proxy's memory, and a single-file build runs the createdump it carries from next to it, so both go to a directory
-        // made for this one description, which only the proxy's user can read or write
+        // The dump holds the proxy's memory. A single-file build also writes the createdump it carries next to the dump and runs it from there.
+        // So both go to a directory created for this one description. Only the proxy's user can read or write it.
         var directory = Directory.CreateTempSubdirectory("void-plugin-retention-").FullName;
         var dumpPath = Path.Combine(directory, $"{Environment.ProcessId}.dmp");
 
@@ -46,7 +47,7 @@ internal static class PluginRetentionInspector
         }
     }
 
-    /// <summary>Tells whether the arguments start the proxy's executable as an analyzer.</summary>
+    /// <summary>Tells whether the arguments start the proxy's executable as the analyzer.</summary>
     public static bool IsAnalyzer(string[] arguments)
     {
         return arguments is [AnalyzeArgument, ..];
@@ -66,8 +67,8 @@ internal static class PluginRetentionInspector
         return 0;
     }
 
-    // The runtime writes the dump itself, with the createdump next to it, on every system. A single-file build has none there, so it runs the
-    // one it carries on itself.
+    // On every system the runtime writes the dump itself, with the createdump that sits next to the runtime.
+    // A single-file build has no createdump there, so it runs the one it carries.
     private static async ValueTask WriteDumpAsync(string dumpPath, string directory, CancellationToken cancellationToken)
     {
         if (File.Exists(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), CreateDumpFileName)))
@@ -88,7 +89,7 @@ internal static class PluginRetentionInspector
         startInfo.ArgumentList.Add(dumpPath);
         startInfo.ArgumentList.Add(Environment.ProcessId.ToString());
 
-        // The pid of createdump is known only once it runs, when it may trace the proxy already, so any process may trace it meanwhile
+        // The pid of createdump is known only after it starts, and by then it may already trace the proxy. So any process may trace it for now.
         if (OperatingSystem.IsLinux())
             AllowPtracer(AnyPtracer);
 
@@ -110,8 +111,9 @@ internal static class PluginRetentionInspector
         }
     }
 
-    // Fails where Yama isn't there to restrict tracing, which leaves nothing to allow. glibc, musl and bionic name their C library apart, which
-    // the proxy has loaded whichever it is, so prctl is found among the symbols the proxy has loaded.
+    // Fails on systems without Yama. There tracing isn't restricted, so nothing has to be allowed.
+    // glibc, musl and bionic name their C library differently. The proxy has already loaded one of them, so prctl is looked up among the
+    // symbols the proxy has loaded.
     private static void AllowPtracer(nint ptracer)
     {
         if (!NativeLibrary.TryGetExport(NativeLibrary.GetMainProgramHandle(), "prctl", out var prctl))
@@ -157,7 +159,7 @@ internal static class PluginRetentionInspector
             if (cancellationToken.IsCancellationRequested)
                 throw;
 
-            // The analyzer ran out of the time it has, which nobody cancelled
+            // The analyzer ran out of its time. Nobody cancelled it.
             throw new TimeoutException($"The analyzer took longer than {AnalysisTimeout.TotalMinutes:0} minutes", exception);
         }
 
@@ -169,7 +171,7 @@ internal static class PluginRetentionInspector
         return output.TrimEnd();
     }
 
-    // The proxy runs as its own executable when it's published as one, and as an assembly of the dotnet host otherwise, as in tests.
+    // A published proxy runs as its own executable. Otherwise, as in tests, it runs as an assembly of the dotnet host.
     private static ProcessStartInfo CreateAnalyzerStartInfo()
     {
         var assemblyPath = typeof(PluginRetentionInspector).Assembly.Location;
@@ -193,7 +195,7 @@ internal static class PluginRetentionInspector
         if (Environment.ProcessPath is { } processPath && Path.GetFileName(processPath) == hostName)
             return processPath;
 
-        // The runtime lives in shared/Microsoft.NETCore.App/<version> of the installation the host is in.
+        // The runtime is in shared/Microsoft.NETCore.App/<version>, inside the installation that contains the host.
         return Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..", hostName));
     }
 
@@ -206,7 +208,7 @@ internal static class PluginRetentionInspector
 
     private static string CreateDumpFileName => OperatingSystem.IsWindows() ? "createdump.exe" : "createdump";
 
-    // A single-file build carries the createdump and DAC of its runtime as resources, which it writes to a directory of its own to run them.
+    // A single-file build carries the createdump and the DAC of its runtime as resources. It writes them to a directory of its own to run them.
     private static string ExtractRuntimeDiagnosticsFile(string fileName, string directory)
     {
         using var resource = typeof(PluginRetentionInspector).Assembly.GetManifestResourceStream($"RuntimeDiagnostics/{fileName}")

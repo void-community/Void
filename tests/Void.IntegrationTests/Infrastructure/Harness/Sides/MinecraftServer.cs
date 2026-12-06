@@ -17,8 +17,8 @@ namespace Void.IntegrationTests.Infrastructure.Harness.Sides;
 
 public abstract record MinecraftServer(IContainer Container, string LogFileName) : IIntegrationSide
 {
-    // A download origin that times out does so for a minute or more, such as PaperMC's, so the retries, waiting twice as long each time, span
-    // a few minutes
+    // When a download origin times out, such as PaperMC's, it stays that way for a minute or more. Each retry waits twice as long as the
+    // one before, so together the retries cover a few minutes.
     private const int MaximumStartupAttempts = 7;
     private const int StartupFailureLogLines = 200;
     // Where the image feeds the console from when it creates the console pipe
@@ -39,23 +39,25 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
         "ReadTimeoutException",
         "PrematureCloseException",
         "Connection reset",
-        // Java's own sockets, which Forge's installer and Paper's launcher download Mojang's server through, tell a server they can't reach so
+        // Messages of Java's own sockets when they can't reach a server. Forge's installer and Paper's launcher download Mojang's server
+        // through them.
         "connect timed out",
         "Connection timed out",
-        // GitHub's release downloads, such as of the agent the servers load, time out at its gateway for minutes at times, and loader repositories,
-        // such as NeoForge's Maven that the image reads every NeoForge version from, fail at theirs
+        // GitHub's release downloads, such as the agent the servers load, sometimes time out at GitHub's gateway for minutes. Loader
+        // repositories fail at their gateways too, such as NeoForge's Maven, from which the image reads every NeoForge version.
         "failed with 502 Bad Gateway",
         "failed with 503 Service Unavailable",
         "failed with 504 Gateway Timeout",
-        // Cloudflare's answer when it can't reach the origin behind it, as PaperMC's download API's did
+        // Cloudflare answers this when it can't reach the origin behind it. PaperMC's download API did that.
         "failed with 530",
-        // Paper's launcher checks the server jar it downloads from Mojang, which launchers before Minecraft 1.18 report as not valid, and older ones as invalid
+        // Paper's launcher checks the server jar it downloads from Mojang. Launchers before Minecraft 1.18 report a bad jar as "not valid",
+        // and older ones as "invalid".
         "Hash check failed for downloaded file",
         "Downloaded vanilla jar is not valid",
         "Invalid original jar"
     ];
     private readonly DateTime _readLogsSince = DateTime.UtcNow;
-    // Completes once the server's container stops, as it does when the server crashes
+    // Completes when the server's container stops. That happens when the server crashes.
     private readonly Task<long> _exit = Container.GetExitCodeAsync();
     public int Port => Container.GetMappedPublicPort(containerPort: 25565);
 
@@ -102,14 +104,14 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
         await ExpectLogAsync(text, lookupHistory ? _readLogsSince : DateTime.UtcNow, cancellationToken);
     }
 
-    // A server that stopped, as one that crashed did, logs nothing more, which a wait for its log tells at once rather than when it times out
+    // A server that has stopped, for example after a crash, logs nothing more. So a wait for its log fails at once, not at the timeout.
     private async Task ExpectLogAsync(string text, DateTime since, CancellationToken cancellationToken)
     {
         var stopped = false;
 
         while (!(await Container.ReadLogsAsync(since, cancellationToken)).Any(line => line.Contains(text, StringComparison.Ordinal)))
         {
-            // It was found stopped before its log was read, so that log was all of it
+            // The server was already stopped before its log was read. So the log that was read is complete.
             if (stopped)
                 throw new IntegrationTestException($"The server stopped before it logged \"{text}\". Its last logs:\n{await TryReadLastLogsAsync(Container)}");
 
@@ -145,8 +147,9 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
             }
             catch (Exception exception)
             {
-                // The server's own output says why it didn't start, such as a mod loader installer that failed, and its threads where one that hangs waits.
-                // A start runs out of time in the wait for its ready line or in the attempt's own, whichever ends first.
+                // The server's own output says why it didn't start, such as a mod loader installer that failed. If the server hangs, its threads
+                // show where. A start can run out of time in two places: the wait for the ready line, or the attempt's own timeout. Dump the
+                // threads in both cases.
                 var logs = await TryReadLastLogsAsync(container);
                 if (exception is TimeoutException || attemptTimeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                     await TryDumpThreadsAsync(container, serverDescription);
@@ -159,8 +162,8 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
         throw new InvalidOperationException($"{serverDescription} startup attempts were exhausted without returning or throwing.");
     }
 
-    // The image writes the game mode and difficulty by name from Minecraft 1.13, which servers read by name only from 1.14, so 1.13 servers
-    // fall back to survival and easy unless given the numbers.
+    // From Minecraft 1.13 the image writes the game mode and the difficulty as names. Servers read names only from 1.14. So a 1.13
+    // server falls back to survival and easy unless it gets the numbers.
     protected static ContainerBuilder WithCreativePeaceful(ContainerBuilder builder, ReleaseVersion release)
     {
         return release is { Major: 1, Minor: 13 }
@@ -168,8 +171,8 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
             : builder.WithEnvironment("DIFFICULTY", "peaceful").WithEnvironment("MODE", "creative");
     }
 
-    // A server logs that it is done before it has the status it answers. Until then it closes each status request, as it closes those of the
-    // proxy it is behind, or, as Paper for Minecraft 1.13 does, fails to build its answer and disconnects with a NullPointerException.
+    // A server logs that it is done before it can answer status requests. Until then it closes each status request, including those of
+    // the proxy in front of it. Paper for Minecraft 1.13 instead fails to build the answer and disconnects with a NullPointerException.
     private static async Task WaitForStatusAsync(IContainer container, ReleaseVersion release, CancellationToken cancellationToken)
     {
         var port = container.GetMappedPublicPort(containerPort: 25565);
@@ -179,8 +182,8 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
             await Task.Delay(StatusPollInterval, cancellationToken);
     }
 
-    // Starting a server waits for it to log that it is ready, which the image has it do only after every download, so a download that stalls is
-    // watched for while it waits
+    // Starting a server waits until it logs that it is ready. The image lets it do that only after every download. So this method
+    // watches for a stalled download while it waits.
     private static async Task StartWatchingDownloadsAsync(IContainer container, CancellationToken cancellationToken)
     {
         using var startCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -204,8 +207,8 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
         await start;
     }
 
-    // A download the image makes as the server starts can stop without failing, as one from Forge's Maven did for the whole of a start, and
-    // starting again downloads it anew
+    // A download that the image makes while the server starts can stop without failing. One from Forge's Maven did that for a whole
+    // start. Starting again downloads it from the beginning.
     private static async Task ThrowIfDownloadStalledAsync(IContainer container, CancellationToken cancellationToken)
     {
         if ((await container.ReadLogsAsync(DateTime.UtcNow - StalledDownloadTimeout, cancellationToken)).Any())
@@ -254,8 +257,8 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
         }
     }
 
-    // A server that hangs as it starts logs nothing more, while Java prints where each of its threads is when it is sent SIGQUIT. The dump is written
-    // once to the test output, since every test of a collection whose servers failed to start repeats the failure.
+    // A server that hangs while it starts logs nothing more. When Java gets SIGQUIT, it prints where each of its threads is. The dump
+    // is written to the test output only once, because every test of a collection whose servers failed to start repeats the same failure.
     private static async Task TryDumpThreadsAsync(IContainer container, string serverDescription)
     {
         try

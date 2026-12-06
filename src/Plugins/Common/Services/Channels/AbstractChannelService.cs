@@ -21,7 +21,8 @@ public abstract class AbstractChannelService : IPluginCommonService
 {
     private static readonly TimeSpan AcceptingPollInterval = TimeSpan.FromMilliseconds(10);
 
-    // The plugin's services register their listeners one at a time as it loads, so a player it took before it loaded would meet only some
+    // While the plugin loads, its services register their listeners one at a time. A player accepted before loading ends would meet
+    // only some of them. So the plugin accepts players only after it has loaded.
     private volatile bool _accepting;
     private int _searches;
 
@@ -32,9 +33,9 @@ public abstract class AbstractChannelService : IPluginCommonService
             _accepting = true;
     }
 
-    // A plugin that unloads takes no new players, which are forwarded as players of a version no plugin supports, while those it took
-    // finish with it. First, before its lifecycle waits for them, which it can only do for players it has already taken, so it finishes
-    // taking those it was taking meanwhile.
+    // A plugin that is unloading accepts no new players. New players are forwarded as players of a version that no plugin supports.
+    // Players it already accepted finish with it. This runs first, before the plugin's lifecycle waits for those players. The lifecycle
+    // can wait only for players that are fully accepted, so this waits for the ones that are being accepted right now.
     [Subscribe(PostOrder.First)]
     public async ValueTask OnPluginUnloading(PluginUnloadingEvent @event, CancellationToken cancellationToken)
     {
@@ -43,7 +44,7 @@ public abstract class AbstractChannelService : IPluginCommonService
 
         _accepting = false;
 
-        // A full fence, so that a search that still found it accepting is counted by then
+        // A full memory fence. After it, any search that still saw the plugin accepting is already counted.
         Interlocked.MemoryBarrier();
 
         while (Volatile.Read(ref _searches) > 0)
@@ -53,12 +54,13 @@ public abstract class AbstractChannelService : IPluginCommonService
     [Subscribe]
     public async ValueTask OnDetectChannelBuilder(DetectChannelBuilderEvent @event, CancellationToken cancellationToken)
     {
-        // Counted before it reads whether it accepts, so the plugin unloading waits for a player it found itself accepting
+        // Count the search before reading whether the plugin accepts. Then an unloading plugin waits for a player that saw it accepting.
         Interlocked.Increment(ref _searches);
 
         try
         {
-            // Which protocol took a player isn't told otherwise, nor why none did, which a player that is forwarded as no version's would need
+            // Log which protocol accepted a player, and why the others didn't. Nothing else shows it. It is needed when a player is forwarded
+            // as a player of no supported version.
             if (!_accepting)
             {
                 @event.Player.Context.Logger.LogTrace("{Protocol} takes no players as it loads or unloads", GetType().Assembly.GetName().Name);
@@ -67,7 +69,7 @@ public abstract class AbstractChannelService : IPluginCommonService
 
             ProtocolVersion protocolVersion;
 
-            // Clients that aren't Minecraft send what no protocol reads, which tells no more than that the protocol doesn't support it
+            // Clients that aren't Minecraft send data that no protocol can read. That only means this protocol doesn't support the client.
             try
             {
                 if (!IsSupportedHandshake(@event.Buffer, out protocolVersion))
@@ -105,7 +107,8 @@ public abstract class AbstractChannelService : IPluginCommonService
 
     protected abstract bool IsSupportedVersion(ProtocolVersion protocolVersion);
 
-    // Static, as a player keeps the builder that read its handshake, which would otherwise keep the protocol plugin whose service built it alive
+    // Static on purpose. The player's channel builder keeps this delegate. A non-static delegate would also keep the service, and with
+    // it the protocol plugin, alive.
     private static async ValueTask<INetworkChannel> ChannelBuilderAsync(IPlayer player, Side side, NetworkStream stream, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

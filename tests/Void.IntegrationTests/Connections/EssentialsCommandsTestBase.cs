@@ -12,9 +12,10 @@ using Xunit;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// A game plays with what Essentials does through the proxy: it logs the game joining its server with its version, and every message to and
-/// from the game; it suggests servers and players to its commands; its <c>/server</c> moves the game to the other server and refuses the
-/// console; and its <c>/kick</c> kicks the game, with the console's reason or with its own when the game kicks itself.
+/// A game uses the features of Essentials through the proxy. Essentials logs that the game joined its server, with the game's version, and
+/// logs every message to and from the game. It suggests servers and players for its commands. Its <c>/server</c> moves the game to the
+/// other server and refuses the console. Its <c>/kick</c> kicks the game, with the console's reason, or with its own reason when the game
+/// kicks itself.
 /// </summary>
 public abstract class EssentialsCommandsTestBase(ConnectionsFixture fixture) : IntegrationUnitBase
 {
@@ -26,7 +27,7 @@ public abstract class EssentialsCommandsTestBase(ConnectionsFixture fixture) : I
     {
         fixture.SkipIfUnavailable();
 
-        // Commands take a reason as their last words, which a GUID's hex digits keep to one.
+        // A command takes everything after the name as the reason. A GUID in hex digits is one word, so the reason stays one word.
         var kickReason = $"kicked-{Guid.NewGuid():N}";
         var message = $"server2-{Guid.NewGuid():N}";
 
@@ -52,7 +53,7 @@ public abstract class EssentialsCommandsTestBase(ConnectionsFixture fixture) : I
 
             await proxy.RunConsoleCommandAsync("server args-server-2", line => line.Contains("This command can be executed only by a player", StringComparison.Ordinal), Timeouts.StepTimeoutToken);
 
-            // Without a name, the game moves to the server it isn't on.
+            // Without a server name, the game moves to the server it isn't on.
             var secondServerReadyTask = proxy.WaitForServerConnectionAndKeepAliveAsync(game.Username, "args-server-2", Timeouts.StepTimeoutToken);
             await game.SendTextMessageAsync("/server", Timeouts.StepTimeoutToken);
             await secondServerReadyTask;

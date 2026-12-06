@@ -13,7 +13,7 @@ public class MinecraftPacketTransformationsRegistry : IMinecraftPacketTransforma
     private readonly Dictionary<Type, MinecraftPacketTransformation[]> _upgradeMappings = [];
     private readonly Dictionary<Type, MinecraftPacketTransformation[]> _downgradeMappings = [];
 
-    // Links read the mappings as plugins unload and phases change them, so every access takes the registry's lock
+    // Links read the mappings while plugins unload and phases change them. So every access takes the registry's lock.
     public IEnumerable<Type> PacketTypes
     {
         get

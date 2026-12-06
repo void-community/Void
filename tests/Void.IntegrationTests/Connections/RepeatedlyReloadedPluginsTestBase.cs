@@ -9,14 +9,14 @@ using Xunit;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// Every container reloads several times over, and no cycle leaves a load context or memory behind: each context of an earlier cycle is
-/// collected, the proxy holds as many containers as it started with, and its memory stays where the first cycle left it.
+/// Every container reloads several times. No cycle may leave a load context or memory behind: each context of an earlier cycle is
+/// collected, the proxy has as many containers as it started with, and its memory stays at the level after the first cycle.
 /// </summary>
 public abstract class RepeatedlyReloadedPluginsTestBase(ConnectionsFixture fixture) : PluginReloadTestBase(fixture)
 {
     private const int Cycles = 5;
 
-    // Leaked contexts hold their assemblies and plugins, megabytes a cycle, while the proxy's logs of each cycle stay well below this.
+    // Leaked contexts keep their assemblies and plugins, which is megabytes per cycle. The proxy's logs of each cycle stay far below this limit.
     private const long MaximumMemoryGrowth = 64L * 1024 * 1024;
 
     protected Task RunAsync()

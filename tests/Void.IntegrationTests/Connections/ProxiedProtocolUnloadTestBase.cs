@@ -9,9 +9,10 @@ using Xunit;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// The container of the game's protocol unloads while the game plays through the proxy, which kicks the game with why, and collects the
-/// container despite the player who played with it. Once it loads again, the game plays as before. As the container of mods unloads, a
-/// modded game whose handshake it recorded is kicked with why, and one it recorded nothing for, as NeoForge since 1.20.5, plays on.
+/// While a game plays through the proxy, the container of the game's protocol unloads. The proxy kicks the game with the reason. The
+/// container is collected, although a player was playing with it. After the container loads again, the game plays as before.
+/// When the container of mods unloads, a modded game whose handshake it recorded is kicked with the reason. A game for which it recorded
+/// nothing keeps playing; this is the case for NeoForge since 1.20.5.
 /// </summary>
 public abstract class ProxiedProtocolUnloadTestBase(ConnectionsFixture fixture) : PluginReloadTestBase(fixture)
 {
@@ -57,7 +58,7 @@ public abstract class ProxiedProtocolUnloadTestBase(ConnectionsFixture fixture) 
                 var kickTask = game.ExpectKickAsync("Void unloaded support for your mods", kickCancellationTokenSource.Token);
                 await UnloadAsync(modsContainer, Timeouts.StepTimeoutToken);
 
-                // The kick goes out as the container unloads, so the game has either left by now or plays on
+                // The kick is sent while the container unloads. So by now the game has either left or keeps playing.
                 if (Proxy.LogWriter.GetLinesSince(game.StartedAt).Any(line => line.Contains($"Player {game.Username} disconnected", StringComparison.Ordinal)))
                 {
                     await kickTask;

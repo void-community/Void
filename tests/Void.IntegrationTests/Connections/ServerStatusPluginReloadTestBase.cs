@@ -11,9 +11,9 @@ using Xunit;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// The server list keeps asking the proxy for the server's status while every container reloads, the protocol of its version included, and
-/// each request is answered with the server's status, without keeping a container from unloading. While the protocol of its version is
-/// unloaded, the proxy forwards requests to the server as they come, which it warns of, as of any version it doesn't support.
+/// The server list keeps asking the proxy for the server's status while every container reloads, including the protocol of its version.
+/// Each request must get the server's status, and no request may stop a container from unloading. While the protocol of its version is
+/// unloaded, the proxy forwards the requests straight to the server. It logs a warning for that, as for any version it doesn't support.
 /// </summary>
 public abstract class ServerStatusPluginReloadTestBase(ConnectionsFixture fixture) : PluginReloadTestBase(fixture)
 {

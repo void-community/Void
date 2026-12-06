@@ -7,8 +7,8 @@ using Xunit;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// Every container but the one of the game's protocol reloads while the game plays through the proxy, and the game keeps playing: its chat
-/// reaches its server once, and it moves to the other server with the reloaded command.
+/// While a game plays through the proxy, every container except the one of the game's protocol reloads. The game must keep playing: its
+/// chat reaches its server once, and it moves to the other server with the reloaded command.
 /// </summary>
 public abstract class ProxiedPluginReloadTestBase(ConnectionsFixture fixture) : PluginReloadTestBase(fixture)
 {
