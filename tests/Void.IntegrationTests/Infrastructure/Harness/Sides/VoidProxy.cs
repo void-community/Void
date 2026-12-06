@@ -84,7 +84,7 @@ public record VoidProxy(CollectingTextWriter LogWriter, VoidEntryPoint.RunResult
 
         var plugins = result.Services.GetRequiredService<IPluginService>();
 
-        return new VoidProxy(logWriter, result, cancellationTokenSource) { Plugins = plugins, WorkingDirectory = workingDirectory, StartupContainers = [.. plugins.Containers] };
+        return new VoidProxy(logWriter, result, cancellationTokenSource) { Plugins = plugins, WorkingDirectory = workingDirectory, StartupContainers = [.. plugins.Names] };
     }
 
     /// <summary>Runs a command on the proxy's console, and waits until the proxy logged a line that answers it.</summary>

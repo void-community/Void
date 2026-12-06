@@ -28,11 +28,11 @@ public abstract class ProxyRestartPluginReloadTestBase(ConnectionsFixture fixtur
             {
                 foreach (var name in reloadedProxy.StartupContainers)
                 {
-                    await reloadedProxy.Plugins.UnloadContainerAsync(name, Timeouts.StepTimeoutToken);
-                    await reloadedProxy.Plugins.LoadContainerAsync(name, Timeouts.StepTimeoutToken);
+                    await reloadedProxy.Plugins.UnloadPluginAsync(name, Timeouts.StepTimeoutToken);
+                    await reloadedProxy.Plugins.LoadPluginAsync(name, Timeouts.StepTimeoutToken);
                 }
 
-                Assert.Equal(reloadedProxy.StartupContainers.Order(), reloadedProxy.Plugins.Containers.Order());
+                Assert.Equal(reloadedProxy.StartupContainers.Order(), reloadedProxy.Plugins.Names.Order());
 
                 await reloadedProxy.LogWriter.WriteLineAsync($"Stopping {nameof(VoidProxy)} after its plugins reloaded");
                 await reloadedProxy.DisposeAsync().AsTask().WaitAsync(Timeouts.StepTimeoutToken);

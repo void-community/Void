@@ -37,7 +37,7 @@ public abstract class RepeatedlyReloadedPluginsTestBase(ConnectionsFixture fixtu
                 foreach (var (name, context) in contexts)
                     await AssertCollectedAsync(name, context, Timeouts.StepTimeoutToken);
 
-                Assert.Equal(StartupContainers.Order(), Plugins.Containers.Order());
+                Assert.Equal(StartupContainers.Order(), Plugins.Names.Order());
 
                 var memory = GC.GetTotalMemory(forceFullCollection: true);
                 firstCycleMemory ??= memory;

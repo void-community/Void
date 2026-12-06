@@ -17,14 +17,14 @@ public abstract class UnloadedPluginsTestBase(ConnectionsFixture fixture) : Plug
         {
             var contexts = StartupContainers.Select(name => (Name: name, Context: TrackContext(name))).ToArray();
 
-            await Plugins.UnloadContainersAsync(Timeouts.StepTimeoutToken);
-            Assert.Empty(Plugins.Containers);
+            await Plugins.UnloadPluginsAsync(Timeouts.StepTimeoutToken);
+            Assert.Empty(Plugins.Names);
 
             foreach (var (name, context) in contexts)
                 await AssertCollectedAsync(name, context, Timeouts.StepTimeoutToken);
 
             await Plugins.LoadPluginsAsync(cancellationToken: Timeouts.StepTimeoutToken);
-            Assert.Equal(StartupContainers.Order(), Plugins.Containers.Order());
+            Assert.Equal(StartupContainers.Order(), Plugins.Names.Order());
 
             await PlayAsync(nameof(UnloadedPluginsTestBase));
         });

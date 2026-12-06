@@ -25,25 +25,25 @@ public abstract class PluginContainerConflictsTestBase(ConnectionsFixture fixtur
         {
             var essentials = Assert.Single(StartupContainers, name => name.Contains("Essentials", StringComparison.Ordinal));
 
-            await Assert.ThrowsAnyAsync<Exception>(async () => await Plugins.UnloadContainerAsync(unknown, Timeouts.StepTimeoutToken));
-            await Assert.ThrowsAnyAsync<Exception>(async () => await Plugins.LoadContainerAsync(unknown, Timeouts.StepTimeoutToken));
+            await Assert.ThrowsAnyAsync<Exception>(async () => await Plugins.UnloadPluginAsync(unknown, Timeouts.StepTimeoutToken));
+            await Assert.ThrowsAnyAsync<Exception>(async () => await Plugins.LoadPluginAsync(unknown, Timeouts.StepTimeoutToken));
 
-            await Assert.ThrowsAsync<InvalidOperationException>(async () => await Plugins.LoadContainerAsync(essentials, Timeouts.StepTimeoutToken));
-            Assert.Single(Plugins.Containers, name => name == essentials);
+            await Assert.ThrowsAsync<InvalidOperationException>(async () => await Plugins.LoadPluginAsync(essentials, Timeouts.StepTimeoutToken));
+            Assert.Single(Plugins.Names, name => name == essentials);
 
             await UnloadAsync(essentials, Timeouts.StepTimeoutToken);
-            await Assert.ThrowsAnyAsync<Exception>(async () => await Plugins.UnloadContainerAsync(essentials, Timeouts.StepTimeoutToken));
+            await Assert.ThrowsAnyAsync<Exception>(async () => await Plugins.UnloadPluginAsync(essentials, Timeouts.StepTimeoutToken));
             await LoadAsync(essentials, Timeouts.StepTimeoutToken);
 
             var context = TrackContext(essentials);
-            bool[] unloads = await Task.WhenAll(TryAsync(Plugins.UnloadContainerAsync(essentials, Timeouts.StepTimeoutToken)), TryAsync(Plugins.UnloadContainerAsync(essentials, Timeouts.StepTimeoutToken)));
+            bool[] unloads = await Task.WhenAll(TryAsync(Plugins.UnloadPluginAsync(essentials, Timeouts.StepTimeoutToken)), TryAsync(Plugins.UnloadPluginAsync(essentials, Timeouts.StepTimeoutToken)));
             Assert.Single(unloads, unloaded => unloaded);
-            Assert.DoesNotContain(essentials, Plugins.Containers);
+            Assert.DoesNotContain(essentials, Plugins.Names);
             await AssertCollectedAsync(essentials, context, Timeouts.StepTimeoutToken);
 
-            bool[] loads = await Task.WhenAll(TryAsync(Plugins.LoadContainerAsync(essentials, Timeouts.StepTimeoutToken)), TryAsync(Plugins.LoadContainerAsync(essentials, Timeouts.StepTimeoutToken)));
+            bool[] loads = await Task.WhenAll(TryAsync(Plugins.LoadPluginAsync(essentials, Timeouts.StepTimeoutToken)), TryAsync(Plugins.LoadPluginAsync(essentials, Timeouts.StepTimeoutToken)));
             Assert.Single(loads, loaded => loaded);
-            Assert.Single(Plugins.Containers, name => name == essentials);
+            Assert.Single(Plugins.Names, name => name == essentials);
 
             Assert.Contains(essentials, await SuggestAsync("plugins unload ess"));
             Assert.Contains(essentials, await SuggestAsync("plugins reload ESS"));
@@ -54,12 +54,12 @@ public abstract class PluginContainerConflictsTestBase(ConnectionsFixture fixtur
             Assert.DoesNotContain(essentials, await SuggestAsync("plugins unload "));
             await LoadAsync(essentials, Timeouts.StepTimeoutToken);
 
-            await Proxy.RunConsoleCommandAsync($"plugins unload {unknown}", line => line.Contains($"No plugin container matches {unknown}", StringComparison.Ordinal), Timeouts.StepTimeoutToken);
-            await Proxy.RunConsoleCommandAsync("plugins load essentials", line => line.Contains($"Plugin container {essentials} is already loaded", StringComparison.Ordinal), Timeouts.StepTimeoutToken);
+            await Proxy.RunConsoleCommandAsync($"plugins unload {unknown}", line => line.Contains($"No plugin matches {unknown}", StringComparison.Ordinal), Timeouts.StepTimeoutToken);
+            await Proxy.RunConsoleCommandAsync("plugins load essentials", line => line.Contains($"Plugin {essentials} is already loaded", StringComparison.Ordinal), Timeouts.StepTimeoutToken);
             await Proxy.RunConsoleCommandAsync("plugins unload essentials", line => line.Contains($"Unloaded {essentials}", StringComparison.Ordinal), Timeouts.StepTimeoutToken);
-            await Proxy.RunConsoleCommandAsync("plugins unload essentials", line => line.Contains("No plugin container matches essentials", StringComparison.Ordinal), Timeouts.StepTimeoutToken);
+            await Proxy.RunConsoleCommandAsync("plugins unload essentials", line => line.Contains("No plugin matches essentials", StringComparison.Ordinal), Timeouts.StepTimeoutToken);
             await Proxy.RunConsoleCommandAsync("plugins load essentials", line => line.Contains($"Loaded {essentials}", StringComparison.Ordinal), Timeouts.StepTimeoutToken);
-            Assert.Single(Plugins.Containers, name => name == essentials);
+            Assert.Single(Plugins.Names, name => name == essentials);
 
             await PlayAsync(nameof(PluginContainerConflictsTestBase));
         });
