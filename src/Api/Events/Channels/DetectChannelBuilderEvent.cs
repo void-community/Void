@@ -7,8 +7,8 @@ namespace Void.Proxy.Api.Events.Channels;
 /// Requests a channel builder capable of decoding a player's initial network data.
 /// </summary>
 /// <param name="Player">The player whose channel is being constructed.</param>
-/// <param name="Buffer">The initial bytes available for protocol detection, or no bytes for a player that already has its channel, whose builder is searched again. Listeners must not retain the memory after event processing completes.</param>
-public record SearchChannelBuilderEvent(IPlayer Player, Memory<byte> Buffer) : IScopedEventWithResult<ChannelBuilder>
+/// <param name="Buffer">The initial bytes available for protocol detection. Listeners must not retain the memory after event processing completes.</param>
+public record DetectChannelBuilderEvent(IPlayer Player, Memory<byte> Buffer) : IScopedEventWithResult<ChannelBuilder>
 {
     /// <summary>
     /// Gets or sets the channel builder selected by a listener.

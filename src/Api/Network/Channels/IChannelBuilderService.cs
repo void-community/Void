@@ -15,7 +15,7 @@ public interface IChannelBuilderService
 
     /// <summary>
     /// Reads the player's initial data and asks channel-discovery listeners to select a builder. A player that already has its channel has
-    /// no initial data left to read, and the listeners are asked without it.
+    /// no initial data left to read, and its builder is requested from the listeners instead.
     /// </summary>
     /// <param name="player">The player whose protocol and builder are being discovered.</param>
     /// <param name="cancellationToken">A token used to cancel initial network I/O and event processing.</param>

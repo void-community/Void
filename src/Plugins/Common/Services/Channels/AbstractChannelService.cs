@@ -18,17 +18,8 @@ namespace Void.Proxy.Plugins.Common.Services.Channels;
 public abstract class AbstractChannelService : IPluginCommonService
 {
     [Subscribe]
-    public async ValueTask OnSearchChannelBuilder(SearchChannelBuilderEvent @event, CancellationToken cancellationToken)
+    public async ValueTask OnDetectChannelBuilder(DetectChannelBuilderEvent @event, CancellationToken cancellationToken)
     {
-        // A player that already plays sends no handshake again, and the protocol that plays it builds the channels of the servers it joins
-        if (@event.Buffer.IsEmpty)
-        {
-            if (@event.Player.IsMinecraft && IsSupportedVersion(@event.Player.ProtocolVersion))
-                @event.Result = ChannelBuilderAsync;
-
-            return;
-        }
-
         if (!IsSupportedHandshake(@event.Buffer, out var protocolVersion))
             return;
         
@@ -36,6 +27,14 @@ public abstract class AbstractChannelService : IPluginCommonService
         var player = await @event.Player.UpgradeToMinecraftAsync(protocolVersion, cancellationToken);
 
         @event.Result = ChannelBuilderAsync;
+    }
+
+    // The protocol that plays a player builds the channels of the servers it joins, with no handshake to read again
+    [Subscribe]
+    public void OnRequestChannelBuilder(RequestChannelBuilderEvent @event)
+    {
+        if (@event.Player.IsMinecraft && IsSupportedVersion(@event.Player.ProtocolVersion))
+            @event.Result = ChannelBuilderAsync;
     }
 
     protected abstract bool IsSupportedHandshake(Memory<byte> memory, [MaybeNullWhen(false)] out ProtocolVersion protocolVersion);

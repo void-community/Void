@@ -33,10 +33,28 @@ public class SimpleMinecraftChannelBuilderService(ILogger<SimpleMinecraftChannel
         logger.LogTrace("Searching for channel builder for a {Player} player", player);
 
         // A player that has its channel sent its handshake to the builder that built it. Another builder, as the player has after the
-        // plugin of that one unloaded, has no handshake to read, and asks the protocols which of them plays the player.
-        var handshake = player.Context.Channel is null ? await ReadHandshakeAsync(player, cancellationToken) : Memory<byte>.Empty;
+        // plugin of that one unloaded, has no handshake to read, and requests the builder from the protocol that plays the player.
+        if (player.Context.Channel is not null)
+        {
+            var request = new RequestChannelBuilderEvent(player);
+            await events.ThrowAsync(request, cancellationToken);
 
-        var searchProtocolCodec = new SearchChannelBuilderEvent(player, handshake);
+            if (request.Result is not null)
+            {
+                _builder = request.Result;
+            }
+            else
+            {
+                _builder = FallbackBuilder;
+                IsFallbackBuilder = true;
+                logger.LogTrace("No protocol plays a {Player} player any more", player);
+            }
+
+            _executed = true;
+            return;
+        }
+
+        var searchProtocolCodec = new DetectChannelBuilderEvent(player, await ReadHandshakeAsync(player, cancellationToken));
         await events.ThrowAsync(searchProtocolCodec, cancellationToken);
 
         if (searchProtocolCodec.Result is not null)
@@ -47,11 +65,7 @@ public class SimpleMinecraftChannelBuilderService(ILogger<SimpleMinecraftChannel
         {
             _builder = FallbackBuilder;
             IsFallbackBuilder = true;
-
-            if (handshake.IsEmpty)
-                logger.LogTrace("No protocol plays a {Player} player any more", player);
-            else
-                logger.LogWarning("Channel builder not found for a {Player} player", player);
+            logger.LogWarning("Channel builder not found for a {Player} player", player);
         }
 
         _buffer = searchProtocolCodec.Buffer;
