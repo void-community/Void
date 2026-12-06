@@ -3,7 +3,6 @@ using Void.Minecraft.Network;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Plugins;
 using Void.Proxy.Api.Plugins.Dependencies;
-using Void.Proxy.Plugins.Common.Extensions;
 using Void.Proxy.Plugins.Common.Network.Bundles;
 using Void.Proxy.Plugins.Common.Plugins;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Authentication;
@@ -47,7 +46,5 @@ public class Plugin(IDependencyService dependencies) : IProtocolPlugin
 
             services.AddScoped<IBundleService, Common.Network.Bundles.BundleService>();
         });
-
-        dependencies.RegisterPlayerServices();
     }
 }
