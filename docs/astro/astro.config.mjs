@@ -33,6 +33,7 @@ export default defineConfig({
                 label: 'Forwarding',
                 items: [{ autogenerate: { directory: 'docs/forwardings' } }]
             },
+            { slug: 'docs/commands' },
             { slug: 'docs/essentials' },
             { slug: 'docs/containers' },
             { slug: 'docs/watchdog' },
