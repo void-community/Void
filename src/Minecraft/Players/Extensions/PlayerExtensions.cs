@@ -303,8 +303,9 @@ public static class PlayerExtensions
         }
     }
 
-    // A listener that an event invoked as its plugin unloaded registers the plugin's packets once the plugin is gone, which then go nowhere, as
-    // the plugin's registries went with it. A type of no plugin is still told of.
+    // Returns the loaded plugin that T belongs to. Returns null when that plugin has already unloaded, which happens when one of its
+    // listeners is still running at that moment; there is nothing left to register its packets with, so callers skip the registration.
+    // Still throws for a type that never belonged to a plugin.
     private static IPlugin? FindPlugin<T>(IPlayer player)
     {
         var plugins = player.Context.Services.GetRequiredService<IPluginService>();
