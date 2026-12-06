@@ -47,7 +47,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     public IEnumerable<IPlugin> All => _containers.Snapshot.SelectMany(container => container.AlivePlugins);
 
     // A container whose unload nobody waited out, or that refused to unload and was let go later, is gone once its plugins are collected
-    public IEnumerable<string> Containers => _containers.Snapshot
+    public IEnumerable<string> Names => _containers.Snapshot
         .Where(container => !container.IsUnloaded)
         .Select(container => container.Context.Name)
         .WhereNotNull();
@@ -203,11 +203,11 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         await LoadPluginsAsync(plugins, cancellationToken);
     }
 
-    public async ValueTask LoadContainerAsync(string name, CancellationToken cancellationToken = default)
+    public async ValueTask LoadPluginAsync(string name, CancellationToken cancellationToken = default)
     {
         // Saves reading the assembly of a loaded container, which TryLoadContainer would refuse anyway.
-        if (Containers.Contains(name))
-            throw new InvalidOperationException($"Plugin container {name} is already loaded");
+        if (Names.Contains(name))
+            throw new InvalidOperationException($"Plugin {name} is already loaded");
 
         bool loaded;
         IReadOnlyList<Type> plugins;
@@ -230,11 +230,11 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         }
         else
         {
-            throw new InvalidOperationException($"Plugin container {name} not found");
+            throw new InvalidOperationException($"Plugin {name} not found");
         }
 
         if (!loaded)
-            throw new InvalidOperationException($"Plugin container {name} is already loaded");
+            throw new InvalidOperationException($"Plugin {name} is already loaded");
 
         try
         {
@@ -256,15 +256,15 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
             var (context, count) = await UnloadPluginsAsync(name, awaitCollection: false, CancellationToken.None);
             context.Free();
 
-            logger.LogDebug("Unloaded {ContextName} {Count} plugin(s), as the container failed to load", name, count);
+            logger.LogDebug("Unloaded {ContextName} {Count} plugin(s), as it failed to load", name, count);
         }
         catch (Exception exception)
         {
-            logger.LogError(exception, "Plugin container {ContainerName} failed to load, and couldn't be unloaded", name);
+            logger.LogError(exception, "Plugin {ContainerName} failed to load, and couldn't be unloaded", name);
         }
     }
 
-    public async ValueTask LoadPluginsAsync(IEnumerable<Type> plugins, CancellationToken cancellationToken = default)
+    private async ValueTask LoadPluginsAsync(IEnumerable<Type> plugins, CancellationToken cancellationToken = default)
     {
         Type[] orderedPlugins = [.. plugins.OrderByDescending(plugin => plugin.IsAssignableTo(typeof(IApiPlugin)))];
 
@@ -281,7 +281,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         }
     }
 
-    public async ValueTask LoadPluginAsync(Type pluginType, CancellationToken cancellationToken = default)
+    private async ValueTask LoadPluginAsync(Type pluginType, CancellationToken cancellationToken = default)
     {
         try
         {
@@ -313,7 +313,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         logger.LogDebug("Loaded {Name} plugin from {AssemblyName} ", plugin.Name, pluginType.Assembly.GetName().Name);
     }
 
-    public async ValueTask UnloadContainersAsync(CancellationToken cancellationToken = default)
+    public async ValueTask UnloadPluginsAsync(CancellationToken cancellationToken = default)
     {
         logger.LogInformation("Unloading all plugins");
 
@@ -327,17 +327,17 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
                 // A container that refuses to unload is told of, and doesn't keep the others from unloading.
                 try
                 {
-                    await UnloadContainerAsync(name, cancellationToken);
+                    await UnloadPluginAsync(name, cancellationToken);
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    logger.LogError(exception, "Plugin container {ContainerName} couldn't be unloaded", name);
+                    logger.LogError(exception, "Plugin {ContainerName} couldn't be unloaded", name);
                 }
             })
             .WhenAll();
     }
 
-    public async ValueTask UnloadContainerAsync(string name, CancellationToken cancellationToken = default)
+    public async ValueTask UnloadPluginAsync(string name, CancellationToken cancellationToken = default)
     {
         var (context, count) = await UnloadPluginsAsync(name, awaitCollection: true, cancellationToken);
 
@@ -362,14 +362,14 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     private async ValueTask<(GCHandle Context, int Count)> UnloadPluginsAsync(string name, bool awaitCollection, CancellationToken cancellationToken)
     {
         var container = _containers.Snapshot.FirstOrDefault(reference => reference.Context.Name == name) ??
-                        throw new Exception($"Plugin container {name} not found");
+                        throw new Exception($"Plugin {name} not found");
 
         if (!container.IsAlive)
             throw new Exception("Plugin context already unloaded");
 
         // Concurrent unloads of a container find it alike, so only the one that claims it unloads it.
         if (!container.TryBeginUnload())
-            throw new InvalidOperationException($"Plugin container {name} is loading or already unloading");
+            throw new InvalidOperationException($"Plugin {name} is loading or already unloading");
 
         var count = container.Plugins.Count();
 
@@ -506,7 +506,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         }
     }
 
-    public IEnumerable<Type> LoadContainer(string name, Stream stream, bool ignoreEmpty = false)
+    private IEnumerable<Type> LoadContainer(string name, Stream stream, bool ignoreEmpty = false)
     {
         try
         {
@@ -519,7 +519,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
             return [];
         }
 
-        logger.LogWarning("Plugin container {Name} is already loaded", name);
+        logger.LogWarning("Plugin {Name} is already loaded", name);
         return [];
     }
 
@@ -551,7 +551,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         return false;
     }
 
-    public IReadOnlyList<Type> GetPlugins(Assembly assembly)
+    private IReadOnlyList<Type> GetPlugins(Assembly assembly)
     {
         var assemblyName = assembly.GetName().Name;
 
@@ -620,7 +620,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     {
         await context.Source.SendMessageAsync("Loaded plugins:", cancellationToken);
 
-        foreach (var name in Containers)
+        foreach (var name in Names)
             await context.Source.SendMessageAsync($"- {name}", cancellationToken);
 
         return 0;
@@ -631,22 +631,22 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         if (await FindContainerAsync(context, LoadableContainers, cancellationToken) is not { } name)
             return 1;
 
-        if (Containers.Contains(name))
+        if (Names.Contains(name))
         {
-            await context.Source.SendMessageAsync($"Plugin container {name} is already loaded", cancellationToken);
+            await context.Source.SendMessageAsync($"Plugin {name} is already loaded", cancellationToken);
             return 1;
         }
 
-        logger.LogInformation("Loading {ContainerName} container requested by {Source}", name, context.Source);
+        logger.LogInformation("Loading {ContainerName} plugin requested by {Source}", name, context.Source);
         return await TryLoadContainerAsync(context, name, "Loaded", cancellationToken);
     }
 
     private async ValueTask<int> UnloadContainerAsync(CommandContext context, CancellationToken cancellationToken)
     {
-        if (await FindContainerAsync(context, Containers, cancellationToken) is not { } name)
+        if (await FindContainerAsync(context, Names, cancellationToken) is not { } name)
             return 1;
 
-        logger.LogInformation("Unloading {ContainerName} container requested by {Source}", name, context.Source);
+        logger.LogInformation("Unloading {ContainerName} plugin requested by {Source}", name, context.Source);
 
         if (!await TryUnloadContainerAsync(context, name, cancellationToken))
             return 1;
@@ -657,17 +657,17 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
 
     private async ValueTask<int> ReloadContainerAsync(CommandContext context, CancellationToken cancellationToken)
     {
-        if (await FindContainerAsync(context, Containers, cancellationToken) is not { } name)
+        if (await FindContainerAsync(context, Names, cancellationToken) is not { } name)
             return 1;
 
         // A container that came from elsewhere, such as a file the arguments name, has nowhere to load from again, and would only unload
         if (!LoadableContainers.Contains(name))
         {
-            await context.Source.SendMessageAsync($"Plugin container {name} can't be reloaded, as it is neither in the plugins directory nor embedded", cancellationToken);
+            await context.Source.SendMessageAsync($"Plugin {name} can't be reloaded, as it is neither in the plugins directory nor embedded", cancellationToken);
             return 1;
         }
 
-        logger.LogInformation("Reloading {ContainerName} container requested by {Source}", name, context.Source);
+        logger.LogInformation("Reloading {ContainerName} plugin requested by {Source}", name, context.Source);
 
         if (!await TryUnloadContainerAsync(context, name, cancellationToken))
             return 1;
@@ -679,13 +679,13 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     {
         try
         {
-            await UnloadContainerAsync(name, cancellationToken);
+            await UnloadPluginAsync(name, cancellationToken);
             return true;
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            logger.LogError(exception, "Plugin container {ContainerName} couldn't be unloaded", name);
-            await context.Source.SendMessageAsync($"Plugin container {name} couldn't be unloaded: {exception.Message}", cancellationToken);
+            logger.LogError(exception, "Plugin {ContainerName} couldn't be unloaded", name);
+            await context.Source.SendMessageAsync($"Plugin {name} couldn't be unloaded: {exception.Message}", cancellationToken);
             return false;
         }
     }
@@ -694,19 +694,19 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     {
         try
         {
-            await LoadContainerAsync(name, cancellationToken);
+            await LoadPluginAsync(name, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            logger.LogError(exception, "Plugin container {ContainerName} couldn't be loaded", name);
-            await context.Source.SendMessageAsync($"Plugin container {name} couldn't be loaded: {exception.Message}", cancellationToken);
+            logger.LogError(exception, "Plugin {ContainerName} couldn't be loaded", name);
+            await context.Source.SendMessageAsync($"Plugin {name} couldn't be loaded: {exception.Message}", cancellationToken);
             return 1;
         }
 
         // A container that holds no plugins, such as a library, isn't kept.
-        if (!Containers.Contains(name))
+        if (!Names.Contains(name))
         {
-            await context.Source.SendMessageAsync($"Plugin container {name} has no plugins to load", cancellationToken);
+            await context.Source.SendMessageAsync($"Plugin {name} has no plugins to load", cancellationToken);
             return 1;
         }
 
@@ -733,22 +733,22 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
             case 1:
                 return matches[0];
             case 0:
-                await context.Source.SendMessageAsync($"No plugin container matches {name}", cancellationToken);
+                await context.Source.SendMessageAsync($"No plugin matches {name}", cancellationToken);
                 return null;
             default:
-                await context.Source.SendMessageAsync($"{name} matches several plugin containers: {string.Join(", ", matches)}", cancellationToken);
+                await context.Source.SendMessageAsync($"{name} matches several plugins: {string.Join(", ", matches)}", cancellationToken);
                 return null;
         }
     }
 
     private Suggestions SuggestUnloadedContainers(CommandContext context, SuggestionsBuilder builder)
     {
-        return SuggestContainers(builder, LoadableContainers.Except(Containers));
+        return SuggestContainers(builder, LoadableContainers.Except(Names));
     }
 
     private Suggestions SuggestLoadedContainers(CommandContext context, SuggestionsBuilder builder)
     {
-        return SuggestContainers(builder, Containers);
+        return SuggestContainers(builder, Names);
     }
 
     // Suggests the containers whose names contain what was typed, as FindContainerAsync matches them.

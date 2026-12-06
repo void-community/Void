@@ -121,17 +121,17 @@ public abstract class PluginReloadTestBase(ConnectionsFixture fixture) : Integra
     {
         var context = TrackContext(name);
 
-        await Plugins.UnloadContainerAsync(name, cancellationToken);
+        await Plugins.UnloadPluginAsync(name, cancellationToken);
 
-        Assert.DoesNotContain(name, Plugins.Containers);
+        Assert.DoesNotContain(name, Plugins.Names);
         await AssertCollectedAsync(name, context, cancellationToken);
     }
 
     /// <summary>Loads a container, and fails unless it's loaded afterwards.</summary>
     protected async Task LoadAsync(string name, CancellationToken cancellationToken = default)
     {
-        await Plugins.LoadContainerAsync(name, cancellationToken);
-        Assert.Contains(name, Plugins.Containers);
+        await Plugins.LoadPluginAsync(name, cancellationToken);
+        Assert.Contains(name, Plugins.Names);
     }
 
     protected async Task ReloadAsync(string name, CancellationToken cancellationToken = default)
@@ -143,10 +143,10 @@ public abstract class PluginReloadTestBase(ConnectionsFixture fixture) : Integra
     /// <summary>Loads the startup containers that aren't loaded, in the order the proxy loaded them as it started.</summary>
     protected async Task RestoreAsync()
     {
-        foreach (var name in StartupContainers.Except(Plugins.Containers).ToArray())
-            await Plugins.LoadContainerAsync(name, Timeouts.StepTimeoutToken);
+        foreach (var name in StartupContainers.Except(Plugins.Names).ToArray())
+            await Plugins.LoadPluginAsync(name, Timeouts.StepTimeoutToken);
 
-        Assert.Equal(StartupContainers.Order(), Plugins.Containers.Order());
+        Assert.Equal(StartupContainers.Order(), Plugins.Names.Order());
     }
 
     /// <summary>A weak reference to the load context of a loaded container, which doesn't keep the context alive.</summary>
