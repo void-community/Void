@@ -10,8 +10,8 @@ using Xunit;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// A proxy of its own reloads every container and then stops, which unloads them all and exits cleanly, and a proxy started again in the same
-/// working directory, with the settings the reloaded containers left, plays a game through it.
+/// A proxy started only for this test reloads every container and then stops. Stopping unloads all containers and exits cleanly. Then a
+/// proxy is started again in the same working directory, with the settings the reloaded containers left there. A game plays through it.
 /// </summary>
 public abstract class ProxyRestartPluginReloadTestBase(ConnectionsFixture fixture) : PluginReloadTestBase(fixture)
 {

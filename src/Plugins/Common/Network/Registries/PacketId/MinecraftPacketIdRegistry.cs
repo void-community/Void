@@ -14,7 +14,7 @@ public class MinecraftPacketIdRegistry : IMinecraftPacketIdRegistry
     private readonly Dictionary<int, Type> _mappings = [];
     private readonly Dictionary<Type, int> _reverseMappings = [];
 
-    // Links read the mappings as plugins unload and phases change them, so every access takes the registry's lock
+    // Links read the mappings while plugins unload and phases change them. So every access takes the registry's lock.
     public IEnumerable<Type> PacketTypes
     {
         get

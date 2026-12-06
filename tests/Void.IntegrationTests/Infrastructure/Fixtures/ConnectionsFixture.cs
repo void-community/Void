@@ -65,15 +65,15 @@ public abstract class ConnectionsFixture(ProtocolVersion protocolVersion) : IAsy
     }
 
     /// <summary>
-    /// Replaces the proxy with one started anew, for a test that left it as no test can play on, such as with a plugin that didn't load back,
-    /// so the tests after it play on a proxy as it starts.
+    /// Replaces the proxy with a newly started one. A test calls this when it left the proxy in a state no test can play on, for example with a
+    /// plugin that couldn't be loaded back. The tests after it then play on a freshly started proxy.
     /// </summary>
     public async Task ReplaceVoidProxyAsync()
     {
         var voidProxy = VoidProxy;
         _voidProxy = null;
 
-        // The test that left the proxy so failed already, so what the proxy logs as it stops is no news.
+        // The test that left the proxy in this state has already failed. So what the proxy logs while it stops doesn't matter.
         try
         {
             await voidProxy.LogWriter.WriteLineAsync($"Stopping {nameof(VoidProxy)} because a test left it unusable");

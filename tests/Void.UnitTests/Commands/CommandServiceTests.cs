@@ -57,7 +57,8 @@ public class CommandServiceTests
     [Fact]
     public async Task CopiesCommandsWhilePluginsRegisterAndRemoveThem()
     {
-        // A player that joins a server gets the proxy's commands copied into the server's, while plugins that load or unload change them.
+        // When a player joins a server, the proxy's commands are copied into the server's. At the same time, plugins that load or unload
+        // change the proxy's commands.
         var commands = new CommandService(NullLogger<ICommandService>.Instance, new EventService(NullLogger<EventService>.Instance, new Container()));
         var source = new CommandSource();
         using var changing = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);

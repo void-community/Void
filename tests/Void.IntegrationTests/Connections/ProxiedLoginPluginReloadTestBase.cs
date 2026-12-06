@@ -6,8 +6,8 @@ using Void.IntegrationTests.Infrastructure.Harness;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// Every container but the one of the game's protocol reloads while the game joins through the proxy, from the moment the proxy first sees
-/// its name, and the game joins and plays as on a proxy that didn't reload.
+/// While a game joins through the proxy, every container except the one of the game's protocol reloads. The reloads start at the moment
+/// the proxy first sees the player's name. The game must join and play as on a proxy that didn't reload.
 /// </summary>
 public abstract class ProxiedLoginPluginReloadTestBase(ConnectionsFixture fixture) : PluginReloadTestBase(fixture)
 {
@@ -23,11 +23,11 @@ public abstract class ProxiedLoginPluginReloadTestBase(ConnectionsFixture fixtur
             {
                 playerDisconnectionTask = Proxy.WaitForPlayerDisconnectionAsync(game.Username, Timeouts.SetupTimeoutToken);
 
-                // The player's name reaches the proxy with Login Start, before the proxy chose a server or logged the player in to it.
+                // The player's name reaches the proxy with Login Start. At that point the proxy hasn't chosen a server or logged the player in yet.
                 var loginStartedTask = Proxy.LogWriter.WaitForLineAsync(line => line.Contains(game.Username, StringComparison.Ordinal), Timeouts.SetupTimeoutToken);
                 var joinTask = game.JoinServerAsync(ProxyEndPoint, Timeouts.SetupTimeoutToken);
 
-                // A join that fails before the player's name reaches the proxy fails the test at once, rather than once the wait times out
+                // If the join fails before the player's name reaches the proxy, fail the test at once. Don't wait for the timeout.
                 if (await Task.WhenAny(loginStartedTask, joinTask) == joinTask)
                     await joinTask;
 

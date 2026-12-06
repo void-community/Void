@@ -7,8 +7,8 @@ using System.Threading.Tasks;
 namespace Void.IntegrationTests.Infrastructure.Harness;
 
 /// <summary>
-/// Follows how little memory the runner has left while a collection plays, which a runner that runs out of it doesn't live to tell, as it
-/// loses its job with its logs.
+/// Tracks the lowest amount of free memory on the runner while a collection plays. A runner that runs out of memory can't report it:
+/// its job is killed and its logs are lost.
 /// </summary>
 internal sealed class MemorySampler : IAsyncDisposable
 {
@@ -24,7 +24,7 @@ internal sealed class MemorySampler : IAsyncDisposable
         _sampling = OperatingSystem.IsLinux() ? SampleAsync() : Task.CompletedTask;
     }
 
-    /// <summary>Tells the least memory the runner had available and the most it had swapped out since the sampler started.</summary>
+    /// <summary>Reports the least memory the runner had available, and the most it had swapped out, since the sampler started.</summary>
     public string Describe()
     {
         return _lowestAvailableKilobytes is long.MaxValue
@@ -65,7 +65,7 @@ internal sealed class MemorySampler : IAsyncDisposable
         }
     }
 
-    // Lines read like "MemAvailable:    1234567 kB"
+    // A line looks like "MemAvailable:    1234567 kB".
     private static long Read(string[] lines, string name)
     {
         return lines.FirstOrDefault(line => line.StartsWith(name, StringComparison.Ordinal)) is { } line

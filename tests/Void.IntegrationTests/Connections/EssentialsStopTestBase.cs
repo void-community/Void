@@ -11,8 +11,8 @@ using Xunit;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// A game stops a proxy of its own with the <c>/stop</c> command of Essentials, which answers in the game's chat, kicks the game as it shuts
-/// down, and exits cleanly.
+/// A game stops a proxy started only for this test, with the <c>/stop</c> command of Essentials. The command answers in the game's chat.
+/// The proxy kicks the game as it shuts down, and exits cleanly.
 /// </summary>
 public abstract class EssentialsStopTestBase(ConnectionsFixture fixture) : IntegrationUnitBase
 {

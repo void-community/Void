@@ -14,13 +14,13 @@ namespace Void.Proxy.Configurations.Serializers;
 
 public class ConfigurationTomlSerializer : IConfigurationSerializer
 {
-    // Tomlet caches a serializer and a deserializer of every type it maps in static dictionaries, which it neither guards nor lets anyone
-    // remove from. Every proxy in the process shares them, so one lock guards them all.
+    // Tomlet caches a serializer and a deserializer for every type it maps. It keeps them in static dictionaries, without any lock, and
+    // offers no way to remove an entry. Every proxy in the process shares these dictionaries, so one lock guards them all.
     private static readonly Lock TomletLock = new();
     private static readonly Dictionary<Type, Delegate>[] TomletCaches = [GetTomletCache("Serializers"), GetTomletCache("Deserializers")];
 
-    // Held weakly, so forgetting an assembly doesn't keep it alive. A serialization under way as its plugin unloads caches its types again,
-    // which are forgotten again once it's done.
+    // Held weakly, so remembering a forgotten assembly doesn't keep it alive. A serialization that is running while its plugin unloads
+    // caches its types again. They are forgotten again when it finishes.
     private static readonly ConditionalWeakTable<Assembly, object> ForgottenAssemblies = new();
 
     private readonly Dictionary<Type, Type> _typeTomlMappedCache = [];
@@ -34,7 +34,7 @@ public class ConfigurationTomlSerializer : IConfigurationSerializer
     };
 
     /// <summary>
-    /// Forgets the types of an assembly, and the types mapped from them, so no cache keeps the assembly alive once its plugin unloads.
+    /// Forgets the types of an assembly and the types mapped from them. After that, no cache keeps the assembly alive when its plugin unloads.
     /// </summary>
     public void RemoveAssemblyCache(Assembly assembly)
     {
@@ -146,7 +146,8 @@ public class ConfigurationTomlSerializer : IConfigurationSerializer
         if (moduleBuilder is null)
         {
             var name = $"{type.FullName}TomletMappedByVoidAssembly";
-            // Collected once RemoveAssemblyCache forgets the types mapped into it, so mapping again after a plugin reloads leaves nothing behind.
+            // This assembly is collected once RemoveAssemblyCache forgets the types mapped into it. So mapping again after a plugin reloads
+            // leaves nothing behind.
             var assemblyBuilder = AssemblyBuilder.DefineDynamicAssembly(new AssemblyName(name), AssemblyBuilderAccess.RunAndCollect);
 
             moduleBuilder = assemblyBuilder.DefineDynamicModule(name);
@@ -304,13 +305,14 @@ public class ConfigurationTomlSerializer : IConfigurationSerializer
                     cache.Remove(type);
             }
 
-            // Tomlet registers the serializer of every class it maps under object rather than its type, so the last class mapped stays
-            // there, whichever plugin it's from. Tomlet maps object again when it needs to.
+            // Tomlet registers the serializer of every class it maps under object, not under the class itself. So the last mapped class stays
+            // there, whichever plugin it came from. Tomlet maps object again when it needs to.
             cache.Remove(typeof(object));
         }
     }
 
-    // A type is forgotten when it, its element type or any of its generic arguments is from a forgotten assembly, as List<T> is with T.
+    // A type is forgotten when the type itself, its element type or any of its generic arguments comes from a forgotten assembly.
+    // For example, List<T> is forgotten when T is.
     private static bool IsForgotten(Type type)
     {
         if (ForgottenAssemblies.TryGetValue(type.Assembly, out _))

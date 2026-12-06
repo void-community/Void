@@ -21,8 +21,8 @@ public class SimpleMinecraftChannelTests
     [Fact]
     public async Task MessageWhoseWriteIsCancelledHalfwayIsWrittenWhole()
     {
-        // A message goes out in several writes, its lengths first. One cut short leaves the other side reading the rest of the connection
-        // from the middle of a message.
+        // A message is sent in several writes, its lengths first. If one write is cut short, the other side reads the rest of the
+        // connection starting in the middle of a message.
         var written = new List<byte>();
         var stall = new TaskCompletionSource();
         var writes = 0;
@@ -50,7 +50,7 @@ public class SimpleMinecraftChannelTests
 
         async ValueTask WriteAsync(byte[] bytes, CancellationToken cancellationToken)
         {
-            // The network takes the first write at once and waits on the next, as a socket whose buffer is full does
+            // The network accepts the first write at once and blocks on the next one, like a socket whose buffer is full.
             if (Interlocked.Increment(ref writes) > 1)
                 await stall.Task.WaitAsync(cancellationToken);
 
@@ -64,7 +64,8 @@ public class SimpleMinecraftChannelTests
     [InlineData(false)]
     public async Task PacketNoLongerRegisteredIsUnregisteredOnlyWhileChannelIsOpen(bool open)
     {
-        // A player kicked as its protocol unloads is closed before the protocol takes its packets away, while a plugin may still send it one
+        // A player that is kicked because its protocol unloads is closed before the protocol removes its packets. A plugin may still send
+        // it a packet in that time.
         var network = StandIn.Create<IStallingStream>((method, _) => method.Name is "get_CanWrite" ? open : null);
         var channel = new SimpleMinecraftChannel(new MinecraftPacketMessageStream { BaseStream = network });
 

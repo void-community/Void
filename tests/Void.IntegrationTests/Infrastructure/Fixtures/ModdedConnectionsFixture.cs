@@ -152,7 +152,7 @@ public abstract class ModdedConnectionsFixture(ModLoader loader, ProtocolVersion
                 // that stops a server, such as a timeout, fails with its cause rather than trying the next mod.
                 failures.Add(exception);
 
-                // The end of the server's log tells a mod that crashed it from a download that failed meanwhile, which the next mod would hit too
+                // The end of the server's log shows whether a mod crashed the server or a download failed. A failed download would hit the next mod too.
                 var lastLines = string.Join('\n', exception.Message.Split('\n').TakeLast(FailureLogLines));
                 Console.WriteLine($"[Void.IntegrationTests] {loader} servers for Minecraft {release} with {contentMod} didn't start:\n{lastLines}");
             }

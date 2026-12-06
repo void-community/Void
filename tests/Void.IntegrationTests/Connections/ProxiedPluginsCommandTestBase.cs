@@ -7,8 +7,8 @@ using Xunit;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// A game reloads Essentials with the proxy's <c>/plugins</c> command from its chat, which answers there, and moves to the other server with
-/// the command that the reloaded Essentials registered again.
+/// A game reloads Essentials from its chat with the proxy's <c>/plugins</c> command. The command answers in the chat. Then the game moves to
+/// the other server with the command that the reloaded Essentials registered again.
 /// </summary>
 public abstract class ProxiedPluginsCommandTestBase(ConnectionsFixture fixture) : PluginReloadTestBase(fixture)
 {

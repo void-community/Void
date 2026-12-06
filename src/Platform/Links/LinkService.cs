@@ -19,7 +19,7 @@ namespace Void.Proxy.Links;
 
 public class LinkService(ILogger<LinkService> logger, IServerService servers, IEventService events, IHostApplicationLifetime hostApplicationLifetime) : ILinkService, IEventListener
 {
-    // Links start and stop while players look theirs up, so each lookup reads a snapshot
+    // Links start and stop while players look up their link. So each lookup reads a snapshot.
     private readonly CopyOnWriteCollection<ILink> _activeLinks = new();
     private readonly AsyncLock _lock = new();
     private readonly CopyOnWriteCollection<ILink> _weakLinks = new();

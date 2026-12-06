@@ -28,7 +28,7 @@ public class SimplePlayer : IPlayer
 
     public ValueTask SendMessageAsync(string message, CancellationToken cancellationToken = default)
     {
-        // A player whose game isn't known yet has nowhere to show a message.
+        // The player's game isn't known yet, so there is no place to show a message.
         return ValueTask.CompletedTask;
     }
 

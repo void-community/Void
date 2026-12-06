@@ -5,8 +5,8 @@ using Void.IntegrationTests.Infrastructure.Harness;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// Every container reloads one after another, each collected once it unloaded, and a game then plays through the proxy on both servers as on
-/// a proxy that never reloaded.
+/// Every container reloads, one after another, and each is collected after it unloads. Then a game plays through the proxy on both
+/// servers, as on a proxy that never reloaded.
 /// </summary>
 public abstract class ReloadedPluginsTestBase(ConnectionsFixture fixture) : PluginReloadTestBase(fixture)
 {

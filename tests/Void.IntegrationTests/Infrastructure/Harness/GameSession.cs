@@ -19,7 +19,8 @@ public sealed class GameSession(ReusableGame owner, PortableMinecraftClient.Game
 {
     private readonly string _workingDirectory = PortableMinecraftClient.Game.StepsDirectory(testName, game.ProtocolVersion, game.Setup, game.Username);
 
-    // A step can run alongside another, as a kick the game's own command causes does with the command's, while the game takes one screenshot at a time
+    // Two steps can run at the same time. For example, the game's own command causes a kick while the command step is still running.
+    // The game can take only one screenshot at a time, so steps take this lock.
     private readonly SemaphoreSlim _stepLock = new(1, 1);
     private bool _ended;
     private int _step;
@@ -60,7 +61,7 @@ public sealed class GameSession(ReusableGame owner, PortableMinecraftClient.Game
         await game.JoinServerExpectingFailureAsync(endPoint, expectedReason, cancellationToken);
     }
 
-    /// <summary>Waits until the server the game plays on removes it with <paramref name="expectedReason"/>.</summary>
+    /// <summary>Waits until the server the game plays on removes the game with <paramref name="expectedReason"/>.</summary>
     public async Task ExpectKickAsync(string expectedReason, CancellationToken cancellationToken = default)
     {
         await game.ExpectKickAsync(expectedReason, cancellationToken);
@@ -109,7 +110,7 @@ public sealed class GameSession(ReusableGame owner, PortableMinecraftClient.Game
         return await game.ReadDiagnosticsAsync();
     }
 
-    /// <summary>Writes where the game's threads are into its steps, which tells what a game that takes long waits for.</summary>
+    /// <summary>Writes where the game's threads are into its steps. This shows what a slow game is waiting for.</summary>
     public async Task DumpThreadsAsync()
     {
         await game.TryDumpThreadsAsync();

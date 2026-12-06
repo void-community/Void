@@ -32,8 +32,9 @@ public class SimpleNetworkStream(NetworkStream baseStream, TimeSpan writeTimeout
     {
         try
         {
-            // A wake that finds nothing to read, such as when another reader of the socket took what woke it, waits again, since the read
-            // that follows can no longer be canceled. A closed connection ends the wait, and the read then tells it is closed.
+            // Sometimes the wait ends but there is nothing to read, for example when another reader of the socket took the data. Then wait
+            // again, because the read that follows can no longer be canceled. A closed connection also ends the wait. The read then reports
+            // that the connection is closed.
             while (_nextBuffer.Length == 0 && baseStream.Socket.Available == 0)
             {
                 await baseStream.Socket.ReceiveAsync(Memory<byte>.Empty, SocketFlags.None, cancellationToken);
@@ -229,8 +230,8 @@ public class SimpleNetworkStream(NetworkStream baseStream, TimeSpan writeTimeout
             if (!isPollSuccessful || baseStream.Socket.Available > 0)
                 return true;
 
-            // A readable socket with nothing to read has ended, unless another reader took what made it readable meanwhile, after which it
-            // isn't readable any more
+            // A socket that is readable but has nothing to read has ended. The exception: another reader took the data in the meantime. Then
+            // the socket is no longer readable.
             return !baseStream.Socket.Poll(0, SelectMode.SelectRead) || baseStream.Socket.Available > 0;
         }
         catch (Exception exception) when (exception is SocketException or ObjectDisposedException)

@@ -20,12 +20,12 @@ using Xunit;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// Unloads, loads and reloads the plugin containers of the collection's proxy, which every test leaves with the containers it started with,
-/// so the tests that run after it play on the proxy as it started.
+/// Unloads, loads and reloads the plugin containers of the collection's proxy. Every test leaves the proxy with the containers it started
+/// with. So the tests that run later play on a proxy that looks freshly started.
 /// </summary>
 public abstract class PluginReloadTestBase(ConnectionsFixture fixture) : IntegrationUnitBase
 {
-    // The proxy waits as long for an unloaded container to be collected.
+    // The proxy waits the same time for an unloaded container to be collected.
     private static readonly TimeSpan CollectionTimeout = TimeSpan.FromSeconds(10);
 
     protected ConnectionsFixture Fixture => fixture;
@@ -36,12 +36,12 @@ public abstract class PluginReloadTestBase(ConnectionsFixture fixture) : Integra
 
     protected EndPoint ProxyEndPoint => new IPEndPoint(IPAddress.Loopback, Proxy.Port);
 
-    /// <summary>The containers the proxy loaded as it started, which tests unload and load, and leave loaded.</summary>
+    /// <summary>The containers the proxy loaded when it started. Tests unload and load them, and leave them loaded.</summary>
     protected IReadOnlyList<string> StartupContainers => Proxy.StartupContainers;
 
     /// <summary>
-    /// Runs a test on the collection's proxy, and loads the containers it left unloaded afterwards. A test that failed, or whose containers
-    /// didn't load back, replaces the proxy, so the tests after it don't fail for what it left behind.
+    /// Runs a test on the collection's proxy, and afterwards loads the containers the test left unloaded. If the test failed, or its containers
+    /// couldn't be loaded back, the proxy is replaced. That way later tests don't fail because of what this test left behind.
     /// </summary>
     protected Task RunReloadingAsync(Func<Task> function)
     {
@@ -82,8 +82,8 @@ public abstract class PluginReloadTestBase(ConnectionsFixture fixture) : Integra
     [MethodImpl(MethodImplOptions.NoInlining)]
     protected string FindProtocolContainer()
     {
-        // Each container loads its own copy of the protocol plugins' interface, so the plugin is found by the versions it supports. Other
-        // plugins, such as Essentials, declare versions too, so only protocol support containers count.
+        // Each container loads its own copy of the protocol plugins' interface, so the plugin can't be found by that type. It is found by the
+        // versions it supports. Other plugins, such as Essentials, declare versions too, so only protocol support containers count.
         foreach (var plugin in Plugins.All)
         {
             var pluginType = plugin.GetType();
@@ -99,8 +99,8 @@ public abstract class PluginReloadTestBase(ConnectionsFixture fixture) : Integra
     }
 
     /// <summary>
-    ///     The startup containers that a playing game doesn't need to stay: all but the one of the collection's protocol version, and for a
-    ///     modded game the one of its mods, whose unloading kicks the game as its protocol's does.
+    ///     The startup containers that a playing game can do without: all except the one of the collection's protocol version. For a modded
+    ///     game, the container of its mods is excluded too, because unloading it kicks the game, just like unloading its protocol.
     /// </summary>
     protected IReadOnlyList<string> FindContainersBesidesProtocol()
     {
@@ -116,7 +116,7 @@ public abstract class PluginReloadTestBase(ConnectionsFixture fixture) : Integra
         return Assert.Single(StartupContainers, name => name.Contains(".ModsSupport.Forge.", StringComparison.Ordinal));
     }
 
-    /// <summary>Unloads a container, and fails unless its load context is collected afterwards.</summary>
+    /// <summary>Unloads a container. Fails if its load context isn't collected afterwards.</summary>
     protected async Task UnloadAsync(string name, CancellationToken cancellationToken = default)
     {
         var context = TrackContext(name);
@@ -127,7 +127,7 @@ public abstract class PluginReloadTestBase(ConnectionsFixture fixture) : Integra
         await AssertCollectedAsync(name, context, cancellationToken);
     }
 
-    /// <summary>Loads a container, and fails unless it's loaded afterwards.</summary>
+    /// <summary>Loads a container. Fails if it isn't loaded afterwards.</summary>
     protected async Task LoadAsync(string name, CancellationToken cancellationToken = default)
     {
         await Plugins.LoadPluginAsync(name, cancellationToken);
@@ -140,7 +140,7 @@ public abstract class PluginReloadTestBase(ConnectionsFixture fixture) : Integra
         await LoadAsync(name, cancellationToken);
     }
 
-    /// <summary>Loads the startup containers that aren't loaded, in the order the proxy loaded them as it started.</summary>
+    /// <summary>Loads the startup containers that aren't loaded, in the order the proxy loaded them when it started.</summary>
     protected async Task RestoreAsync()
     {
         foreach (var name in StartupContainers.Except(Plugins.Names).ToArray())
@@ -149,7 +149,7 @@ public abstract class PluginReloadTestBase(ConnectionsFixture fixture) : Integra
         Assert.Equal(StartupContainers.Order(), Plugins.Names.Order());
     }
 
-    /// <summary>A weak reference to the load context of a loaded container, which doesn't keep the context alive.</summary>
+    /// <summary>A weak reference to the load context of a loaded container. It doesn't keep the context alive.</summary>
     [MethodImpl(MethodImplOptions.NoInlining)]
     protected WeakReference TrackContext(string name)
     {
@@ -162,7 +162,7 @@ public abstract class PluginReloadTestBase(ConnectionsFixture fixture) : Integra
         throw new IntegrationTestException($"Plugin container {name} has no loaded plugins");
     }
 
-    /// <summary>Fails unless the load context of an unloaded container is collected in the time the proxy gives it.</summary>
+    /// <summary>Fails if the load context of an unloaded container isn't collected within the time the proxy allows.</summary>
     protected static async Task AssertCollectedAsync(string name, WeakReference context, CancellationToken cancellationToken = default)
     {
         var startedAt = Stopwatch.GetTimestamp();
@@ -180,8 +180,8 @@ public abstract class PluginReloadTestBase(ConnectionsFixture fixture) : Integra
     }
 
     /// <summary>
-    /// Plays a game through the proxy: joins the first server, chats there, and leaves. Each message reaches the server exactly once, which a
-    /// packet handler registered twice would break.
+    /// Plays a game through the proxy: it joins the first server, chats there, and leaves. Each message must reach the server exactly once.
+    /// A packet handler registered twice would break that.
     /// </summary>
     protected Task PlayAsync(string testName, bool redirect = false)
     {

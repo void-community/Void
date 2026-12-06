@@ -19,9 +19,9 @@ namespace Void.Minecraft.Commands.Brigadier.Tree;
 /// <param name="isForks">Whether redirection forks execution.</param>
 public abstract class CommandNode(CommandExecutor? executor = null, CommandRequirement? requirement = null, CommandNode? redirectTarget = null, RedirectModifier? redirectModifier = null, bool isForks = false) : ICommandNode
 {
-    // Plugins add and remove commands as they load and unload, while players' commands are parsed and copied. The children are an array
-    // that is never changed: a change puts another array in its place, so a read has them as they were at one moment, in the order they
-    // were added
+    // Plugins add and remove commands when they load and unload. At the same time, players' commands are parsed and copied.
+    // So the children are kept in an array that is never changed. Every change replaces the array with a new one.
+    // A reader gets the children as they were at one moment, in the order they were added.
     private CommandNode[] _children = [];
 
     /// <summary>Gets or sets whether redirection forks execution.</summary>
@@ -57,7 +57,7 @@ public abstract class CommandNode(CommandExecutor? executor = null, CommandRequi
         CommandNode[] children;
         CommandNode? child;
 
-        // Again when another thread changed the children meanwhile
+        // Try again if another thread changed the children in the meantime.
         do
         {
             children = Volatile.Read(ref _children);
@@ -126,7 +126,7 @@ public abstract class CommandNode(CommandExecutor? executor = null, CommandRequi
         return Array.Find(Volatile.Read(ref _children), child => child.Name == name) ?? throw new KeyNotFoundException($"No child is named {name}.");
     }
 
-    /// <summary>Removes a child, which parsing then no longer matches.</summary>
+    /// <summary>Removes a child. Parsing no longer matches it after that.</summary>
     /// <param name="name">The child name.</param>
     /// <returns>Whether the node had a child of that name.</returns>
     public bool RemoveChild(string name)
@@ -134,7 +134,7 @@ public abstract class CommandNode(CommandExecutor? executor = null, CommandRequi
         CommandNode[] children;
         CommandNode[] remaining;
 
-        // Again when another thread changed the children meanwhile
+        // Try again if another thread changed the children in the meantime.
         do
         {
             children = Volatile.Read(ref _children);

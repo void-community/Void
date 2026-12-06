@@ -30,7 +30,7 @@ public class ConfigurationService(ILogger<ConfigurationService> logger, IPluginS
     private readonly ConcurrentDictionary<string, object> _configurations = [];
     private readonly ConcurrentDictionary<string, DateTime> _updatesCooldown = [];
 
-    // After the plugin's own unloading listeners, which may still read or save its configurations.
+    // Runs after the plugin's own unloading listeners. Those may still read or save the plugin's configurations.
     [Subscribe]
     public void OnPluginUnloaded(PluginUnloadedEvent @event)
     {
@@ -136,7 +136,8 @@ public class ConfigurationService(ILogger<ConfigurationService> logger, IPluginS
         }
     }
 
-    // Apart from the loop, whose state lives as long as the service, so the configurations it handles don't outlive their plugins
+    // A separate method from the loop. The loop's state lives as long as the service. Handled here, the configurations don't live
+    // longer than their plugins.
     private async ValueTask HandleAsync(EventArgs args, Dictionary<string, string> previousConfigurations, CancellationToken stoppingToken)
     {
         switch (args)

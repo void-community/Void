@@ -6,8 +6,8 @@ using Void.IntegrationTests.Infrastructure.Harness;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// Every container but the one of the game's protocol reloads while the game moves to the other server through the proxy, from the moment the
-/// proxy runs the game's command, and the game arrives and plays there.
+/// While a game moves to the other server through the proxy, every container except the one of the game's protocol reloads. The reloads
+/// start at the moment the proxy runs the game's command. The game must arrive and play there.
 /// </summary>
 public abstract class ProxiedRedirectionPluginReloadTestBase(ConnectionsFixture fixture) : PluginReloadTestBase(fixture)
 {

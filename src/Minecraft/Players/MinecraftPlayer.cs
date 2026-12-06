@@ -81,7 +81,7 @@ public class MinecraftPlayer(TcpClient client, IPlayerContext context, string re
     }
 
     /// <summary>
-    /// Sends a message to the player's chat, with the legacy <c>&amp;</c> formatting codes it contains.
+    /// Sends a message to the player's chat. Legacy <c>&amp;</c> formatting codes in the message are applied.
     /// </summary>
     /// <param name="message">The message to send.</param>
     /// <param name="cancellationToken">A token used to cancel sending.</param>

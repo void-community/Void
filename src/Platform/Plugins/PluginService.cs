@@ -43,10 +43,12 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     private readonly AsyncLock _collectionLock = new();
     private readonly AsyncLock _retentionLock = new();
 
-    // A container that unloads keeps its plugins for their own unloading listeners, and lets them go as it is collected
+    // A container that is unloading still lists its plugins, because their own unloading listeners need them. They leave the list when
+    // the container is collected.
     public IEnumerable<IPlugin> All => _containers.Snapshot.SelectMany(container => container.AlivePlugins);
 
-    // A container whose unload nobody waited out, or that refused to unload and was let go later, is gone once its plugins are collected
+    // Some containers finish unloading when nobody waits for them, or after they first refused to unload. Such a container is no longer
+    // listed once its plugins are collected.
     public IEnumerable<string> Names => _containers.Snapshot
         .Where(container => !container.IsUnloaded)
         .Select(container => container.Context.Name)
@@ -205,7 +207,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
 
     public async ValueTask LoadPluginAsync(string name, CancellationToken cancellationToken = default)
     {
-        // Saves reading the assembly of a loaded container, which TryLoadContainer would refuse anyway.
+        // The container is already loaded. TryLoadContainer would refuse it anyway, so don't read its assembly.
         if (Names.Contains(name))
             throw new InvalidOperationException($"Plugin {name} is already loaded");
 
@@ -213,7 +215,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         IReadOnlyList<Type> plugins;
         var path = Path.Combine(GetDirectoryPath(DefaultPluginsPath), name);
 
-        // A plugin file takes the place of the embedded plugin of the same name.
+        // A plugin file replaces the embedded plugin of the same name.
         if (File.Exists(path))
         {
             logger.LogTrace("Found {Name} plugin", name);
@@ -247,8 +249,8 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         }
     }
 
-    // A container whose plugins didn't all load isn't kept half loaded, which would also keep its name from loading again. Nothing waits to
-    // see it collected, as the failure the load throws on, and the load itself, still hold the plugin's code meanwhile.
+    // Unloads a container whose plugins didn't all load. A half-loaded container isn't kept, and its name must stay free to load again.
+    // Nothing waits for it to be collected here: the exception of the failed load, and the load itself, still hold the plugin's code.
     private async ValueTask UnloadFailedContainerAsync(string name)
     {
         try
@@ -275,7 +277,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         }
         finally
         {
-            // A container can unload once all its plugins loaded, or failed to, so a failed load doesn't keep it from unloading.
+            // A container can unload only after each of its plugins has loaded or failed. So a failed load must not block the unload.
             foreach (var plugin in orderedPlugins)
                 FindContainer(plugin)?.MarkLoaded();
         }
@@ -317,14 +319,14 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     {
         logger.LogInformation("Unloading all plugins");
 
-        // A container that refused to unload was told of as it did, and is no closer to unloading now.
+        // Skip containers that already refused to unload. The refusal was reported then, and nothing has changed since.
         await _containers.Snapshot
             .Where(reference => !reference.IsUnloading)
             .Select(reference => reference.Context.Name)
             .WhereNotNull()
             .Select(async name =>
             {
-                // A container that refuses to unload is told of, and doesn't keep the others from unloading.
+                // A container that refuses to unload is reported. It doesn't stop the others from unloading.
                 try
                 {
                     await UnloadPluginAsync(name, cancellationToken);
@@ -343,9 +345,9 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
 
         try
         {
-            // The context outlives the plugin's types while the plugin's other objects, or anything that kept the context, are alive. The runtime
-            // can also leave the code of a plugin nothing references any more unfreed, as a thread that lists the loaded assemblies meanwhile
-            // takes it, and frees it only as it frees other collectible code, so the wait has it free some.
+            // The context can live longer than the plugin's types, while other objects of the plugin or anything else still reference it.
+            // The runtime can also leave a plugin's code loaded although nothing references it, for example while a thread lists the loaded
+            // assemblies. It frees that code only when it frees other collectible code. So the wait makes it free some.
             if (!await WaitForCollectionAsync(() => context.Target is null || FreeCollectibleCode(), _unloadTimeout, cancellationToken))
                 throw new Exception($"Plugins context {name} refuses to unload. {await DescribeRetentionAsync(name, context, cancellationToken)}");
         }
@@ -357,8 +359,8 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         logger.LogInformation("Unloaded {ContextName} {Count} plugin(s)", name, count);
     }
 
-    // Its own state machine, so the container it unloads, which keeps its load context, isn't kept by the one that waits for the context to be
-    // collected.
+    // A separate method, so that it has its own state machine. The container it unloads keeps the load context alive. The caller waits
+    // for that context to be collected, so the caller must not hold the container.
     private async ValueTask<(GCHandle Context, int Count)> UnloadPluginsAsync(string name, bool awaitCollection, CancellationToken cancellationToken)
     {
         var container = _containers.Snapshot.FirstOrDefault(reference => reference.Context.Name == name) ??
@@ -367,7 +369,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         if (!container.IsAlive)
             throw new Exception("Plugin context already unloaded");
 
-        // Concurrent unloads of a container find it alike, so only the one that claims it unloads it.
+        // Several unloads of one container can run at once. Only the one that claims the container unloads it.
         if (!container.TryBeginUnload())
             throw new InvalidOperationException($"Plugin {name} is loading or already unloading");
 
@@ -375,15 +377,15 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
 
         logger.LogTrace("Unloading {ContextName} {Count} plugin(s)", name, count);
 
-        // The types of the plugin live as long as anything references the plugin, which its instances alone don't tell.
+        // The plugin's types live as long as anything references the plugin. Watching only the plugin instances would miss that.
         var pluginType = TrackPluginType(container);
 
         try
         {
             await ThrowUnloadEventsAsync(container);
 
-            // The plugin's own listeners are gone by now, so a collection that other containers unloading meanwhile force may already have
-            // collected it, and left nothing of it to unregister
+            // The plugin's own listeners are gone by now. Other containers unloading at the same time force collections, so the plugin may
+            // already be collected, with nothing left to unregister.
             events.UnregisterListeners(container.AlivePlugins);
 
             await container.CancellationTokenSource.CancelAsync();
@@ -398,8 +400,8 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
                 pluginType.Free();
         }
 
-        // The container's plugins are collected, which the references it keeps to them may tell a moment later. It leaves the list before
-        // the unload is told of, so whoever reads of it finds it gone
+        // The container's plugins are collected. Its own references to them may show that a moment later, so remove it by identity too.
+        // It leaves the list before the unload is announced, so anyone who hears of the unload finds it gone.
         _containers.RemoveAll(reference => reference == container || !reference.IsAlive);
 
         return (TrackContext(container), count);
@@ -411,8 +413,8 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
 
         do
         {
-            // Containers unloading together collect in turns, as the collectible code one defines to have the runtime free unfreed code
-            // otherwise keeps the code another frees meanwhile from being freed
+            // Containers that unload together collect one at a time. To make the runtime free unfreed code, each defines collectible code of its
+            // own. Doing that at the same time would stop the code of another container from being freed.
             using (await _collectionLock.LockAsync(cancellationToken))
             {
                 GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
@@ -429,9 +431,10 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
             return isCollected();
     }
 
-    // Its own state machine, so the last plugin it throws the events for isn't kept by the one that waits for the plugin to be collected.
-    // An unload that began isn't taken back, as the listeners it has told already let the plugin go, so nothing cancels it, and it goes on
-    // past a listener that fails.
+    // A separate method, so that it has its own state machine. Otherwise the caller, which waits for the plugin to be collected, would
+    // hold the last plugin the events were raised for.
+    // An unload that has started can't be undone: the listeners already notified have let the plugin go. So nothing cancels it, and it
+    // continues when a listener fails.
     private async ValueTask ThrowUnloadEventsAsync(WeakPluginContainer container)
     {
         using var _ = await _lock.LockAsync();
@@ -462,8 +465,8 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         return container.Plugins.FirstOrDefault() is { } plugin ? GCHandle.Alloc(plugin.GetType(), GCHandleType.Weak) : default;
     }
 
-    // Defines a collectible assembly nothing keeps, which the runtime frees with the next collections. Always false, to be told apart from a
-    // collection's result.
+    // Defines a collectible assembly that nothing references. The runtime frees it during the next collections, together with other
+    // unfreed collectible code. Always returns false, so it can't be confused with the result of a collection.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool FreeCollectibleCode()
     {
@@ -477,7 +480,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         return GCHandle.Alloc(container.Context, GCHandleType.Weak);
     }
 
-    // A container whose plugins all failed to load has none to wait for.
+    // A container whose plugins all failed to load has no plugin type to wait for.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool IsCollected(GCHandle pluginType)
     {
@@ -488,8 +491,8 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     {
         try
         {
-            // Each description dumps the whole process and reads the dump in a process of its own, so containers that refuse to unload
-            // together, as at a stop, are described in turns
+            // Each description dumps the whole process and reads the dump in another process. So when several containers refuse to unload at
+            // once, as when the proxy stops, they are described one at a time.
             using var _ = await _retentionLock.LockAsync(cancellationToken);
 
             var (chains, frames) = await PluginRetentionInspector.DescribeAsync(plugin, cancellationToken);
@@ -524,9 +527,9 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     }
 
     /// <summary>
-    /// Loads a container under a name no other container holds, which concurrent loads of one name take for one of them only.
+    /// Loads a container under a name that no other container has. When several loads of one name run at once, only one of them gets the name.
     /// </summary>
-    /// <returns><see langword="false" /> when another container holds the name; otherwise, <see langword="true" />, with the plugins found, if any.</returns>
+    /// <returns><see langword="false" /> when another container has the name; otherwise, <see langword="true" />, with the plugins found, if any.</returns>
     private bool TryLoadContainer(string name, Stream stream, bool ignoreEmpty, out IReadOnlyList<Type> plugins)
     {
         logger.LogTrace("Loading {Name} plugins", name);
@@ -540,7 +543,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
             return true;
         }
 
-        // A container that unloaded unseen leaves the list here, so the name it had is free
+        // A container that finished unloading with nobody watching is removed from the list here, so its name is free again.
         _containers.RemoveAll(static reference => reference.IsUnloaded);
 
         if (_containers.TryAdd(new WeakPluginContainer(context), static (existing, added) => existing.Context.Name == added.Context.Name))
@@ -660,7 +663,8 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         if (await FindContainerAsync(context, Names, cancellationToken) is not { } name)
             return 1;
 
-        // A container that came from elsewhere, such as a file the arguments name, has nowhere to load from again, and would only unload
+        // A container that didn't come from the plugins directory or the embedded plugins can't be loaded again by name. One example is a
+        // file named in the arguments. A reload would only unload it, so refuse.
         if (!LoadableContainers.Contains(name))
         {
             await context.Source.SendMessageAsync($"Plugin {name} can't be reloaded, as it is neither in the plugins directory nor embedded", cancellationToken);
@@ -703,7 +707,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
             return 1;
         }
 
-        // A container that holds no plugins, such as a library, isn't kept.
+        // A container with no plugins, such as a library, isn't kept.
         if (!Names.Contains(name))
         {
             await context.Source.SendMessageAsync($"Plugin {name} has no plugins to load", cancellationToken);
@@ -715,8 +719,9 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     }
 
     /// <summary>
-    /// Finds the container a name means: the one named exactly so, ignoring case, or else the only one whose name contains it, such as
-    /// <c>essentials</c> for <c>Void.Proxy.Plugins.Essentials.dll</c>. Answers why when none or several match.
+    /// Finds the container that a name refers to. First the container with exactly that name, ignoring case. Otherwise the only container
+    /// whose name contains it, such as <c>essentials</c> for <c>Void.Proxy.Plugins.Essentials.dll</c>. When none or several match, it tells
+    /// the command source why.
     /// </summary>
     private async ValueTask<string?> FindContainerAsync(CommandContext context, IEnumerable<string> containers, CancellationToken cancellationToken)
     {
@@ -751,7 +756,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         return SuggestContainers(builder, Names);
     }
 
-    // Suggests the containers whose names contain what was typed, as FindContainerAsync matches them.
+    // Suggests the containers whose names contain the typed text, the same way FindContainerAsync matches them.
     private static Suggestions SuggestContainers(SuggestionsBuilder builder, IEnumerable<string> containers)
     {
         return containers

@@ -18,7 +18,7 @@ using static Void.UnitTests.Players.PlayerServiceDisconnectTests;
 
 namespace Void.UnitTests.Links;
 
-// The links fill the thread pool for a while, which would slow the tests running beside them past their timeouts
+// The links fill the thread pool for a while. Tests running in parallel would become slow and pass their timeouts.
 [CollectionDefinition(DisableParallelization = true)]
 public class LinkTestsCollection;
 
@@ -28,8 +28,8 @@ public class LinkTests
     [Fact]
     public async Task LinkWhosePlayerLeavesAsItStartsStops()
     {
-        // A player that asked for the status of a server leaves as soon as it has it, which can be before its link finished starting, while the
-        // server waits for more. Among many such links, some players leave before their link started reading the server.
+        // A player that asked for a server's status leaves as soon as it has the answer. That can be before its link has finished starting,
+        // while the server still waits for more. With many such links, some players leave before their link starts reading the server.
         var links = Enumerable.Range(0, 50000).Select(_ => Task.Run(async () =>
         {
             var stopped = new TaskCompletionSource();
@@ -54,8 +54,9 @@ public class LinkTests
     [Fact]
     public async Task ServerMessageAfterListenerFoundServerClosedIsStillRead()
     {
-        // A server that kicks a player sends why and closes, while a listener may still be answering what the server sent before, such as a keep-alive
-        // that SlowJoin answers for the player. The answer finds the server closed, and the kick that follows is still read from the connection.
+        // A server that kicks a player sends the reason and closes. A listener may still be answering something the server sent earlier,
+        // such as a keep-alive that SlowJoin answers for the player. The answer finds the server closed. The kick that follows must still be
+        // read from the connection.
         var keepAlive = StandIn.Create<INetworkMessage>((_, _) => null);
         var kick = StandIn.Create<INetworkMessage>((_, _) => null);
         var serverMessages = new Queue<INetworkMessage>([keepAlive, kick]);

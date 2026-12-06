@@ -8,8 +8,9 @@ using Void.IntegrationTests.Infrastructure.Harness;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// The containers unload one after another and load again in the same order, whatever order it is: the one they loaded in when the proxy
-/// started, which unloads a dependency before what depends on it, the reverse one, and a random one. A game then plays through the proxy.
+/// The containers unload one after another and then load again in the same order. Three orders are tried: the order they loaded in when the
+/// proxy started (this unloads a dependency before the container that depends on it), the reverse order, and a random order. Then a game
+/// plays through the proxy.
 /// </summary>
 public abstract class ReorderedPluginsTestBase(ConnectionsFixture fixture) : PluginReloadTestBase(fixture)
 {

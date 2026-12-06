@@ -22,8 +22,9 @@ public class ConsoleService(ILogger<ConsoleService> logger, ConsoleConfiguration
 {
     private readonly AsyncLock _optionDiscoveryLock = new();
 
-    // Options a plugin discovers belong to it and leave with it, so the plugin can discover them again when it loads again. They are kept by
-    // the name of the plugin's context rather than its assembly, which would keep the context alive for as long as an option is kept.
+    // Options that a plugin discovers belong to that plugin. They are removed with it, so the plugin can discover them again when it loads
+    // again. They are stored under the name of the plugin's context, not under its assembly. A reference to the assembly would keep the
+    // context alive for as long as an option is stored.
     private readonly Dictionary<string, List<Option>> _pluginOptions = [];
     private IPlugin? _loadingPlugin;
 
@@ -61,8 +62,8 @@ public class ConsoleService(ILogger<ConsoleService> logger, ConsoleConfiguration
         if (consoleConfiguration.RootCommand.Options.Contains(option))
             return;
 
-        // The plugin whose code asks for the option, which a player that joins can make it do while another plugin loads. A plugin that
-        // unloads takes no more options, which its unloading couldn't take away again.
+        // Find the plugin whose code asks for the option. A joining player can make one plugin ask while another plugin is loading.
+        // A plugin that is unloading gets no more options, because its unloading could no longer remove them.
         var plugin = TryFindCaller(out var callingPlugin) ? callingPlugin : _loadingPlugin?.GetType().Assembly;
 
         var pluginContext = plugin is null ? null : AssemblyLoadContext.GetLoadContext(plugin) as PluginAssemblyLoadContext;
@@ -108,9 +109,9 @@ public class ConsoleService(ILogger<ConsoleService> logger, ConsoleConfiguration
         logger.LogTrace("Console option {Option} belongs to {Plugin}, which {How}", option.Name, pluginName, callingPlugin is null ? "was loading" : "asked for it");
     }
 
-    // Tells whether Void's own code asks, and the plugin it is in, if any: plugins load into collectible contexts, which the proxy's own code
-    // isn't in. The nearest of Void's code decides, as the proxy's code can run beneath a plugin's frames, such as a continuation that a
-    // plugin's listener completes inline, and its options are the proxy's.
+    // Tells whether Void's own code asks for the option, and which plugin that code is in, if any. Plugins load into collectible
+    // contexts, and the proxy's own code doesn't. The nearest Void frame on the stack decides. The proxy's code can run below a plugin's
+    // frames, for example in a continuation that a plugin's listener completes inline. Options asked for there belong to the proxy.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool TryFindCaller(out Assembly? plugin)
     {
@@ -121,7 +122,7 @@ public class ConsoleService(ILogger<ConsoleService> logger, ConsoleConfiguration
 
             plugin = type.Assembly.IsCollectible ? type.Assembly : null;
 
-            // Framework and library code passes the request on, and the API only declares it
+            // Framework and library code only passes the request on, and the API only declares it. Skip their frames.
             if (plugin is not null || (type.Assembly.GetName().Name is { } name && name.StartsWith("Void.", StringComparison.Ordinal) && name != typeof(IConsoleService).Assembly.GetName().Name))
                 return true;
         }
@@ -130,7 +131,7 @@ public class ConsoleService(ILogger<ConsoleService> logger, ConsoleConfiguration
         return false;
     }
 
-    // Plugins load one at a time, so the options discovered until a plugin has loaded are its own.
+    // Plugins load one at a time. So the options discovered until a plugin has finished loading belong to that plugin.
     [Subscribe(PostOrder.First)]
     public void OnPluginLoading(PluginLoadingEvent @event)
     {
@@ -158,7 +159,7 @@ public class ConsoleService(ILogger<ConsoleService> logger, ConsoleConfiguration
         RemovePluginOptions(@event.Plugin);
     }
 
-    // Again once the plugin's listeners are gone, as its code may still have asked for an option meanwhile
+    // Remove them again after the plugin's listeners are gone. The plugin's code may have asked for an option in the meantime.
     [Subscribe(PostOrder.Last)]
     public void OnPluginUnloaded(PluginUnloadedEvent @event)
     {

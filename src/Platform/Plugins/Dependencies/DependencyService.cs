@@ -15,17 +15,20 @@ namespace Void.Proxy.Plugins.Dependencies;
 
 public class DependencyService(ILogger<DependencyService> logger, IContainer rootContainer) : IDependencyService
 {
-    // DryIoc gives its static empty request a stack of dependency requests once a collection resolves from it, which every resolution after
-    // shares, and which keeps the container each of its requests came from, that of an unloaded plugin too. DryIoc can't drop it.
+    // DryIoc has one static empty request. After a collection is resolved from it, it holds a stack of dependency requests, and every
+    // later resolution shares that stack. The stack keeps the container of each request alive, even the container of an unloaded plugin.
+    // DryIoc has no way to clear it.
     private static readonly FieldInfo EmptyRequestStackField = typeof(Request).GetField("DepRequestStack", BindingFlags.NonPublic | BindingFlags.Instance)
         ?? throw new InvalidOperationException("DryIoc has no dependency request stack to drop the containers of unloaded plugins from");
 
-    // DryIoc pools the request a resolution is done with for the next one, and leaves it the constructor it selected, of an unloaded plugin too.
+    // DryIoc reuses the request of a finished resolution for the next one. The request still holds the constructor it selected, even of
+    // an unloaded plugin.
     private static readonly FieldInfo PooledRequestField = typeof(Request).GetField("_pooledRequest", BindingFlags.NonPublic | BindingFlags.Static)
         ?? throw new InvalidOperationException("DryIoc has no pooled request to drop the constructors of unloaded plugins from");
 
-    // DryIoc hands each scope it disposes its static empty maps, which every scope it opens after starts from, and a resolution that was
-    // already under way when the scope disposed still stores its service there, of an unloaded plugin or a player that left too.
+    // DryIoc gives each disposed scope its static empty maps, and every scope opened later starts from them. A resolution that was
+    // running when its scope was disposed still stores its service in those maps. That service can belong to an unloaded plugin or to a
+    // player that left.
     private static readonly FieldInfo EmptyScopeMapsField = typeof(Scope).GetField("_emptyMaps", BindingFlags.NonPublic | BindingFlags.Static)
         ?? throw new InvalidOperationException("DryIoc has no empty scope maps to drop the services of disposed scopes from");
 
@@ -53,7 +56,8 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         {
             logger.LogTrace("Injecting {PluginType}", serviceType);
 
-            // The first plugin of an assembly brings its container, which leaves as a plugin of the assembly unloads
+            // The first plugin created from an assembly creates the assembly's container. The container is removed when a plugin of the assembly
+            // unloads.
             var bringsContainer = !_plugins.ContainsKey(assembly);
             var pluginContainers = GetPluginContainer(assembly);
 
@@ -68,7 +72,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
             }
             catch
             {
-                // A plugin that couldn't be created never unloads, so what it brought leaves now, and doesn't keep its context alive
+                // A plugin that couldn't be created will never unload. So remove what it created now, or it would keep its context alive.
                 if (bringsContainer)
                     RemovePlugin(assembly);
 
@@ -119,12 +123,12 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
 
                         foreach (var player in players.All)
                         {
-                            // A player that leaves meanwhile has its scopes disposed, and needs none of its services any more
+                            // A player that leaves during this has its scopes disposed. It needs none of its services any more.
                             try
                             {
                                 GetEntryPoint(player, assembly).GetRequiredService(serviceType);
                             }
-                            // DryIoc fails variously as the scope of the player disposes under the resolution
+                            // DryIoc fails in different ways when the player's scope is disposed during the resolution.
                             catch (Exception) when (player.Context.IsDisposed)
                             {
                                 logger.LogTrace("Player {Player} left before its {ServiceType} service activated", player, serviceType);
@@ -155,7 +159,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
     public void ActivatePlayerScope(IPlayerContext context)
     {
         var playerStableHashCode = context.Player.GetStableHashCode();
-        // A snapshot, as the queue would copy the dictionary by its count and its items apart while plugins load and unload meanwhile
+        // Take a snapshot first. The queue would copy the dictionary's count and its items in two steps, and plugins can load or unload in between.
         var plugins = new Queue<KeyValuePair<Assembly, PluginContainer>>(_plugins.ToArray());
 
         while (plugins.TryDequeue(out var plugin))
@@ -178,10 +182,10 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
                     _ = GetEntryPoint(context.Player, assembly).GetRequiredService(registration.ServiceType);
                 }
             }
-            // Its container leaves the entry point before it is disposed, which then has no services of it to resolve
+            // The plugin's container is removed from the entry point before it is disposed. After that the entry point has none of its services.
             catch (Exception exception) when (exception is ContainerException or InvalidOperationException && (container.Root.Container.IsDisposed || !_plugins.ContainsKey(assembly)))
             {
-                // The plugin unloaded meanwhile, and has no services for the player any more
+                // The plugin unloaded in the meantime. It has no services for the player any more.
             }
         }
     }
@@ -262,7 +266,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         return playerScope.CurrentScope.SelectMany(scope => scope.GetSnapshotOfServicesWithFactoryIDs()).Any(scopedService => ReferenceEquals(scopedService.Value, service));
     }
 
-    // After the plugin's own unloading listeners, which still use its services and listen to the events they raise, such as a kick.
+    // Runs after the plugin's own unloading listeners. Those still use the plugin's services and listen to the events they raise, such as a kick.
     [Subscribe(PostOrder.First)]
     public void OnPluginUnloaded(PluginUnloadedEvent @event)
     {
@@ -271,10 +275,11 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
 
     private void RemovePlugin(Assembly assembly)
     {
-        // Removed before its listeners, as a listener its container resolves meanwhile unregisters itself once its plugin is gone
+        // Remove the container before the listeners. A listener that the container resolves in the meantime unregisters itself, because its
+        // plugin is gone.
         var removed = _plugins.TryRemove(assembly, out var container);
 
-        // The listeners of the assemblies the plugin depends on leave with it too, as those load into its context and unload with it
+        // The assemblies that the plugin depends on load into its context and unload with it. So their listeners are removed with the plugin too.
         var context = AssemblyLoadContext.GetLoadContext(assembly) is { IsCollectible: true } pluginContext ? pluginContext : null;
 
         var events = rootContainer.GetRequiredService<IEventService>();
@@ -288,7 +293,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         foreach (var scope in container.Scopes.Values)
             scope.Dispose();
 
-        // DryIoc starts another stack as it next needs one, while resolutions under way keep the one they hold.
+        // DryIoc creates a new stack the next time it needs one. Resolutions that are running keep the stack they already hold.
         EmptyRequestStackField.SetValue(Request.Empty, null);
         PooledRequestField.SetValue(null, null);
         DropDisposedScopeMaps();
@@ -298,7 +303,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         bool IsOfPlugin(Assembly listenerAssembly) => listenerAssembly == assembly || (context is not null && AssemblyLoadContext.GetLoadContext(listenerAssembly) == context);
     }
 
-    // Scopes opened from now on start from empty maps of their own, while late services go to the maps only the disposed scopes keep
+    // From now on, new scopes start from empty maps of their own. Services stored late go to the old maps, which only the disposed scopes keep.
     private static void DropDisposedScopeMaps()
     {
         EmptyScopeMapsField.SetValue(null, CreateEmptyScopeMapsMethod.Invoke(null, null));
@@ -333,7 +338,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
             if (assembly == preferredAssembly)
                 continue;
 
-            // A plugin that unloads meanwhile is skipped rather than given another container, which would keep it alive
+            // Skip a plugin that is unloading right now. Giving it a new container would keep it alive.
             if (_plugins.TryGetValue(assembly, out var pluginContainer))
                 yield return pluginContainer.Root;
         }
@@ -354,7 +359,8 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         if (container.Scopes.TryGetValue(playerStableHashCode, out var playerScope))
             return playerScope;
 
-        // A player that left keeps no scopes, which would keep it and the plugins of its services alive, and a plugin that unloaded has none
+        // A player that left gets no scopes: a scope would keep the player and the plugins of its services alive. A plugin that unloaded has
+        // no scopes either.
         if (context.IsDisposed || container.Root.Container.IsDisposed)
             return null;
 
@@ -375,7 +381,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
             return container.Scopes.GetValueOrDefault(playerStableHashCode);
         }
 
-        // The player left while the scope opened, after its scopes were disposed
+        // The player left while the scope was being opened, after its other scopes were disposed.
         if (context.IsDisposed && container.Scopes.TryRemove(KeyValuePair.Create(playerStableHashCode, playerScope)))
         {
             playerScope.Dispose();
@@ -386,7 +392,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         return playerScope;
     }
 
-    // A plugin's listeners also come from the assemblies it depends on, which load into its context, next to its own
+    // A plugin's listeners can also come from the assemblies it depends on. Those load into the plugin's context, next to its own assembly.
     private bool IsOfLoadedPlugin(Assembly assembly)
     {
         if (_plugins.ContainsKey(assembly))
@@ -470,9 +476,9 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
                 {
                     service = resolver.Resolve(serviceType, IfUnresolved.ReturnDefault);
                 }
-                // A plugin that unloads meanwhile disposes its containers and the player scopes taken from them, and serves no services any more,
-                // including to a resolution that reaches them through another plugin's container. DryIoc fails such a resolution with whatever
-                // the disposal left half done, such as a NullReferenceException, so a player scope tells by the container it was opened from.
+                // A plugin that unloads disposes its containers and the player scopes opened from them. It then provides no services, not even to a
+                // resolution that reaches it through another plugin's container. DryIoc fails such a resolution with whatever the disposal left half
+                // done, for example a NullReferenceException. So for a player scope, check the container it was opened from.
                 catch (Exception exception) when (exception is ContainerException { Error: var error } && (error == Error.ContainerIsDisposed || error == Error.ScopeIsDisposed) ||
                                                   container.IsDisposed || container.Parent is { IsDisposed: true } ||
                                                   serviceProvider is IResolverContext { CurrentScope.IsDisposed: true })
@@ -487,8 +493,8 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
                 {
                     events.RegisterListeners(listener);
 
-                    // A player that connects as a plugin unloads resolves the plugin's services after its listeners were unregistered, and a player
-                    // that leaves as its services activate has its scopes, and their listeners, disposed meanwhile
+                    // A player can connect while a plugin unloads. It then resolves the plugin's services after the plugin's listeners were unregistered.
+                    // A player can also leave while its services are being activated. Its scopes, and their listeners, are disposed in the meantime.
                     if ((listener.GetType().Assembly is { IsCollectible: true } listenerAssembly && !IsOfLoadedPlugin(listenerAssembly)) || (playerContext is { IsDisposed: true } && !IsSingletonService(serviceType)))
                         events.UnregisterListeners(listener);
                 }
@@ -546,12 +552,12 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
     }
 
     /// <summary>
-    /// Registers in a plugin's own container the open generics of other containers that a closed generic over the plugin's types, such as
-    /// <c>ILogger&lt;T&gt;</c> of a plugin's service, is resolved from. A container caches each closed generic it generates, and its singletons,
-    /// for as long as the container lives, which would keep the plugin alive after it unloads, so the plugin's container generates them, and
-    /// disposes of them as the plugin unloads.
+    /// Some services are closed generics over a plugin's types, such as <c>ILogger&lt;T&gt;</c> for a plugin's service. Their open generics
+    /// are registered in other containers. This method registers those open generics in the plugin's own container as well.
+    /// A container caches every closed generic it creates, and its singletons, for as long as the container lives. That would keep the plugin
+    /// alive after it unloads. So the plugin's container creates them, and disposes them when the plugin unloads.
     /// </summary>
-    /// <returns>The container of the plugin whose types the service type is closed over, or <see langword="null" /> when it's closed over none.</returns>
+    /// <returns>The container of the plugin whose types the service type is closed over, or <see langword="null" /> when there is no such plugin.</returns>
     private IContainer? AdoptOpenGenericRegistrations(Type serviceType)
     {
         if (!serviceType.IsConstructedGenericType || FindOwnerContainer(serviceType) is not { } ownerContainer)
@@ -574,7 +580,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
                 if (registration.ServiceType != definition || registration.Factory is not ReflectionFactory factory)
                     continue;
 
-                // Concurrent resolutions adopt the same registrations, which append once per implementation.
+                // Several resolutions can adopt the same registrations at once. Each implementation is still appended only once.
                 ownerContainer.Register(ReflectionFactory.Of(factory.ImplementationType, factory.Reuse, factory.Made, factory.Setup), definition, registration.OptionalServiceKey, IfAlreadyRegistered.AppendNewImplementation, isStaticallyChecked: true);
             }
         }

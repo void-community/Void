@@ -18,7 +18,7 @@ public class MinecraftPacketIdPluginsRegistry : IMinecraftPacketIdPluginsRegistr
     public bool IsEmpty => All.All(registry => registry.IsEmpty);
     public ProtocolVersion? ProtocolVersion { get; set; }
     public IPlugin? ManagedBy { get; set; }
-    // Links read the registries as plugins unload and phases change them, so each read takes a snapshot
+    // Links read the registries while plugins unload and phases change them. So each read takes a snapshot.
     public IReadOnlyCollection<IMinecraftPacketIdRegistry> Read
     {
         get

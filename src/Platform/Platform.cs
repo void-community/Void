@@ -233,7 +233,7 @@ public class Platform(
                     {
                         logger.LogError(exception, "An error occurred while accepting a player connection");
 
-                        // A connection nobody serves would wait for an answer that never comes
+                        // Nobody serves this connection, so close it. Otherwise it would wait for an answer that never comes.
                         client.Dispose();
                     }
                 }, cancellationToken);

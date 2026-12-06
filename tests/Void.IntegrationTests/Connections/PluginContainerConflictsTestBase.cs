@@ -11,9 +11,10 @@ using Xunit;
 namespace Void.IntegrationTests.Connections;
 
 /// <summary>
-/// Containers refuse what can't be done with them, and stay usable after: unloading or loading one that doesn't exist, loading one that's
-/// loaded, unloading one that's unloaded, and unloading or loading the same one twice at once, which does it once. The <c>/plugins</c> command
-/// of the console answers each with why, and suggests the containers each of its subcommands takes.
+/// Containers refuse operations that can't work, and stay usable afterwards. The refused operations are: unloading or loading a container
+/// that doesn't exist, loading one that is loaded, unloading one that is unloaded, and unloading or loading the same one twice at the same
+/// time (it happens once). The console's <c>/plugins</c> command answers each of these with the reason. It also suggests the containers
+/// that each of its subcommands accepts.
 /// </summary>
 public abstract class PluginContainerConflictsTestBase(ConnectionsFixture fixture) : PluginReloadTestBase(fixture)
 {

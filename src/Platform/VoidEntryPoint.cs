@@ -87,7 +87,7 @@ public static class VoidEntryPoint
 
     private static async Task<int> Main(string[] args)
     {
-        // The proxy starts its own executable to analyze a dump of itself, as it does for a plugin that refuses to unload.
+        // The proxy starts its own executable to analyze a dump of itself. It does that for a plugin that refuses to unload.
         if (PluginRetentionInspector.IsAnalyzer(args))
             return PluginRetentionInspector.Analyze(args);
 

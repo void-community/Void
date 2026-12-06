@@ -113,7 +113,7 @@ public sealed class ReusableGame(ProtocolVersion protocolVersion, GameSetup? set
         {
             await PortableMinecraftClient.Game.LogAsync($"Stopping {game.GameName} failed: {exception.Message}", CancellationToken.None);
 
-            // A client that couldn't stop its game refuses to launch another, so the next test starts another client
+            // A client that couldn't stop its game refuses to launch another game. So the next test starts a new client.
             await DisposeClientAsync();
         }
     }

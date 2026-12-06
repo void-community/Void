@@ -150,8 +150,9 @@ public class SimpleMinecraftChannel(IMessageStreamBase head) : INetworkChannel
         // Underlying streams are often non-thread-safe during writes
         using var _ = await _writeLock.LockAsync(cancellationToken);
 
-        // A message goes out in several writes, and one cut short leaves the other side reading the rest of the connection from the middle of
-        // a message, so once it starts it is written whole. The network stream still gives up on a write that takes too long.
+        // A message is sent in several writes. If one write were cut short, the other side would read the rest of the connection starting
+        // in the middle of a message. So once a message starts, all of it is written. The network stream still gives up on a write that
+        // takes too long.
         try
         {
             switch (head)
@@ -171,8 +172,8 @@ public class SimpleMinecraftChannel(IMessageStreamBase head) : INetworkChannel
         }
         catch (InvalidOperationException) when (!CanWrite)
         {
-            // A player kicked as its protocol unloads is closed before the protocol takes its packets away, so a packet that is no longer
-            // registered on a closed channel goes nowhere either
+            // A player that is kicked because its protocol unloads is closed before the protocol removes its packets. So a packet that is no
+            // longer registered on a closed channel had nowhere to go anyway.
             throw new StreamClosedException();
         }
     }

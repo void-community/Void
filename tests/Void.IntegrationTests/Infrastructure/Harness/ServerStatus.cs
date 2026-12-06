@@ -10,13 +10,13 @@ using Void.Minecraft.Network;
 
 namespace Void.IntegrationTests.Infrastructure.Harness;
 
-/// <summary>Asks a server for its status, as the server list of a game does.</summary>
+/// <summary>Asks a server for its status, the way a game's server list does.</summary>
 public static class ServerStatus
 {
-    // A status answer is a JSON string, which a server keeps to the longest string the protocol allows.
+    // A status answer is one JSON string. A server keeps it within the longest string the protocol allows.
     private const int MaximumPacketLength = 32767 * 3 + 8;
 
-    /// <summary>Returns the JSON status that the server on the loopback <paramref name="port"/> answers to a game of <paramref name="protocolVersion"/>.</summary>
+    /// <summary>Returns the JSON status that the server on the loopback <paramref name="port"/> gives to a game of <paramref name="protocolVersion"/>.</summary>
     public static async Task<string> RequestAsync(int port, ProtocolVersion protocolVersion, CancellationToken cancellationToken = default)
     {
         using var client = new TcpClient(AddressFamily.InterNetwork);
