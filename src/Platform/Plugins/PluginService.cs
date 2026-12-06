@@ -52,7 +52,8 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         .Select(container => container.Context.Name)
         .WhereNotNull();
 
-    public IEnumerable<string> LoadableContainers => GetDirectoryPluginNames().Concat(GetEmbeddedPluginNames()).Distinct();
+    // The names of the containers that a name can load: the files in the plugins directory and the plugins embedded in the proxy
+    private IEnumerable<string> LoadableContainers => GetDirectoryPluginNames().Concat(GetEmbeddedPluginNames()).Distinct();
 
     public async ValueTask LoadPluginsAsync(string path = DefaultPluginsPath, CancellationToken cancellationToken = default)
     {
