@@ -137,14 +137,15 @@ jobs:
         shell: bash
         if: ${{ matrix.test-kind == 'integration' }}
         run: |
-          # The registry sometimes resets a layer download, which a new pull gets past.
-          for (( attempt = 1; attempt <= 3; attempt++ )); do
+          # Two things go wrong here sometimes. The registry resets a layer download, and a new pull fixes that. Or the runner's DNS
+          # resolver stops answering for about a minute when the job starts. Retrying the pull for a few minutes gets past both.
+          for (( attempt = 1; attempt <= 6; attempt++ )); do
             if docker pull "$VOID_CLIENT_IMAGE"; then
               exit 0
             fi
 
-            if (( attempt == 3 )); then
-              echo "Failed to pull $VOID_CLIENT_IMAGE after 3 attempts."
+            if (( attempt == 6 )); then
+              echo "Failed to pull $VOID_CLIENT_IMAGE after 6 attempts."
               exit 1
             fi
 
@@ -342,6 +343,9 @@ jobs:
 
       - name: Upload integration steps
         if: ${{ always() && matrix.test-kind == 'integration' }}
+        # The steps only show what a shard did. GitHub's artifact service sometimes times out. That must not fail a shard whose tests
+        # passed. A shard whose tests failed fails anyway.
+        continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: integration-steps-${{ matrix.os }}-${{ matrix.shard }}

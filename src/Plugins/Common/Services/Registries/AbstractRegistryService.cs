@@ -37,11 +37,16 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
     {
         foreach (var player in players.All)
         {
-            if (player.Link is not { } link)
-                continue;
+            // While a player joins or moves between servers it has no link. Its own channel still keeps what plugins registered on it.
+            var pendingLink = links.TryGetWeakLink(player, out var weakLink) ? weakLink : null;
+            INetworkChannel?[] channels = [player.Context.Channel, player.Link?.PlayerChannel, player.Link?.ServerChannel, pendingLink?.ServerChannel];
 
-            link.PlayerChannel.MinecraftRegistries.ClearPlugin(@event.Plugin);
-            link.ServerChannel.MinecraftRegistries.ClearPlugin(@event.Plugin);
+            // Some channels carry no Minecraft packets, such as a channel built when no protocol read the handshake. They keep no registries.
+            foreach (var channel in channels.OfType<INetworkChannel>().Distinct())
+            {
+                if (channel.TryGet<IMinecraftPacketMessageStream>(out var stream))
+                    stream.Registries.ClearPlugin(@event.Plugin);
+            }
         }
     }
 
@@ -198,25 +203,25 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
     }
 
     [Subscribe]
-    public async ValueTask OnPluginUnloading(PluginUnloadingEvent @event, CancellationToken cancellationToken)
+    public void OnPluginUnloading(PluginUnloadingEvent @event)
     {
         if (@event.Plugin != plugin)
             return;
 
         events.UnregisterListeners(this);
 
-        await players.ForEachAsync(async (player, eachCancellationToken) =>
+        players.ForEach(player =>
         {
-            var channel = await player.GetChannelAsync(eachCancellationToken);
-
-            if (!channel.TryGet<IMinecraftPacketMessageStream>(out _))
+            // A player that is still connecting has no channel yet to keep the plugin's registries. Building a channel here would build it
+            // for the player as it was before a protocol accepted it. So skip the player.
+            if (player.Context.Channel is not { } channel || !channel.TryGet<IMinecraftPacketMessageStream>(out _))
                 return;
 
             if (links.TryGetLink(player, out var link))
                 link.ServerChannel.DisposeRegistries(plugin);
 
             channel.DisposeRegistries(plugin);
-        }, cancellationToken);
+        });
     }
 
     protected static IEnumerable<IMinecraftPacket> DecodeBinaryMessage(ILink link, Operation operation, IMinecraftPacketIdPluginsRegistry registries, IMinecraftPacketTransformationsPluginsRegistry transformationsMappings, IMinecraftBinaryMessage binaryMessage)
@@ -327,17 +332,22 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
 
     internal static void ClearLinkTransformations(INetworkChannel playerChannel, INetworkChannel serverChannel, bool preservePlayerChannel)
     {
+        // Without a link, the player still plays its protocol. The proxy's own packets to it, such as a kick when the proxy stops, still
+        // need the system transformations of its version. So keep them. The next link registers them only where they are missing, and the
+        // protocol plugin releases them when it unloads.
         if (!preservePlayerChannel)
-            ClearTransformations(playerChannel);
+            ClearTransformations(playerChannel, system: false);
 
-        ClearTransformations(serverChannel);
+        ClearTransformations(serverChannel, system: true);
 
-        static void ClearTransformations(INetworkChannel channel)
+        static void ClearTransformations(INetworkChannel channel, bool system)
         {
             if (!channel.TryGet<IMinecraftPacketMessageStream>(out var packetStream))
                 return;
 
-            packetStream.Registries.PacketTransformationsSystem.Clear();
+            if (system)
+                packetStream.Registries.PacketTransformationsSystem.Clear();
+
             packetStream.Registries.PacketTransformationsPlugins.Clear();
         }
     }

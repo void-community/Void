@@ -87,6 +87,10 @@ public class PromptWriter(PromptReader reader, StreamWriter writer) : TextWriter
         // This width is not safe when the console is resized.
         var width = PromptReader.Width;
 
+        // Some terminals report no width, such as a pseudo-terminal that nobody sized. Then there is no line width to wrap the buffer at.
+        if (width <= 0)
+            return 1;
+
         if (length is 0)
             length = reader.Buffer.Length + reader.Prompt.Length;
 

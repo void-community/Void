@@ -150,6 +150,8 @@ $ ./void-linux-x64 --plugin "/home/YourPlugin1.dll" --plugin "https://example.or
 $ VOID_PLUGINS="https://example.org/download/YourPlugin1.dll;/home/YourPlugin2.dll" ./void-linux-x64
 ```
 
+Plugins can also be loaded, unloaded and reloaded while the proxy runs, see [**managing plugins at runtime**](/docs/commands/#managing-plugins-at-runtime).
+
 ## Plugin Configurations (configs/\<Plugin\>/*.toml)
 
 Each plugin may [**define one or a subset of keyed configuration files**](/docs/developing-plugins/configuration/) in its own directory. 

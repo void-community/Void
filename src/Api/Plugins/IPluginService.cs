@@ -3,20 +3,20 @@
 namespace Void.Proxy.Api.Plugins;
 
 /// <summary>
-///     Manages the lifecycle of proxy plugins, including discovery, loading, and unloading
-///     of plugin containers backed by isolated <see cref="System.Runtime.Loader.AssemblyLoadContext" /> instances.
+///     Manages the lifecycle of proxy plugins, including discovery, loading, and unloading. Each plugin is a <c>.dll</c> that
+///     loads into an isolated <see cref="System.Runtime.Loader.AssemblyLoadContext" /> of its own.
 /// </summary>
 public interface IPluginService
 {
     /// <summary>
-    ///     Gets all plugin instances currently active across all loaded containers.
+    ///     Gets the instances of the <see cref="IPlugin" /> implementations that the loaded plugins contain.
     /// </summary>
     IEnumerable<IPlugin> All { get; }
 
     /// <summary>
-    ///     Gets the names of all currently loaded plugin containers.
+    ///     Gets the names of the loaded plugins, such as <c>Void.Proxy.Plugins.Essentials.dll</c>.
     /// </summary>
-    IEnumerable<string> Containers { get; }
+    IEnumerable<string> Names { get; }
 
     /// <summary>
     ///     Loads plugins specified via the <c>--plugin</c>/<c>-p</c> command-line arguments
@@ -34,7 +34,7 @@ public interface IPluginService
     ValueTask LoadEmbeddedPluginsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     Loads all <c>.dll</c> files found in <paramref name="path" /> as plugin containers.
+    ///     Loads all <c>.dll</c> files found in <paramref name="path" /> as plugins.
     ///     Creates the directory when it does not already exist.
     /// </summary>
     /// <param name="path">Relative or absolute path to the plugins directory. Defaults to <c>"plugins"</c>.</param>
@@ -53,57 +53,46 @@ public interface IPluginService
     ValueTask LoadPluginsAsync(string path = "plugins", CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     Instantiates and registers each of the supplied plugin types as live plugins.
-    ///     Types implementing <see cref="IApiPlugin" /> are loaded before all other plugin types.
+    ///     Loads the plugin with the given name: one of the <c>.dll</c> files in the <c>plugins</c> directory or of the plugins
+    ///     embedded in the proxy. A <c>.dll</c> file in the <c>plugins</c> directory is loaded in place of the embedded plugin of
+    ///     the same name.
     /// </summary>
-    /// <param name="plugins">The plugin types to load.</param>
+    /// <param name="name">The exact name of the plugin, such as <c>Void.Proxy.Plugins.Essentials.dll</c>.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    ValueTask LoadPluginsAsync(IEnumerable<Type> plugins, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    ///     Instantiates a single plugin type within its existing container, fires
-    ///     <c>PluginLoadingEvent</c> and <c>PluginLoadedEvent</c>, and registers the plugin.
-    /// </summary>
-    /// <param name="pluginType">The concrete type implementing <see cref="IPlugin" /> to load.</param>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <exception cref="Exception">Thrown when no container is found for <paramref name="pluginType" />'s assembly.</exception>
-    ValueTask LoadPluginAsync(Type pluginType, CancellationToken cancellationToken = default);
-
-    /// <summary>
-    ///     Reads an assembly from <paramref name="stream" /> into an isolated load context,
-    ///     discovers all non-abstract <see cref="IPlugin" /> implementations, and returns those types.
-    /// </summary>
-    /// <param name="name">A label used to identify the container in logs and the <see cref="Containers" /> list.</param>
-    /// <param name="stream">A stream containing the assembly bytes to load.</param>
-    /// <param name="ignoreEmpty">
-    ///     When <see langword="true" />, logs a trace-level message instead of a warning
-    ///     when the assembly contains no <see cref="IPlugin" /> implementations.
-    /// </param>
-    /// <returns>The non-abstract types that implement <see cref="IPlugin" /> found in the loaded assembly.</returns>
-    IEnumerable<Type> LoadContainer(string name, Stream stream, bool ignoreEmpty = false);
-
-    /// <summary>
-    ///     Returns all non-abstract types in <paramref name="assembly" /> that implement <see cref="IPlugin" />.
-    /// </summary>
-    /// <param name="assembly">The assembly to scan.</param>
-    /// <returns>The discovered <see cref="IPlugin" /> implementation types.</returns>
-    IReadOnlyList<Type> GetPlugins(Assembly assembly);
-
-    /// <summary>
-    ///     Unloads all active plugin containers, firing unload events for every plugin in each container.
-    /// </summary>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    ValueTask UnloadContainersAsync(CancellationToken cancellationToken = default);
-
-    /// <summary>
-    ///     Fires <c>PluginUnloadingEvent</c> and <c>PluginUnloadedEvent</c> for every plugin in the named
-    ///     container, cancels the container's cancellation token, initiates assembly unload, and then forces
-    ///     garbage collection until the weak reference is collected or a 10-second timeout expires.
-    /// </summary>
-    /// <param name="name">The name of the container to unload, as returned by <see cref="Containers" />.</param>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    /// <exception cref="Exception">
-    ///     Thrown when the container is not found, is already unloaded, or refuses to unload within the timeout.
+    /// <exception cref="InvalidOperationException">
+    ///     The plugin is already loaded, or no plugin has that name. When several loads of one name run at once, all but one throw.
     /// </exception>
-    ValueTask UnloadContainerAsync(string name, CancellationToken cancellationToken = default);
+    /// <exception cref="Exception">
+    ///     The plugin's assembly couldn't be read, or the plugin failed to load. The plugin isn't kept in that case, and can be loaded again.
+    /// </exception>
+    ValueTask LoadPluginAsync(string name, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Unloads every loaded plugin.
+    /// </summary>
+    /// <param name="cancellationToken">
+    ///     A token to cancel the wait for the plugins to be collected. Plugins that have started to unload still finish unloading.
+    /// </param>
+    ValueTask UnloadPluginsAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    ///     Unloads the plugin with the given name. It fires <c>PluginUnloadingEvent</c> and <c>PluginUnloadedEvent</c> for every
+    ///     <see cref="IPlugin" /> implementation the plugin contains, cancels the plugin's cancellation token, and unloads its assemblies.
+    ///     Then it waits up to 10 seconds until nothing references the plugin's types or objects any more.
+    /// </summary>
+    /// <remarks>
+    ///     If something still references the plugin after that, the plugin refuses to unload. The exception then tells what references
+    ///     it: each chain of references, by type and field, from a static field, a thread or a handle to the plugin. The plugin
+    ///     leaves <see cref="Names" /> once nothing references it any more. When a listener fails one of the events, the failure is
+    ///     logged and the unload continues.
+    /// </remarks>
+    /// <param name="name">The name of the plugin to unload, as returned by <see cref="Names" />.</param>
+    /// <param name="cancellationToken">
+    ///     A token to cancel the wait for the plugin to be collected. A plugin that has started to unload still finishes unloading.
+    /// </param>
+    /// <exception cref="Exception">
+    ///     Thrown when the plugin is not found, is still loading, is already unloading or unloaded, or refuses to unload within the
+    ///     timeout. When several unloads of one plugin run at once, all but one throw.
+    /// </exception>
+    ValueTask UnloadPluginAsync(string name, CancellationToken cancellationToken = default);
 }

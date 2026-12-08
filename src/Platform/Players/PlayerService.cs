@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Net.Sockets;
 using Nito.AsyncEx;
 using Void.Proxy.Api.Events;
@@ -12,30 +13,38 @@ using Void.Proxy.Api.Players.Extensions;
 using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Api.Settings;
 using Void.Proxy.Players.Extensions;
+using Void.Proxy.Plugins.Containers;
 
 namespace Void.Proxy.Players;
 
 public class PlayerService(ILogger<PlayerService> logger, IDependencyService dependencies, ILinkService links, IEventService events, ISettings settings) : IPlayerService, IEventListener
 {
     private readonly AsyncLock _lock = new();
-    private readonly List<PlayerProxy> _players = [];
+    // Players connect and leave while other code enumerates them, for example a plugin that is loading. So each enumeration reads a snapshot.
+    private readonly CopyOnWriteCollection<PlayerProxy> _players = new();
+    // Players that are being kicked. Such a player is leaving, so a link that stops in the meantime must not move it to another server.
+    private readonly ConcurrentDictionary<IPlayer, byte> _kicking = new(ReferenceEqualityComparer.Instance);
 
-    public IEnumerable<IPlayer> All => _players.Select(proxy => proxy.Source);
+    public IEnumerable<IPlayer> All => _players.Snapshot.Select(proxy => proxy.Source);
 
     public void ForEach(Action<IPlayer> action)
     {
-        for (var i = _players.Count - 1; i >= 0; i--)
-            action(_players[i].Unwrap());
+        var players = _players.Snapshot;
+
+        for (var i = players.Length - 1; i >= 0; i--)
+            action(players[i].Unwrap());
     }
 
     public async ValueTask ForEachAsync(Func<IPlayer, CancellationToken, ValueTask> action, CancellationToken cancellationToken = default)
     {
-        for (var i = _players.Count - 1; i >= 0; i--)
+        var players = _players.Snapshot;
+
+        for (var i = players.Length - 1; i >= 0; i--)
         {
             if (cancellationToken.IsCancellationRequested)
                 break;
 
-            await action(_players[i].Unwrap(), cancellationToken);
+            await action(players[i].Unwrap(), cancellationToken);
         }
     }
 
@@ -85,7 +94,7 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
     {
         using var sync = await _lock.LockAsync(cancellationToken);
 
-        var proxy = _players.FirstOrDefault(proxy => proxy == player || proxy.Source == player) ??
+        var proxy = _players.Snapshot.FirstOrDefault(proxy => proxy == player || proxy.Source == player) ??
                     throw new InvalidOperationException($"Player {player} not found");
 
         proxy.Replace(upgradedPlayer);
@@ -108,18 +117,24 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
         var channel = await player.GetChannelAsync(cancellationToken);
         channel.TryPause();
 
+        // Another kick of this player may already be running. Then that kick, not this one, clears the mark when it is done.
+        var kicking = _kicking.TryAdd(player, 0);
+
         try
         {
             var kicked = await events.ThrowWithResultAsync(playerKickEvent, cancellationToken);
 
             // Only a live link notices the player leaving, so a player that is still joining a server is read here until it leaves
             var linked = links.TryGetLink(player, out var playingLink) && playingLink.IsAlive;
+            logger.LogTrace("Kick of {Player} handled: {Kicked}, through a live link: {Linked}", player, kicked, linked);
 
-            if (kicked && linked)
+            if (kicked && linked && playingLink is not null)
             {
                 var timestamp = Stopwatch.GetTimestamp();
 
-                while (channel.IsAlive)
+                // A link can stop in the meantime, as all links do when the proxy stops. It then no longer reads what the player sent, and that
+                // unread data would keep the channel alive. So also stop waiting when the link is no longer alive.
+                while (channel.IsAlive && playingLink.IsAlive)
                 {
                     if (Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds > settings.KickTimeout)
                         break;
@@ -130,8 +145,12 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
                     await Task.Delay(100, cancellationToken);
                 }
 
-                if (channel.IsAlive)
+                if (!channel.IsAlive)
+                    logger.LogTrace("Player {Player} left {Elapsed}ms after its kick", player, (int)Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds);
+                else if (playingLink.IsAlive)
                     logger.LogWarning("Plugins didn't handle graceful {Player} player kick in {Timeout}ms", player, settings.KickTimeout);
+                else
+                    linked = false;
             }
 
             channel.TryResume();
@@ -146,6 +165,10 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
         }
         finally
         {
+            // The player is closed below. A link that stops from now on finds the player gone.
+            if (kicking)
+                _kicking.TryRemove(KeyValuePair.Create(player, (byte)0));
+
             channel.Close();
             player.Client.Close();
 
@@ -160,7 +183,10 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
     [Subscribe]
     public async ValueTask OnLinkStopped(LinkStoppedEvent @event, CancellationToken cancellationToken)
     {
-        if (@event.Reason is LinkStopReason.Requested)
+        // A link stops on request when its player moves to another server. But the player may have been closed in the meantime, for example
+        // a player that kicks itself from its chat while the link that carried the command is still alive. Don't move such a player.
+        // Whether the player's channel can still be read doesn't help here, because the move itself reads the channel.
+        if (@event.Reason is LinkStopReason.Requested && @event.Player.Client.Connected)
             return;
 
         var isPlayerAlive = @event.Reason is not LinkStopReason.PlayerDisconnected && @event.Link.PlayerChannel.IsAlive;
@@ -170,6 +196,10 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
             await DisconnectAsync(@event.Player, cancellationToken);
             return;
         }
+
+        // The player is being kicked. The kick disconnects it once it has left the server.
+        if (_kicking.ContainsKey(@event.Player.Unwrap()))
+            return;
 
         logger.LogTrace("Reconnecting player {Player} after link {Link} stopped due to {Reason}", @event.Player, @event.Link, @event.Reason);
 
@@ -223,8 +253,9 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
         {
             logger.LogInformation("Player {Player} disconnected", player);
 
-            dependencies.DisposePlayerScope(player.Context);
+            // A disposed player opens no new scopes. So no scope lives longer than the ones disposed here.
             await player.DisposeAsync();
+            dependencies.DisposePlayerScope(player.Context);
         }
     }
 
@@ -245,9 +276,9 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
         {
             logger.LogTrace("Player {Player} didn't leave in {Timeout}ms after its kick", player, settings.KickTimeout);
         }
-        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException or InvalidOperationException)
         {
-            // The player has already left.
+            // The player has already left. This also covers a connection that closed after the check above and has no stream to read.
         }
     }
 }

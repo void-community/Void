@@ -62,6 +62,10 @@ public abstract class ProxiedPlayerTestBase(ConnectionsFixture fixture) : Integr
         await ConnectPlayerAsync(firstGame);
         await ConnectPlayerAsync(secondGame);
 
+        // The first game already played the earlier tests of the collection. Its player returns to where it was, which can be out of sight
+        // of the other player. So teleport it to the other one.
+        await fixture.Server1.RunCommandAsync($"tp {firstGame.Username} {secondGame.Username}", Timeouts.StepTimeoutToken);
+
         await WaitForReciprocalCoordinatesAsync(firstGame, secondGame);
 
         await Task.WhenAll(firstGame.EndAsync(fixture.Server1, Timeouts.StepTimeoutToken), secondGame.EndAsync(fixture.Server1, Timeouts.StepTimeoutToken));
@@ -79,6 +83,10 @@ public abstract class ProxiedPlayerTestBase(ConnectionsFixture fixture) : Integr
         {
             // Client-side player readiness is authoritative when visual confirmation exceeds its step timeout.
             Console.WriteLine($"Connection request detached; background client diagnostics:\n{await game.ReadDiagnosticsAsync()}");
+
+            // A game that takes this long to join is waiting for something, before or while it connects. Dump its threads now, while it still
+            // waits, to see for what.
+            await game.DumpThreadsAsync();
         }
 
         await WaitForLocalPlayerAsync(game, Timeouts.StepTimeoutToken);

@@ -113,7 +113,7 @@ public class Platform(
         await events.ThrowAsync<ProxyStoppedEvent>(cancellationToken);
 
         logger.LogInformation("Unloading plugins");
-        await plugins.UnloadContainersAsync(cancellationToken);
+        await plugins.UnloadPluginsAsync(cancellationToken);
 
         logger.LogInformation("Proxy stopped!");
     }
@@ -232,6 +232,9 @@ public class Platform(
                     catch (Exception exception)
                     {
                         logger.LogError(exception, "An error occurred while accepting a player connection");
+
+                        // Nobody serves this connection, so close it. Otherwise it would wait for an answer that never comes.
+                        client.Dispose();
                     }
                 }, cancellationToken);
             }

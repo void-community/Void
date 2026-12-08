@@ -24,12 +24,14 @@ public class Link(IPlayer player, IServer server, INetworkChannel playerChannel,
     private readonly CancellationTokenSource _ctsServerToPlayerForce = new();
     private readonly AsyncLock _lock = new();
     private readonly ConcurrentDictionary<Direction, State> _states = [];
+    // When one direction stops, it stops the other one too. It can do that only after both have started.
+    private readonly TaskCompletionSource _started = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Task<Task>? _onStoppingTask;
 
     private Task? _playerToServerTask;
-    private bool _playerToServerTaskDisposed;
+    private volatile bool _playerToServerTaskDisposed;
     private Task? _serverToPlayerTask;
-    private bool _serverToPlayerTaskDisposed;
+    private volatile bool _serverToPlayerTaskDisposed;
     private bool _stopping;
     private LinkStopReason? _stopReason;
 
@@ -53,6 +55,7 @@ public class Link(IPlayer player, IServer server, INetworkChannel playerChannel,
         _serverToPlayerTask = ExecuteAsync(ServerChannel, PlayerChannel, Direction.Clientbound, _ctsServerToPlayer.Token, _ctsServerToPlayerForce.Token);
 
         _onStoppingTask = Task.WhenAll(_playerToServerTask, _serverToPlayerTask).ContinueWith(task => OnStoppedAsync(task, cancellationToken).CatchExceptions(logger, $"{nameof(LinkStoppedEvent)} caused exception(s)"));
+        _started.SetResult();
 
         logger.LogTrace("Started forwarding {Link} traffic", this);
     }
@@ -132,7 +135,11 @@ public class Link(IPlayer player, IServer server, INetworkChannel playerChannel,
 
     protected async Task ExecuteAsync(INetworkChannel sourceChannel, INetworkChannel destinationChannel, Direction direction, CancellationToken cancellationToken, CancellationToken forceCancellationToken)
     {
-        await Task.Yield();
+        await _started.Task;
+
+        // A server that closes its connection may have sent one last thing, such as the reason it kicks the player. The other direction
+        // still reads it.
+        var serverClosed = false;
 
         while (sourceChannel is { CanRead: true } && destinationChannel is { CanWrite: true })
         {
@@ -163,6 +170,11 @@ public class Link(IPlayer player, IServer server, INetworkChannel playerChannel,
             }
             catch (Exception exception) when (exception is StreamException or ObjectDisposedException)
             {
+                // A listener sent to a side that had closed in the meantime, for example when it answered a server that kicks the player. So the
+                // listener failed, not the read. What the source sent before it closed, such as the reason, is still read.
+                if (_states[direction] is State.MessageReceivedEventStart)
+                    continue;
+
                 _stopReason = direction switch
                 {
                     Direction.Serverbound => LinkStopReason.PlayerDisconnected, // source (player) disconnected
@@ -203,6 +215,7 @@ public class Link(IPlayer player, IServer server, INetworkChannel playerChannel,
                     _ => throw new ArgumentOutOfRangeException(nameof(direction), direction, null)
                 };
 
+                serverClosed = direction is Direction.Serverbound;
                 break;
             }
             catch (Exception exception)
@@ -244,12 +257,22 @@ public class Link(IPlayer player, IServer server, INetworkChannel playerChannel,
 
             switch (direction)
             {
+                // Each direction first marks that it stops, and only then reads whether the other one stops. A full memory fence keeps the read
+                // after the write. So the two directions never both wait for each other.
                 case Direction.Clientbound:
                     _serverToPlayerTaskDisposed = true;
+                    Interlocked.MemoryBarrier();
                     await DisposeServerboundAsync();
                     break;
                 case Direction.Serverbound:
                     _playerToServerTaskDisposed = true;
+                    Interlocked.MemoryBarrier();
+
+                    // The other direction keeps reading what the server sent before it closed, until the connection ends. The exception is when it has
+                    // already stopped and is waiting for this direction.
+                    if (serverClosed && !_serverToPlayerTaskDisposed && _serverToPlayerTask is not null)
+                        await WaitWithTimeout(_serverToPlayerTask);
+
                     await DisposeClientboundAsync();
                     break;
                 default:

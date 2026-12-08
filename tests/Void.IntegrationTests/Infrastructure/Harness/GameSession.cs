@@ -18,6 +18,10 @@ namespace Void.IntegrationTests.Infrastructure.Harness;
 public sealed class GameSession(ReusableGame owner, PortableMinecraftClient.Game game, string testName, IReadOnlyList<IIntegrationSide> logSides) : IAsyncDisposable
 {
     private readonly string _workingDirectory = PortableMinecraftClient.Game.StepsDirectory(testName, game.ProtocolVersion, game.Setup, game.Username);
+
+    // Two steps can run at the same time. For example, the game's own command causes a kick while the command step is still running.
+    // The game can take only one screenshot at a time, so steps take this lock.
+    private readonly SemaphoreSlim _stepLock = new(1, 1);
     private bool _ended;
     private int _step;
 
@@ -55,6 +59,13 @@ public sealed class GameSession(ReusableGame owner, PortableMinecraftClient.Game
     public async Task JoinServerExpectingFailureAsync(EndPoint endPoint, string expectedReason, CancellationToken cancellationToken = default)
     {
         await game.JoinServerExpectingFailureAsync(endPoint, expectedReason, cancellationToken);
+    }
+
+    /// <summary>Waits until the server the game plays on removes the game with <paramref name="expectedReason"/>.</summary>
+    public async Task ExpectKickAsync(string expectedReason, CancellationToken cancellationToken = default)
+    {
+        await game.ExpectKickAsync(expectedReason, cancellationToken);
+        await MakeStepAsync("kicked", cancellationToken);
     }
 
     public async Task SendTextMessageAsync(string text, CancellationToken cancellationToken = default)
@@ -99,6 +110,12 @@ public sealed class GameSession(ReusableGame owner, PortableMinecraftClient.Game
         return await game.ReadDiagnosticsAsync();
     }
 
+    /// <summary>Writes where the game's threads are into its steps. This shows what a slow game is waiting for.</summary>
+    public async Task DumpThreadsAsync()
+    {
+        await game.TryDumpThreadsAsync();
+    }
+
     /// <summary>
     /// Ends the test by leaving the server the game is on, and waits until that server has seen the player leave, so the next test can join
     /// as the same player. A game that is no longer on that server, such as one that crashed or was kicked, fails the test.
@@ -135,8 +152,17 @@ public sealed class GameSession(ReusableGame owner, PortableMinecraftClient.Game
 
     private async Task MakeStepAsync(string action, CancellationToken cancellationToken = default)
     {
-        Directory.CreateDirectory(_workingDirectory);
-        await File.WriteAllBytesAsync(Path.Combine(_workingDirectory, $"step-{++_step}-{action}.png"), await game.TakeScreenshotAsync(cancellationToken), cancellationToken);
+        await _stepLock.WaitAsync(cancellationToken);
+
+        try
+        {
+            Directory.CreateDirectory(_workingDirectory);
+            await File.WriteAllBytesAsync(Path.Combine(_workingDirectory, $"step-{++_step}-{action}.png"), await game.TakeScreenshotAsync(cancellationToken), cancellationToken);
+        }
+        finally
+        {
+            _stepLock.Release();
+        }
     }
 
     private async Task TryMakeStepAsync(string action, CancellationToken cancellationToken = default)

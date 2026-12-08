@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Void.Minecraft.Commands.Brigadier.Builder;
@@ -18,9 +19,10 @@ namespace Void.Minecraft.Commands.Brigadier.Tree;
 /// <param name="isForks">Whether redirection forks execution.</param>
 public abstract class CommandNode(CommandExecutor? executor = null, CommandRequirement? requirement = null, CommandNode? redirectTarget = null, RedirectModifier? redirectModifier = null, bool isForks = false) : ICommandNode
 {
-    private readonly Dictionary<string, CommandNode> _children = [];
-    private readonly Dictionary<string, ArgumentCommandNode> _arguments = [];
-    private readonly Dictionary<string, LiteralCommandNode> _literals = [];
+    // Plugins add and remove commands when they load and unload. At the same time, players' commands are parsed and copied.
+    // So the children are kept in an array that is never changed. Every change replaces the array with a new one.
+    // A reader gets the children as they were at one moment, in the order they were added.
+    private CommandNode[] _children = [];
 
     /// <summary>Gets or sets whether redirection forks execution.</summary>
     public bool IsForks { get; set; } = isForks;
@@ -32,8 +34,8 @@ public abstract class CommandNode(CommandExecutor? executor = null, CommandRequi
     public CommandNode? RedirectTarget { get; set; } = redirectTarget;
     /// <summary>Gets or sets the redirected-source modifier.</summary>
     public RedirectModifier? RedirectModifier { get; set; } = redirectModifier;
-    /// <summary>Gets the child nodes in dictionary enumeration order.</summary>
-    public IEnumerable<CommandNode> Children => _children.Values;
+    /// <summary>Gets the child nodes in the order they were added.</summary>
+    public IEnumerable<CommandNode> Children => Volatile.Read(ref _children);
     /// <summary>Gets the name used to index this node under its parent.</summary>
     public abstract string Name { get; }
     /// <summary>Gets the fragment displayed in command usage.</summary>
@@ -52,23 +54,25 @@ public abstract class CommandNode(CommandExecutor? executor = null, CommandRequi
         if (node is RootCommandNode)
             throw new InvalidOperationException("Cannot add root node as child.");
 
-        if (_children.TryGetValue(node.Name, out var child))
-        {
-            if (node.Executor is not null)
-                child.Executor = node.Executor;
+        CommandNode[] children;
+        CommandNode? child;
 
-            foreach (var grandChild in node.Children)
-                child.AddChild(grandChild);
-        }
-        else
+        // Try again if another thread changed the children in the meantime.
+        do
         {
-            _children[node.Name] = node;
-
-            if (node is LiteralCommandNode literal)
-                _literals[node.Name] = literal;
-            else if (node is ArgumentCommandNode argument)
-                _arguments[node.Name] = argument;
+            children = Volatile.Read(ref _children);
+            child = Array.Find(children, existing => existing.Name == node.Name);
         }
+        while (child is null && Interlocked.CompareExchange(ref _children, [.. children, node], children) != children);
+
+        if (child is null)
+            return;
+
+        if (node.Executor is not null)
+            child.Executor = node.Executor;
+
+        foreach (var grandChild in node.Children)
+            child.AddChild(grandChild);
     }
 
     /// <summary>Evaluates this node's access requirement.</summary>
@@ -119,16 +123,26 @@ public abstract class CommandNode(CommandExecutor? executor = null, CommandRequi
     /// <exception cref="KeyNotFoundException">No child has that name.</exception>
     public CommandNode GetChild(string name)
     {
-        return _children[name];
+        return Array.Find(Volatile.Read(ref _children), child => child.Name == name) ?? throw new KeyNotFoundException($"No child is named {name}.");
     }
 
-    /// <summary>Removes a child from the general child map.</summary>
+    /// <summary>Removes a child. Parsing no longer matches it after that.</summary>
     /// <param name="name">The child name.</param>
-    /// <returns>Whether the general child map contained the name.</returns>
-    /// <remarks>The specialized literal and argument lookup maps are not updated.</remarks>
+    /// <returns>Whether the node had a child of that name.</returns>
     public bool RemoveChild(string name)
     {
-        return _children.Remove(name);
+        CommandNode[] children;
+        CommandNode[] remaining;
+
+        // Try again if another thread changed the children in the meantime.
+        do
+        {
+            children = Volatile.Read(ref _children);
+            remaining = Array.FindAll(children, child => child.Name != name);
+        }
+        while (remaining.Length != children.Length && Interlocked.CompareExchange(ref _children, remaining, children) != children);
+
+        return remaining.Length != children.Length;
     }
 
     /// <summary>Selects a same-text literal when present, otherwise returns argument children.</summary>
@@ -136,7 +150,9 @@ public abstract class CommandNode(CommandExecutor? executor = null, CommandRequi
     /// <returns>The literal singleton or all argument nodes.</returns>
     public IEnumerable<CommandNode> GetRelevantNodes(StringReader reader)
     {
-        if (_literals.Count > 0)
+        var children = Volatile.Read(ref _children);
+
+        if (Array.Exists(children, child => child is LiteralCommandNode))
         {
             var cursor = reader.Cursor;
 
@@ -146,15 +162,11 @@ public abstract class CommandNode(CommandExecutor? executor = null, CommandRequi
             var text = reader.Source[cursor..reader.Cursor];
             reader.Cursor = cursor;
 
-            if (_literals.TryGetValue(text, out var literal))
+            if (Array.Find(children, child => child is LiteralCommandNode && child.Name == text) is { } literal)
                 return [literal];
-            else
-                return _arguments.Values;
         }
-        else
-        {
-            return _arguments.Values;
-        }
+
+        return [.. children.OfType<ArgumentCommandNode>()];
     }
 
     /// <summary>Creates a builder initialized from this node.</summary>

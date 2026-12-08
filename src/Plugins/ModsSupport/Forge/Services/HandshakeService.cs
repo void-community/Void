@@ -9,7 +9,9 @@ using Void.Minecraft.Players.Extensions;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Network;
 using Void.Proxy.Api.Events.Player;
+using Void.Proxy.Api.Events.Plugins;
 using Void.Proxy.Api.Network;
+using Void.Proxy.Api.Network.Exceptions;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
 using Void.Proxy.Plugins.Common.Events;
@@ -26,6 +28,28 @@ public class HandshakeService(IPlayerContext context) : IEventListener
     private readonly ConcurrentDictionary<IPlayer, PlayerCachedMods> _playerMods = [];
     private readonly LegacyHandshake _legacyHandshake = new();
     private bool _joinedServer;
+
+    // A modded player joins the next server with the handshake recorded here. After a reload the plugin has no such record. So the
+    // player is kicked with the reason, instead of a server switch that fails. This runs first, because the kick needs the packet
+    // registries that unloading disposes.
+    [Subscribe(PostOrder.First)]
+    public async ValueTask OnPluginUnloading(PluginUnloadingEvent @event, CancellationToken cancellationToken)
+    {
+        if (@event.Plugin.GetType().Assembly != GetType().Assembly)
+            return;
+
+        if (!_playerMods.ContainsKey(context.Player) && !_legacyHandshake.IsComplete)
+            return;
+
+        try
+        {
+            await context.Player.KickAsync("Void unloaded support for your mods", cancellationToken);
+        }
+        catch (StreamClosedException)
+        {
+            // The player left before the kick
+        }
+    }
 
     [Subscribe]
     public void OnPlayerDisconnect(PlayerDisconnectedEvent @event)
@@ -189,7 +213,9 @@ public class HandshakeService(IPlayerContext context) : IEventListener
         }
     }
 
-    [Subscribe(PostOrder.First)]
+    // Runs after the protocol sets up the channel's registries. With the same order, this listener would run before the protocol's
+    // once the protocol reloads.
+    [Subscribe(PostOrder.First + 1)]
     public void OnPhaseChanged(PhaseChangedEvent @event)
     {
         switch (@event)
