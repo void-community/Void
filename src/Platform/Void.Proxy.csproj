@@ -47,7 +47,7 @@
 		<!-- Reads a snapshot of the heap where the runtime has no createdump and DAC, without the native libraries of its Windows tracing -->
 		<PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.1.23" ExcludeAssets="build;buildTransitive" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
-		<PackageReference Include="NuGet.PackageManagement" Version="7.9.1" />
+		<PackageReference Include="NuGet.PackageManagement" Version="8.0.1" />
 		<PackageReference Include="Samboy063.Tomlet" Version="6.2.0" />
 		<PackageReference Include="Serilog.Extensions.Hosting" Version="11.0.1" />
 		<PackageReference Include="Serilog.Sinks.Console" Version="6.1.2" />
