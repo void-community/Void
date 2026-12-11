@@ -1,4 +1,4 @@
-FROM docker:dind@sha256:637dfe00c0d4978768f4037864ecf8cb35f7a7ca6125f588fda21846f324141f
+FROM docker:dind@sha256:4dda1d83098d4c558ba4699e172b396c85b8c1f93e2f7bd8ad58ab266d902b34
 
 WORKDIR /demo
 COPY . /demo
