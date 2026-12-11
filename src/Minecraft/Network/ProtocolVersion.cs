@@ -124,6 +124,8 @@ public class ProtocolVersion : IComparable
     public static readonly ProtocolVersion MINECRAFT_26_2 = new(776, "26.2");
     /// <summary>Represents release 26.3 using protocol <c>777</c>.</summary>
     public static readonly ProtocolVersion MINECRAFT_26_3 = new(777, "26.3");
+    /// <summary>Represents release 26.4 using protocol <c>778</c>.</summary>
+    public static readonly ProtocolVersion MINECRAFT_26_4 = new(778, "26.4");
 
     /// <summary>
     /// Initializes and globally registers a protocol version.

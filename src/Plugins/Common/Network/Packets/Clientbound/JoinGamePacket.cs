@@ -255,7 +255,11 @@ public class JoinGamePacket : IMinecraftClientboundPacket<JoinGamePacket>
             dimensionIdentifier = buffer.ReadString();
 
         var levelName = buffer.ReadString();
-        var partialHashedSeed = buffer.ReadLong();
+
+        // 26.4 no longer sends the hashed seed, nor whether the world is a debug world
+        var partialHashedSeed = default(long);
+        if (protocolVersion < ProtocolVersion.MINECRAFT_26_4)
+            partialHashedSeed = buffer.ReadLong();
 
         short gamemode;
         short previousGamemode;
@@ -273,7 +277,10 @@ public class JoinGamePacket : IMinecraftClientboundPacket<JoinGamePacket>
             previousGamemode = buffer.ReadUnsignedByte();
         }
 
-        var isDebug = buffer.ReadBoolean();
+        var isDebug = false;
+        if (protocolVersion < ProtocolVersion.MINECRAFT_26_4)
+            isDebug = buffer.ReadBoolean();
+
         var isFlat = buffer.ReadBoolean();
         var dimensionInfo = new DimensionInfo(dimensionIdentifier, levelName, isFlat, isDebug);
 
@@ -449,7 +456,9 @@ public class JoinGamePacket : IMinecraftClientboundPacket<JoinGamePacket>
             buffer.WriteString(DimensionInfo.RegistryIdentifier);
 
         buffer.WriteString(DimensionInfo.LevelName ?? string.Empty);
-        buffer.WriteLong(PartialHashedSeed);
+
+        if (protocolVersion < ProtocolVersion.MINECRAFT_26_4)
+            buffer.WriteLong(PartialHashedSeed);
 
         if (protocolVersion >= ProtocolVersion.MINECRAFT_26_3)
         {
@@ -462,7 +471,9 @@ public class JoinGamePacket : IMinecraftClientboundPacket<JoinGamePacket>
             buffer.WriteUnsignedByte((byte)PreviousGamemode);
         }
 
-        buffer.WriteBoolean(DimensionInfo.IsDebugType);
+        if (protocolVersion < ProtocolVersion.MINECRAFT_26_4)
+            buffer.WriteBoolean(DimensionInfo.IsDebugType);
+
         buffer.WriteBoolean(DimensionInfo.IsFlat);
 
         WriteLastDeathPosition(ref buffer);

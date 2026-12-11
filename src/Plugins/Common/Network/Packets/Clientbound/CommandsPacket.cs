@@ -377,9 +377,9 @@ public class CommandsPacket : IMinecraftClientboundPacket<CommandsPacket>
                 return;
 
             // Suggestions the server named are named again, and any other suggestions are asked of the server, which the proxy answers.
-            var name = argumentCommandNode.CustomSuggestions.Target is NamedSuggestions namedSuggestions ? namedSuggestions.Name : "minecraft:ask_server";
+            var type = argumentCommandNode.CustomSuggestions.Target is NamedSuggestions namedSuggestions ? namedSuggestions.Type : new CommandSuggestionType(CommandSuggestionType.AskServer);
 
-            buffer.WriteString(name);
+            type.Write(ref buffer, protocolVersion);
         }
     }
 
@@ -423,7 +423,7 @@ public class CommandsPacket : IMinecraftClientboundPacket<CommandsPacket>
             if (argumentBuilder is null)
                 throw new InvalidDataException($"Argument node has suggestions type but deserialized builder is not a {nameof(RequiredArgumentBuilder)}.");
 
-            argumentBuilder.Suggests(new NamedSuggestions(buffer.ReadString()).SuggestAsync);
+            argumentBuilder.Suggests(new NamedSuggestions(CommandSuggestionType.Read(ref buffer, protocolVersion)).SuggestAsync);
 
             return new ProtocolCommandNode(index, nodeType, flags, childrenIndices, redirectToIndex, argumentBuilder);
         }
@@ -439,7 +439,7 @@ public class CommandsPacket : IMinecraftClientboundPacket<CommandsPacket>
     /// Suggestions a server named for an argument, such as minecraft:available_sounds, which clients list themselves. Each node gets its own
     /// provider, so its name goes back to the client unchanged.
     /// </summary>
-    private sealed record NamedSuggestions(string Name)
+    private sealed record NamedSuggestions(CommandSuggestionType Type)
     {
         public ValueTask<Suggestions> SuggestAsync(CommandContext context, SuggestionsBuilder builder, CancellationToken cancellationToken)
         {

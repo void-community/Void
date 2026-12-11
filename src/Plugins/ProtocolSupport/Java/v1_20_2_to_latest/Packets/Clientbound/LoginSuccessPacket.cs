@@ -11,6 +11,11 @@ public class LoginSuccessPacket : IMinecraftClientboundPacket<LoginSuccessPacket
     public required bool? StrictErrorHandling { get; set; }
     public required Uuid? SessionId { get; set; }
 
+    /// <summary>
+    /// Since 26.4, the connection options both sides apply once the player has acknowledged this packet.
+    /// </summary>
+    public ConnectionOptions Options { get; set; }
+
     public void Encode(ref MinecraftBuffer buffer, ProtocolVersion protocolVersion)
     {
         buffer.WriteUuid(GameProfile.Id);
@@ -32,6 +37,9 @@ public class LoginSuccessPacket : IMinecraftClientboundPacket<LoginSuccessPacket
             throw new InvalidDataException(nameof(SessionId));
 
         buffer.WriteUuid(SessionId.Value);
+
+        if (protocolVersion >= ProtocolVersion.MINECRAFT_26_4)
+            buffer.WriteUnsignedByte((byte)Options);
     }
 
     public static LoginSuccessPacket Decode(ref MinecraftBuffer buffer, ProtocolVersion protocolVersion)
@@ -48,11 +56,17 @@ public class LoginSuccessPacket : IMinecraftClientboundPacket<LoginSuccessPacket
         if (protocolVersion >= ProtocolVersion.MINECRAFT_26_2)
             sessionId = buffer.ReadUuid();
 
+        var options = ConnectionOptions.None;
+
+        if (protocolVersion >= ProtocolVersion.MINECRAFT_26_4)
+            options = (ConnectionOptions)buffer.ReadUnsignedByte();
+
         return new LoginSuccessPacket
         {
             GameProfile = new GameProfile(username, uuid, properties),
             StrictErrorHandling = strictErrorHandling,
-            SessionId = sessionId
+            SessionId = sessionId,
+            Options = options
         };
     }
 

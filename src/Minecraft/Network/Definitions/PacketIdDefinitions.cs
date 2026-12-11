@@ -44,7 +44,8 @@ public static class PacketIdDefinitions
         new(0x62, ProtocolVersion.MINECRAFT_1_21_5),
         new(0x67, ProtocolVersion.MINECRAFT_1_21_9),
         new(0x69, ProtocolVersion.MINECRAFT_26_1),
-        new(0x6B, ProtocolVersion.MINECRAFT_26_3)
+        new(0x6B, ProtocolVersion.MINECRAFT_26_3),
+        new(0x6C, ProtocolVersion.MINECRAFT_26_4)
     ];
 
     /// <summary>Mappings for the serverbound set-held-item packet.</summary>
@@ -82,7 +83,13 @@ public static class PacketIdDefinitions
     /// </summary>
     public static readonly MinecraftPacketIdMapping[] ServerboundEncryptionResponse =
     [
-        new(0x01, ProtocolVersion.Oldest)
+        new(0x01, ProtocolVersion.Oldest, ProtocolVersion.MINECRAFT_26_3)
+    ];
+
+    /// <summary>Mappings for the serverbound login key packet, which replaced the encryption response in 26.4.</summary>
+    public static readonly MinecraftPacketIdMapping[] ServerboundLoginKey =
+    [
+        new(0x01, ProtocolVersion.MINECRAFT_26_4)
     ];
 
     /// <summary>Mappings for the serverbound login plugin-response packet.</summary>
@@ -95,6 +102,12 @@ public static class PacketIdDefinitions
     public static readonly MinecraftPacketIdMapping[] ServerboundLoginAcknowledged =
     [
         new(0x03, ProtocolVersion.Oldest)
+    ];
+
+    /// <summary>Mappings for the serverbound login options-applied packet.</summary>
+    public static readonly MinecraftPacketIdMapping[] ServerboundLoginOptionsApplied =
+    [
+        new(0x05, ProtocolVersion.MINECRAFT_26_4)
     ];
 
     #endregion
@@ -110,7 +123,13 @@ public static class PacketIdDefinitions
     /// <summary>Mappings for the clientbound encryption-request packet.</summary>
     public static readonly MinecraftPacketIdMapping[] ClientboundEncryptionRequest =
     [
-        new(0x01, ProtocolVersion.Oldest)
+        new(0x01, ProtocolVersion.Oldest, ProtocolVersion.MINECRAFT_26_3)
+    ];
+
+    /// <summary>Mappings for the clientbound login key packet, which replaced the encryption request in 26.4.</summary>
+    public static readonly MinecraftPacketIdMapping[] ClientboundLoginKey =
+    [
+        new(0x01, ProtocolVersion.MINECRAFT_26_4)
     ];
 
     /// <summary>Mappings for the clientbound login-success packet.</summary>
@@ -129,6 +148,12 @@ public static class PacketIdDefinitions
     public static readonly MinecraftPacketIdMapping[] ClientboundLoginPluginRequest =
     [
         new(0x04, ProtocolVersion.Oldest)
+    ];
+
+    /// <summary>Mappings for the clientbound login apply-options packet.</summary>
+    public static readonly MinecraftPacketIdMapping[] ClientboundLoginApplyOptions =
+    [
+        new(0x06, ProtocolVersion.MINECRAFT_26_4)
     ];
 
     #endregion
@@ -316,7 +341,8 @@ public static class PacketIdDefinitions
         new(0x26, ProtocolVersion.MINECRAFT_1_21_5),
         new(0x2B, ProtocolVersion.MINECRAFT_1_21_9),
         new(0x2C, ProtocolVersion.MINECRAFT_26_1),
-        new(0x2D, ProtocolVersion.MINECRAFT_26_3)
+        new(0x2D, ProtocolVersion.MINECRAFT_26_3),
+        new(0x2E, ProtocolVersion.MINECRAFT_26_4)
     ];
 
     /// <summary>Mappings for the clientbound play disconnect packet.</summary>
@@ -337,7 +363,8 @@ public static class PacketIdDefinitions
         new(0x1B, ProtocolVersion.MINECRAFT_1_20_2),
         new(0x1D, ProtocolVersion.MINECRAFT_1_20_5),
         new(0x1C, ProtocolVersion.MINECRAFT_1_21_5),
-        new(0x20, ProtocolVersion.MINECRAFT_1_21_9)
+        new(0x20, ProtocolVersion.MINECRAFT_1_21_9),
+        new(0x21, ProtocolVersion.MINECRAFT_26_4)
     ];
 
     /// <summary>Mappings for the clientbound join-game packet.</summary>
@@ -361,7 +388,8 @@ public static class PacketIdDefinitions
         new(0x2B, ProtocolVersion.MINECRAFT_1_21_5),
         new(0x30, ProtocolVersion.MINECRAFT_1_21_9),
         new(0x31, ProtocolVersion.MINECRAFT_26_1),
-        new(0x32, ProtocolVersion.MINECRAFT_26_3)
+        new(0x32, ProtocolVersion.MINECRAFT_26_3),
+        new(0x33, ProtocolVersion.MINECRAFT_26_4)
     ];
 
     /// <summary>Mappings for the clientbound respawn packet.</summary>
@@ -414,7 +442,8 @@ public static class PacketIdDefinitions
         new(0x72, ProtocolVersion.MINECRAFT_1_21_5),
         new(0x77, ProtocolVersion.MINECRAFT_1_21_9),
         new(0x79, ProtocolVersion.MINECRAFT_26_1),
-        new(0x7C, ProtocolVersion.MINECRAFT_26_3)
+        new(0x7C, ProtocolVersion.MINECRAFT_26_3),
+        new(0x7D, ProtocolVersion.MINECRAFT_26_4)
     ];
 
     /// <summary>Mappings for the clientbound start-configuration packet.</summary>
@@ -427,7 +456,8 @@ public static class PacketIdDefinitions
         new(0x6F, ProtocolVersion.MINECRAFT_1_21_5),
         new(0x74, ProtocolVersion.MINECRAFT_1_21_9),
         new(0x76, ProtocolVersion.MINECRAFT_26_1),
-        new(0x78, ProtocolVersion.MINECRAFT_26_3)
+        new(0x78, ProtocolVersion.MINECRAFT_26_3),
+        new(0x79, ProtocolVersion.MINECRAFT_26_4)
     ];
 
     /// <summary>Mappings for the clientbound play plugin-message packet.</summary>
@@ -447,7 +477,8 @@ public static class PacketIdDefinitions
         new(0x17, ProtocolVersion.MINECRAFT_1_19_4),
         new(0x18, ProtocolVersion.MINECRAFT_1_20_2),
         new(0x19, ProtocolVersion.MINECRAFT_1_20_5),
-        new(0x18, ProtocolVersion.MINECRAFT_1_21_5)
+        new(0x18, ProtocolVersion.MINECRAFT_1_21_5),
+        new(0x19, ProtocolVersion.MINECRAFT_26_4)
     ];
 
     /// <summary>Mappings for the clientbound commands packet.</summary>
@@ -462,7 +493,8 @@ public static class PacketIdDefinitions
         new(0x0E, ProtocolVersion.MINECRAFT_1_19_3),
         new(0x10, ProtocolVersion.MINECRAFT_1_19_4),
         new(0x11, ProtocolVersion.MINECRAFT_1_20_2),
-        new(0x10, ProtocolVersion.MINECRAFT_1_21_5)
+        new(0x10, ProtocolVersion.MINECRAFT_1_21_5),
+        new(0x11, ProtocolVersion.MINECRAFT_26_4)
     ];
 
     /// <summary>Mappings for the clientbound command-suggestions response packet.</summary>
@@ -479,7 +511,8 @@ public static class PacketIdDefinitions
         new(0x0D, ProtocolVersion.MINECRAFT_1_19_3),
         new(0x0F, ProtocolVersion.MINECRAFT_1_19_4),
         new(0x10, ProtocolVersion.MINECRAFT_1_20_2),
-        new(0x0F, ProtocolVersion.MINECRAFT_1_21_5)
+        new(0x0F, ProtocolVersion.MINECRAFT_1_21_5),
+        new(0x10, ProtocolVersion.MINECRAFT_26_4)
     ];
 
     #endregion
