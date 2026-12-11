@@ -13,16 +13,16 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
 {
     private const int BlockSize = 16;
 
-    private readonly Aes _aes;
+    private readonly Aes _readAes;
     private readonly Aes _writeAes;
     private readonly byte[] _readStreamIv;
     private readonly byte[] _writeStreamIv;
 
     public AesCfb8BufferedStream(byte[] key)
     {
-        _aes = Aes.Create();
-        _aes.Key = key;
-        _writeAes = _aes;
+        _readAes = Aes.Create();
+        _readAes.Key = key;
+        _writeAes = _readAes;
 
         _readStreamIv = new byte[key.Length];
         _writeStreamIv = new byte[key.Length];
@@ -42,8 +42,8 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
         if (writeIv.Length is not BlockSize)
             throw new ArgumentException($"Initialization vector must be {BlockSize} bytes long.", nameof(writeIv));
 
-        _aes = Aes.Create();
-        _aes.Key = readKey;
+        _readAes = Aes.Create();
+        _readAes.Key = readKey;
 
         _writeAes = Aes.Create();
         _writeAes.Key = writeKey;
@@ -185,9 +185,9 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
 
     public void Dispose()
     {
-        _aes.Dispose();
+        _readAes.Dispose();
 
-        if (!ReferenceEquals(_writeAes, _aes))
+        if (!ReferenceEquals(_writeAes, _readAes))
             _writeAes.Dispose();
         BaseStream?.Dispose();
         GC.SuppressFinalize(this);
@@ -195,9 +195,9 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
 
     public async ValueTask DisposeAsync()
     {
-        _aes.Dispose();
+        _readAes.Dispose();
 
-        if (!ReferenceEquals(_writeAes, _aes))
+        if (!ReferenceEquals(_writeAes, _readAes))
             _writeAes.Dispose();
         if (BaseStream != null)
             await BaseStream.DisposeAsync();
@@ -293,7 +293,7 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
         Span<byte> buffer = stackalloc byte[BlockSize];
         for (var idx = 0; idx < output.Length; idx++)
         {
-            _aes.EncryptEcb(_readStreamIv, buffer, PaddingMode.None);
+            _readAes.EncryptEcb(_readStreamIv, buffer, PaddingMode.None);
 
             var current = (byte)(buffer[0] ^ input[idx]);
             output[idx] = current;
