@@ -119,6 +119,52 @@ public class JoinGamePacketTests
         Assert.Equal(written, Encode(packet, ProtocolVersion.MINECRAFT_26_3));
     }
 
+    [Fact]
+    public void ReadsTheLayoutOf26_4()
+    {
+        // 26.4 sends neither the hashed seed after the level name nor whether the world is a debug world after the game modes
+        var written = Write((ref MinecraftBuffer buffer) =>
+        {
+            buffer.WriteInt(42);
+            buffer.WriteBoolean(false);
+            buffer.WriteVarInt(1);
+            buffer.WriteString("minecraft:overworld");
+            buffer.WriteVarInt(20);
+            buffer.WriteVarInt(10);
+            buffer.WriteVarInt(8);
+            buffer.WriteBoolean(false);
+            buffer.WriteBoolean(true);
+            buffer.WriteBoolean(false);
+            buffer.WriteVarInt(3);
+            buffer.WriteString("minecraft:overworld");
+            buffer.WriteVarInt(2);
+            buffer.WriteVarInt(1);
+            buffer.WriteBoolean(true);
+            buffer.WriteBoolean(true);
+            buffer.WriteString("minecraft:the_nether");
+            buffer.WriteLong(456);
+            buffer.WriteVarInt(5);
+            buffer.WriteVarInt(63);
+            buffer.WriteBoolean(true);
+            buffer.WriteBoolean(true);
+        });
+
+        var buffer = new MinecraftBuffer(new MemoryStream(written));
+        var packet = JoinGamePacket.Decode(ref buffer, ProtocolVersion.MINECRAFT_26_4);
+
+        Assert.False(buffer.HasData);
+        Assert.Equal(new DimensionInfo(string.Empty, "minecraft:overworld", IsFlat: true, IsDebugType: false), packet.DimensionInfo);
+        Assert.Equal(0, packet.PartialHashedSeed);
+        Assert.Equal(2, packet.Gamemode);
+        Assert.Equal(0, packet.PreviousGamemode);
+        Assert.Equal(new KeyValuePair<string, long>("minecraft:the_nether", 456), packet.LastDeathPosition);
+        Assert.Equal(5, packet.PortalCooldown);
+        Assert.Equal(63, packet.SeaLevel);
+        Assert.True(packet.OnlineMode);
+        Assert.True(packet.EnforcesSecureChat);
+        Assert.Equal(written, Encode(packet, ProtocolVersion.MINECRAFT_26_4));
+    }
+
     [Theory]
     [InlineData(0xFF, 0xFF, 0x00)]
     [InlineData(1, 0x01, 0x02)]

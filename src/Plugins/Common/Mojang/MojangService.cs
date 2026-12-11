@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 using Void.Minecraft.Mojang;
 using Void.Minecraft.Players.Extensions;
@@ -26,23 +27,8 @@ public class MojangService(ICryptoService crypto, ISettings settings) : IMojangS
         if (settings.Offline)
             return new GameProfile(profile.Username, Uuid.CreateOfflinePlayer(profile.Username));
 
-        var sharedSecret = player.Context.Services.GetRequiredService<ITokenHolder>().Get(TokenType.SharedSecret);
-        var publicKey = crypto.Instance.ExportSubjectPublicKeyInfo();
-        var sharedSecretSpan = sharedSecret.Span;
-        Span<byte> buffer = stackalloc byte[sharedSecretSpan.Length + publicKey.Length];
-        sharedSecretSpan.CopyTo(buffer);
-        publicKey.CopyTo(buffer[sharedSecretSpan.Length..]);
-        Span<byte> serverId = stackalloc byte[SHA1.HashSizeInBytes];
-        SHA1.HashData(buffer, serverId);
-        var negative = (serverId[0] & 0x80) == 0x80;
-
-        if (negative)
-            TwosComplement(serverId);
-
-        var serverIdComplement = Convert.ToHexString(serverId).TrimStart('0');
-
-        if (negative)
-            serverIdComplement = "-" + serverIdComplement;
+        var tokens = player.Context.Services.GetRequiredService<ITokenHolder>();
+        var serverIdComplement = tokens.Has(TokenType.SessionServerId) ? Encoding.UTF8.GetString(tokens.Get(TokenType.SessionServerId).Span) : ComputeServerId(tokens.Get(TokenType.SharedSecret));
 
         var url = $"{SessionServer}?username={profile.Username}&serverId={serverIdComplement}";
 
@@ -63,6 +49,28 @@ public class MojangService(ICryptoService crypto, ISettings settings) : IMojangS
             return onlineProfile;
 
         return key.AddUuid(onlineProfile.Id) ? onlineProfile : null;
+    }
+
+    private string ComputeServerId(ReadOnlyMemory<byte> sharedSecret)
+    {
+        var publicKey = crypto.Instance.ExportSubjectPublicKeyInfo();
+        var sharedSecretSpan = sharedSecret.Span;
+        Span<byte> buffer = stackalloc byte[sharedSecretSpan.Length + publicKey.Length];
+        sharedSecretSpan.CopyTo(buffer);
+        publicKey.CopyTo(buffer[sharedSecretSpan.Length..]);
+        Span<byte> serverId = stackalloc byte[SHA1.HashSizeInBytes];
+        SHA1.HashData(buffer, serverId);
+        var negative = (serverId[0] & 0x80) == 0x80;
+
+        if (negative)
+            TwosComplement(serverId);
+
+        var serverIdComplement = Convert.ToHexString(serverId).TrimStart('0');
+
+        if (negative)
+            serverIdComplement = "-" + serverIdComplement;
+
+        return serverIdComplement;
     }
 
     private static void TwosComplement(Span<byte> data)

@@ -21,12 +21,14 @@ public static class Registry
     {
         { PacketIdDefinitions.ClientboundLoginDisconnect, typeof(JsonDisconnectPacket) },
         { PacketIdDefinitions.ClientboundEncryptionRequest, typeof(EncryptionRequestPacket) },
+        { PacketIdDefinitions.ClientboundLoginKey, typeof(LoginKeyRequestPacket) },
         { PacketIdDefinitions.ClientboundLoginSuccess, typeof(LoginSuccessPacket) },
         { PacketIdDefinitions.ClientboundSetCompression, typeof(SetCompressionPacket) },
-        { PacketIdDefinitions.ClientboundLoginPluginRequest, typeof(LoginPluginRequestPacket) }
+        { PacketIdDefinitions.ClientboundLoginPluginRequest, typeof(LoginPluginRequestPacket) },
+        { PacketIdDefinitions.ClientboundLoginApplyOptions, typeof(ApplyOptionsPacket) }
     };
 
-    public static readonly IReadOnlyDictionary<MinecraftPacketIdMapping[], Type> ServerboundLoginMappings = new Dictionary<MinecraftPacketIdMapping[], Type> { { PacketIdDefinitions.ServerboundLoginStart, typeof(LoginStartPacket) }, { PacketIdDefinitions.ServerboundEncryptionResponse, typeof(EncryptionResponsePacket) }, { PacketIdDefinitions.ServerboundLoginPluginResponse, typeof(LoginPluginResponsePacket) }, { PacketIdDefinitions.ServerboundLoginAcknowledged, typeof(LoginAcknowledgedPacket) } };
+    public static readonly IReadOnlyDictionary<MinecraftPacketIdMapping[], Type> ServerboundLoginMappings = new Dictionary<MinecraftPacketIdMapping[], Type> { { PacketIdDefinitions.ServerboundLoginStart, typeof(LoginStartPacket) }, { PacketIdDefinitions.ServerboundEncryptionResponse, typeof(EncryptionResponsePacket) }, { PacketIdDefinitions.ServerboundLoginKey, typeof(LoginKeyResponsePacket) }, { PacketIdDefinitions.ServerboundLoginPluginResponse, typeof(LoginPluginResponsePacket) }, { PacketIdDefinitions.ServerboundLoginAcknowledged, typeof(LoginAcknowledgedPacket) }, { PacketIdDefinitions.ServerboundLoginOptionsApplied, typeof(OptionsAppliedPacket) } };
 
     public static readonly IReadOnlyDictionary<MinecraftPacketIdMapping[], Type> ClientboundConfigurationMappings = new Dictionary<MinecraftPacketIdMapping[], Type> { { PacketIdDefinitions.ClientboundConfigurationDisconnect, typeof(NbtDisconnectPacket) }, { PacketIdDefinitions.ClientboundConfigurationFinishConfiguration, typeof(FinishConfigurationPacket) }, { PacketIdDefinitions.ClientboundConfigurationKeepAliveRequest, typeof(KeepAliveRequestPacket) } };
 

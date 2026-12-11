@@ -14,6 +14,7 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
     private const int BlockSize = 16;
 
     private readonly Aes _aes;
+    private readonly Aes _writeAes;
     private readonly byte[] _readStreamIv;
     private readonly byte[] _writeStreamIv;
 
@@ -21,12 +22,34 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
     {
         _aes = Aes.Create();
         _aes.Key = key;
+        _writeAes = _aes;
 
         _readStreamIv = new byte[key.Length];
         _writeStreamIv = new byte[key.Length];
 
         Array.Copy(key, _readStreamIv, _readStreamIv.Length);
         Array.Copy(key, _writeStreamIv, _writeStreamIv.Length);
+    }
+
+    /// <summary>
+    /// Creates a stream that reads and writes with keys and initialization vectors of their own, as 26.4 and later derive them.
+    /// </summary>
+    public AesCfb8BufferedStream(byte[] readKey, byte[] readIv, byte[] writeKey, byte[] writeIv)
+    {
+        if (readIv.Length is not BlockSize)
+            throw new ArgumentException($"Initialization vector must be {BlockSize} bytes long.", nameof(readIv));
+
+        if (writeIv.Length is not BlockSize)
+            throw new ArgumentException($"Initialization vector must be {BlockSize} bytes long.", nameof(writeIv));
+
+        _aes = Aes.Create();
+        _aes.Key = readKey;
+
+        _writeAes = Aes.Create();
+        _writeAes.Key = writeKey;
+
+        _readStreamIv = [.. readIv];
+        _writeStreamIv = [.. writeIv];
     }
 
     public IMessageStreamBase? BaseStream { get; set; }
@@ -163,6 +186,9 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
     public void Dispose()
     {
         _aes.Dispose();
+
+        if (!ReferenceEquals(_writeAes, _aes))
+            _writeAes.Dispose();
         BaseStream?.Dispose();
         GC.SuppressFinalize(this);
     }
@@ -170,6 +196,9 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
     public async ValueTask DisposeAsync()
     {
         _aes.Dispose();
+
+        if (!ReferenceEquals(_writeAes, _aes))
+            _writeAes.Dispose();
         if (BaseStream != null)
             await BaseStream.DisposeAsync();
 
@@ -249,7 +278,7 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
         Span<byte> buffer = stackalloc byte[BlockSize];
         for (var idx = 0; idx < input.Length; ++idx)
         {
-            _aes.EncryptEcb(_writeStreamIv, buffer, PaddingMode.None);
+            _writeAes.EncryptEcb(_writeStreamIv, buffer, PaddingMode.None);
 
             var current = (byte)(buffer[0] ^ input[idx]);
             output[idx] = current;

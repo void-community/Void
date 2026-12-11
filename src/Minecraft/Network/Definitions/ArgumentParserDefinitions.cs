@@ -26,32 +26,61 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From<BoolArgumentType>(BoolArgumentSerializer.Instance,
             new ArgumentSerializerMapping("brigadier:bool", new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 4,
                 [ProtocolVersion.MINECRAFT_1_19] = 0
             })),
         ArgumentParserDefinition.From<FloatArgumentType>(FloatArgumentSerializer.Instance,
             new ArgumentSerializerMapping("brigadier:float", new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 15,
                 [ProtocolVersion.MINECRAFT_1_19] = 1
             })),
         ArgumentParserDefinition.From<DoubleArgumentType>(DoubleArgumentSerializer.Instance,
             new ArgumentSerializerMapping("brigadier:double", new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 11,
                 [ProtocolVersion.MINECRAFT_1_19] = 2
             })),
         ArgumentParserDefinition.From<IntegerArgumentType>(IntegerArgumentSerializer.Instance,
             new ArgumentSerializerMapping("brigadier:integer", new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 24,
                 [ProtocolVersion.MINECRAFT_1_19] = 3
             })),
         ArgumentParserDefinition.From<LongArgumentType>(LongArgumentSerializer.Instance,
             new ArgumentSerializerMapping("brigadier:long", new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 29,
                 [ProtocolVersion.MINECRAFT_1_19] = 4
             })),
         ArgumentParserDefinition.From<StringArgumentType>(StringArgumentSerializer.Instance,
             new ArgumentSerializerMapping("brigadier:string", new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = -1,
                 [ProtocolVersion.MINECRAFT_1_19] = 5
+            })),
+    ];
+
+    /// <summary>
+    /// Definitions for the string parsers of 26.4 and later, where each kind of string is a parser of its own.
+    /// </summary>
+    /// <remarks>They carry no runtime argument type, so <see cref="StringArgumentType" /> stays associated with <c>brigadier:string</c>.</remarks>
+    public static readonly ArgumentParserDefinition[] StringArgumentParserDefinitions =
+    [
+        ArgumentParserDefinition.From(FixedStringArgumentSerializer.Word,
+            new ArgumentSerializerMapping("minecraft:word", new()
+            {
+                [ProtocolVersion.MINECRAFT_26_4] = 62
+            })),
+        ArgumentParserDefinition.From(FixedStringArgumentSerializer.QuotedString,
+            new ArgumentSerializerMapping("minecraft:quoted_string", new()
+            {
+                [ProtocolVersion.MINECRAFT_26_4] = 42
+            })),
+        ArgumentParserDefinition.From(FixedStringArgumentSerializer.GreedyString,
+            new ArgumentSerializerMapping("minecraft:greedy_string", new()
+            {
+                [ProtocolVersion.MINECRAFT_26_4] = 20
             })),
     ];
 
@@ -68,12 +97,14 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(ByteArgumentPassthroughSerializer.Instance,
             new ArgumentSerializerMapping("minecraft:entity", new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 12,
                 [ProtocolVersion.MINECRAFT_1_19] = 6
             })),
         ArgumentParserDefinition.From(ByteArgumentPassthroughSerializer.Instance,
             new ArgumentSerializerMapping("minecraft:score_holder",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 48,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 31,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 30,
                 [ProtocolVersion.MINECRAFT_1_19] = 29
@@ -82,6 +113,7 @@ public class ArgumentParserDefinitions
             new ArgumentSerializerMapping("minecraft:time",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 58,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 43,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 42,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 41,
@@ -96,6 +128,7 @@ public class ArgumentParserDefinitions
             new ArgumentSerializerMapping("minecraft:resource_or_tag",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 45,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 44,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 43,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 42,
@@ -107,6 +140,7 @@ public class ArgumentParserDefinitions
             new ArgumentSerializerMapping("minecraft:resource_or_tag_key",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = -1,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 45,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 44,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 43,
@@ -117,6 +151,7 @@ public class ArgumentParserDefinitions
             new ArgumentSerializerMapping("minecraft:resource",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 43,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 46,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 45,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 44,
@@ -128,6 +163,7 @@ public class ArgumentParserDefinitions
             new ArgumentSerializerMapping("minecraft:resource_key",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = -1,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 47,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 46,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 45,
@@ -137,6 +173,7 @@ public class ArgumentParserDefinitions
             new ArgumentSerializerMapping("minecraft:resource_selector",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 46,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 48,
                 [ProtocolVersion.MINECRAFT_1_21_5] = 47
             })),
@@ -148,46 +185,57 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:game_profile",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 18,
                 [ProtocolVersion.MINECRAFT_1_19] = 7
             })),
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:block_pos",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 1,
                 [ProtocolVersion.MINECRAFT_1_19] = 8
             })),
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:column_pos",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 5,
                 [ProtocolVersion.MINECRAFT_1_19] = 9
             })),
-        ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:vec3",
+        ArgumentParserDefinition.From(CenterCorrectArgumentPassthroughSerializer.Instance,
+            new ArgumentSerializerMapping("minecraft:vec3",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 61,
                 [ProtocolVersion.MINECRAFT_1_19] = 10
             })),
-        ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:vec2",
+        ArgumentParserDefinition.From(CenterCorrectArgumentPassthroughSerializer.Instance,
+            new ArgumentSerializerMapping("minecraft:vec2",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 60,
                 [ProtocolVersion.MINECRAFT_1_19] = 11
             })),
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:block_state",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 3,
                 [ProtocolVersion.MINECRAFT_1_19] = 12
             })),
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:block_predicate",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 2,
                 [ProtocolVersion.MINECRAFT_1_19] = 13
             })),
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:item_stack",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 28,
                 [ProtocolVersion.MINECRAFT_1_19] = 14
             })),
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:item_predicate",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 25,
                 [ProtocolVersion.MINECRAFT_1_19] = 15
             })),
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:color",
@@ -199,23 +247,27 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:team_color",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 55,
                 [ProtocolVersion.MINECRAFT_26_2] = 16
             })),
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:component",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 6,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 18,
                 [ProtocolVersion.MINECRAFT_1_19] = 17
             })),
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:style",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 51,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 19,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 18
             })),
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:message",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 33,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 20,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 19,
                 [ProtocolVersion.MINECRAFT_1_19] = 18
@@ -223,6 +275,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:nbt_compound_tag",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 34,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 21,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 20,
                 [ProtocolVersion.MINECRAFT_1_19] = 19
@@ -230,6 +283,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:nbt_tag",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 36,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 22,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 21,
                 [ProtocolVersion.MINECRAFT_1_19] = 20
@@ -237,6 +291,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:nbt_path",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 35,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 23,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 22,
                 [ProtocolVersion.MINECRAFT_1_19] = 21
@@ -244,6 +299,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:objective",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 37,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 24,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 23,
                 [ProtocolVersion.MINECRAFT_1_19] = 22
@@ -251,6 +307,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:objective_criteria",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 38,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 25,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 24,
                 [ProtocolVersion.MINECRAFT_1_19] = 23
@@ -258,6 +315,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:operation",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 39,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 26,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 25,
                 [ProtocolVersion.MINECRAFT_1_19] = 24
@@ -265,6 +323,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:particle",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 40,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 27,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 26,
                 [ProtocolVersion.MINECRAFT_1_19] = 25
@@ -272,6 +331,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:angle",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 0,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 28,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 27,
                 [ProtocolVersion.MINECRAFT_1_19] = 26
@@ -279,6 +339,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:rotation",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 47,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 29,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 28,
                 [ProtocolVersion.MINECRAFT_1_19] = 27
@@ -286,6 +347,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:scoreboard_slot",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 49,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 30,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 29,
                 [ProtocolVersion.MINECRAFT_1_19] = 28
@@ -293,6 +355,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:swizzle",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 53,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 32,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 31,
                 [ProtocolVersion.MINECRAFT_1_19] = 30
@@ -300,6 +363,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:team",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 54,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 33,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 32,
                 [ProtocolVersion.MINECRAFT_1_19] = 31
@@ -307,6 +371,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:item_slot",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 26,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 34,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 33,
                 [ProtocolVersion.MINECRAFT_1_19] = 32
@@ -314,12 +379,14 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:item_slots",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 27,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 35,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 34
             })),
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:resource_location",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 44,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 36,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 35,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 34,
@@ -334,6 +401,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:function",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 17,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 37,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 36,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 35,
@@ -343,6 +411,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:entity_anchor",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 13,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 38,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 37,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 36,
@@ -352,6 +421,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:int_range",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 23,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 39,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 38,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 37,
@@ -361,6 +431,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:float_range",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 16,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 40,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 39,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 38,
@@ -382,6 +453,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:dimension",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 10,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 41,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 40,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 39,
@@ -391,6 +463,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:gamemode",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 19,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 42,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 41,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 40,
@@ -399,6 +472,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:template_mirror",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 56,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 49,
                 [ProtocolVersion.MINECRAFT_1_21_5] = 48,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 47,
@@ -408,6 +482,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:template_rotation",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 57,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 50,
                 [ProtocolVersion.MINECRAFT_1_21_5] = 49,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 48,
@@ -417,6 +492,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:heightmap",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 21,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 51,
                 [ProtocolVersion.MINECRAFT_1_21_5] = 50,
                 [ProtocolVersion.MINECRAFT_1_20_3] = 49,
@@ -425,6 +501,7 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:uuid",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 59,
                 [ProtocolVersion.MINECRAFT_26_3] = 61,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 56,
                 [ProtocolVersion.MINECRAFT_1_21_5] = 54,
@@ -433,23 +510,29 @@ public class ArgumentParserDefinitions
                 [ProtocolVersion.MINECRAFT_1_19_4] = 48,
                 [ProtocolVersion.MINECRAFT_1_19] = 47
             })),
-        ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:loot_table",
+        ArgumentParserDefinition.From(ContextKeySetArgumentPassthroughSerializer.Instance,
+            new ArgumentSerializerMapping("minecraft:loot_table",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 32,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 52,
                 [ProtocolVersion.MINECRAFT_1_21_5] = 51,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 50
             })),
-        ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:loot_predicate",
+        ArgumentParserDefinition.From(ContextKeySetArgumentPassthroughSerializer.Instance,
+            new ArgumentSerializerMapping("minecraft:loot_predicate",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 31,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 53,
                 [ProtocolVersion.MINECRAFT_1_21_5] = 52,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 51
             })),
-        ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:loot_modifier",
+        ArgumentParserDefinition.From(ContextKeySetArgumentPassthroughSerializer.Instance,
+            new ArgumentSerializerMapping("minecraft:loot_modifier",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 30,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 54,
                 [ProtocolVersion.MINECRAFT_1_21_5] = 53,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 52
@@ -457,38 +540,54 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:hex_color",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 22,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 17
             })),
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:dialog",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 9,
                 [ProtocolVersion.MINECRAFT_26_3] = 58,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 55
             })),
-        ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:context_float_provider",
+        ArgumentParserDefinition.From(ContextKeySetArgumentPassthroughSerializer.Instance,
+            new ArgumentSerializerMapping("minecraft:context_float_provider",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 7,
                 [ProtocolVersion.MINECRAFT_26_3] = 55
             })),
-        ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:context_int_provider",
+        ArgumentParserDefinition.From(ContextKeySetArgumentPassthroughSerializer.Instance,
+            new ArgumentSerializerMapping("minecraft:context_int_provider",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 8,
                 [ProtocolVersion.MINECRAFT_26_3] = 56
             })),
-        ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:slot_source",
+        ArgumentParserDefinition.From(ContextKeySetArgumentPassthroughSerializer.Instance,
+            new ArgumentSerializerMapping("minecraft:slot_source",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 50,
                 [ProtocolVersion.MINECRAFT_26_3] = 57
             })),
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:feature",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 14,
                 [ProtocolVersion.MINECRAFT_26_3] = 59
             })),
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:swing_animation",
             new()
             {
+                [ProtocolVersion.MINECRAFT_26_4] = 52,
                 [ProtocolVersion.MINECRAFT_26_3] = 60
+            })),
+        ArgumentParserDefinition.From(PatternArgumentPassthroughSerializer.Instance,
+            new ArgumentSerializerMapping("minecraft:pattern",
+            new()
+            {
+                [ProtocolVersion.MINECRAFT_26_4] = 41
             }))
 
         #endregion

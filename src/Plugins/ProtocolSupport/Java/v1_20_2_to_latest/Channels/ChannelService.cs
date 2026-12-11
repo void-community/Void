@@ -25,11 +25,11 @@ public class ChannelService : AbstractChannelService
             case LoginStartPacket:
                 @event.Link.PlayerChannel.Pause();
                 break;
-            case EncryptionRequestPacket:
+            case EncryptionRequestPacket or LoginKeyRequestPacket:
                 @event.Link.PlayerChannel.Resume();
                 @event.Link.ServerChannel.Pause();
                 break;
-            case EncryptionResponsePacket:
+            case EncryptionResponsePacket or LoginKeyResponsePacket:
                 @event.Link.PlayerChannel.Pause();
                 @event.Link.ServerChannel.Resume();
                 break;
@@ -52,7 +52,7 @@ public class ChannelService : AbstractChannelService
         if (@event.Origin is Side.Proxy)
             return;
 
-        if (@event.Message is not EncryptionResponsePacket)
+        if (@event.Message is not (EncryptionResponsePacket or LoginKeyResponsePacket))
             return;
 
         // if encryption forced channel to remove packet stream, resume reading with what is left
