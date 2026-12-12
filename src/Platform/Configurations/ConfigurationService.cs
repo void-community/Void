@@ -122,17 +122,25 @@ public class ConfigurationService(ILogger<ConfigurationService> logger, IPluginS
 
         var previousConfigurations = new Dictionary<string, string>();
 
-        await foreach (var args in channel.Reader.ReadAllAsync(stoppingToken))
+        try
         {
-            try
+            await foreach (var args in channel.Reader.ReadAllAsync(stoppingToken))
             {
-                fileSystemWatcher.EnableRaisingEvents = false;
-                await HandleAsync(args, previousConfigurations, stoppingToken);
+                try
+                {
+                    fileSystemWatcher.EnableRaisingEvents = false;
+                    await HandleAsync(args, previousConfigurations, stoppingToken);
+                }
+                finally
+                {
+                    fileSystemWatcher.EnableRaisingEvents = true;
+                }
             }
-            finally
-            {
-                fileSystemWatcher.EnableRaisingEvents = true;
-            }
+        }
+        // Stopping ends the loop. The host can cancel the token before it records that it stops, for example when the proxy is stopped right
+        // after it started. It then takes the cancellation for a failure, and from .NET 11 on its StopAsync throws it.
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
         }
     }
 
