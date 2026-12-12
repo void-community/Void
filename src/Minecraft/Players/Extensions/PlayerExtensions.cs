@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.Loader;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -199,7 +198,7 @@ public static class PlayerExtensions
         /// <exception cref="ArgumentOutOfRangeException">A linked player is supplied a direction other than clientbound or serverbound.</exception>
         public void RegisterPacket<T>(Direction direction, Operation operation, params MinecraftPacketIdMapping[] mappings) where T : IMinecraftPacket
         {
-            if (FindPlugin<T>(player) is null)
+            if (!player.Context.Services.GetRequiredService<IPluginService>().TryGetPluginFromType(typeof(T), out var plugin))
                 return;
 
             if (player.WeakLink is { } link)
@@ -258,7 +257,7 @@ public static class PlayerExtensions
         /// </remarks>
         public void RegisterPacket<T>(INetworkChannel channel, Operation operation, params MinecraftPacketIdMapping[] mappings) where T : IMinecraftPacket
         {
-            if (FindPlugin<T>(player) is not { } plugin)
+            if (!player.Context.Services.GetRequiredService<IPluginService>().TryGetPluginFromType(typeof(T), out var plugin))
                 return;
 
             channel.MinecraftRegistries.PacketIdPlugins.Get(operation, plugin).RegisterPacket<T>(player.AsMinecraft.ProtocolVersion, mappings);
@@ -273,7 +272,7 @@ public static class PlayerExtensions
         [Obsolete($"Use {nameof(RegisterTransformations)}<T>({nameof(INetworkChannel)}, {nameof(MinecraftPacketTransformationMapping)}[]) instead.")]
         public void RegisterTransformations<T>(params MinecraftPacketTransformationMapping[] mappings) where T : IMinecraftPacket
         {
-            if (FindPlugin<T>(player) is not { } plugin)
+            if (!player.Context.Services.GetRequiredService<IPluginService>().TryGetPluginFromType(typeof(T), out var plugin))
                 return;
 
             var link = player.Link ?? throw new InvalidOperationException("Cannot register packet transformations without an established link.");
@@ -290,7 +289,7 @@ public static class PlayerExtensions
         /// <param name="mappings">The protocol-version-specific transformation mappings.</param>
         public void RegisterTransformations<T>(INetworkChannel channel, params MinecraftPacketTransformationMapping[] mappings) where T : IMinecraftPacket
         {
-            if (FindPlugin<T>(player) is not { } plugin)
+            if (!player.Context.Services.GetRequiredService<IPluginService>().TryGetPluginFromType(typeof(T), out var plugin))
                 return;
 
             channel.MinecraftRegistries.PacketTransformationsPlugins.Get(plugin).RegisterTransformations<T>(player.AsMinecraft.ProtocolVersion, mappings);
@@ -301,18 +300,5 @@ public static class PlayerExtensions
             minecraftPlayer = player as MinecraftPlayer;
             return minecraftPlayer is not null;
         }
-    }
-
-    // Returns the loaded plugin that T belongs to. Returns null when that plugin has already unloaded. This happens when one of its
-    // listeners is still running at that moment. Nothing is left to register the packets with, so callers skip the registration.
-    // Still throws for a type that never belonged to a plugin.
-    private static IPlugin? FindPlugin<T>(IPlayer player)
-    {
-        var plugins = player.Context.Services.GetRequiredService<IPluginService>();
-
-        if (plugins.TryGetPluginFromType(typeof(T), out var plugin))
-            return plugin;
-
-        return AssemblyLoadContext.GetLoadContext(typeof(T).Assembly) is { IsCollectible: true } ? null : plugins.GetPluginFromType<T>();
     }
 }
