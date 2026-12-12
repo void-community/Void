@@ -58,26 +58,27 @@ public class EncryptionService(IEventService events, ICryptoService crypto, ISet
 
         // The key pair serves this exchange only, as the server's side of it isn't constant-time
         var privateKey = X25519.GeneratePrivateKey();
-        var publicKeyInfo = X25519.ExportSubjectPublicKeyInfo(X25519.GetPublicKey(privateKey));
-        var salt = BinaryPrimitives.ReadInt64BigEndian(RandomNumberGenerator.GetBytes(sizeof(long)));
-
-        await link.SendPacketAsync(new LoginKeyRequestPacket
-        {
-            Salt = salt,
-            ServerId = SessionKeyExchange.DefaultServerName,
-            PublicKey = publicKeyInfo,
-            ShouldAuthenticate = true
-        }, cancellationToken);
-
-        var response = await link.ReceivePacketAsync<LoginKeyResponsePacket>(cancellationToken);
-
-        if (!X25519.TryImportSubjectPublicKeyInfo(response.PublicKey, out var playerPublicKey))
-            return false; // not an X25519 key
-
+        LoginKeyResponsePacket response;
         SessionKeys keys;
 
         try
         {
+            var publicKeyInfo = X25519.ExportSubjectPublicKeyInfo(X25519.GetPublicKey(privateKey));
+            var salt = BinaryPrimitives.ReadInt64BigEndian(RandomNumberGenerator.GetBytes(sizeof(long)));
+
+            await link.SendPacketAsync(new LoginKeyRequestPacket
+            {
+                Salt = salt,
+                ServerId = SessionKeyExchange.DefaultServerName,
+                PublicKey = publicKeyInfo,
+                ShouldAuthenticate = true
+            }, cancellationToken);
+
+            response = await link.ReceivePacketAsync<LoginKeyResponsePacket>(cancellationToken);
+
+            if (!X25519.TryImportSubjectPublicKeyInfo(response.PublicKey, out var playerPublicKey))
+                return false; // not an X25519 key
+
             keys = SessionKeyExchange.Derive(privateKey, playerPublicKey, publicKeyInfo, response.PublicKey, SessionKeyExchange.DefaultServerName, profile.Username, player.ProtocolVersion.Value, salt, authenticationRequested: true);
         }
         catch (CryptographicException)
