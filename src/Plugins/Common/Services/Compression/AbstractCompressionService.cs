@@ -37,11 +37,6 @@ public abstract class AbstractCompressionService(ILogger<AbstractCompressionServ
     /// <param name="threshold">The size from which packets are compressed.</param>
     protected virtual void SetCompression(ILink link, Side side, int threshold)
     {
-        EnableCompression(link, side, threshold);
-    }
-
-    protected void EnableCompression(ILink link, Side side, int threshold)
-    {
         var channel = side is Side.Server ? link.ServerChannel : link.PlayerChannel;
 
         channel.AddBefore<MinecraftPacketMessageStream, SharpZipLibCompressionMessageStream>();

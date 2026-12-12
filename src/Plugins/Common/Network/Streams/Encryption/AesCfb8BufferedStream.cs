@@ -18,17 +18,8 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
     private readonly byte[] _readStreamIv;
     private readonly byte[] _writeStreamIv;
 
-    public AesCfb8BufferedStream(byte[] key)
+    public AesCfb8BufferedStream(byte[] key) : this(key, key, key, key)
     {
-        _readAes = Aes.Create();
-        _readAes.Key = key;
-        _writeAes = _readAes;
-
-        _readStreamIv = new byte[key.Length];
-        _writeStreamIv = new byte[key.Length];
-
-        Array.Copy(key, _readStreamIv, _readStreamIv.Length);
-        Array.Copy(key, _writeStreamIv, _writeStreamIv.Length);
     }
 
     /// <summary>
@@ -186,9 +177,7 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
     public void Dispose()
     {
         _readAes.Dispose();
-
-        if (!ReferenceEquals(_writeAes, _readAes))
-            _writeAes.Dispose();
+        _writeAes.Dispose();
         BaseStream?.Dispose();
         GC.SuppressFinalize(this);
     }
@@ -196,9 +185,7 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
     public async ValueTask DisposeAsync()
     {
         _readAes.Dispose();
-
-        if (!ReferenceEquals(_writeAes, _readAes))
-            _writeAes.Dispose();
+        _writeAes.Dispose();
         if (BaseStream != null)
             await BaseStream.DisposeAsync();
 

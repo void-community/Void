@@ -1,6 +1,7 @@
 ﻿using Void.Minecraft.Buffers;
 using Void.Minecraft.Network;
 using Void.Minecraft.Network.Messages.Packets;
+using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Clientbound;
 
 namespace Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Serverbound;
 
@@ -10,9 +11,6 @@ namespace Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Serv
 public class LoginKeyResponsePacket : IMinecraftServerboundPacket<LoginKeyResponsePacket>
 {
     public const int SignatureLength = 32;
-
-    // Vanilla reads keys of up to 256 header bytes and 128 key bytes
-    public const int MaximumPublicKeyLength = 256 + 128;
 
     /// <summary>
     /// The player's X25519 public key as an X.509 SubjectPublicKeyInfo.
@@ -38,8 +36,8 @@ public class LoginKeyResponsePacket : IMinecraftServerboundPacket<LoginKeyRespon
     {
         var publicKeyLength = buffer.ReadVarInt();
 
-        if (publicKeyLength is < 0 or > MaximumPublicKeyLength)
-            throw new InvalidDataException($"Public key of {publicKeyLength} bytes is longer than {MaximumPublicKeyLength}");
+        if (publicKeyLength is < 0 or > LoginKeyRequestPacket.MaximumPublicKeyLength)
+            throw new InvalidDataException($"Public key of {publicKeyLength} bytes is longer than {LoginKeyRequestPacket.MaximumPublicKeyLength}");
 
         var publicKey = buffer.Read(publicKeyLength).ToArray();
         var signature = buffer.Read(SignatureLength).ToArray();
