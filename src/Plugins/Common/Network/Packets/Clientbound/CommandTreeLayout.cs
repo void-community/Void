@@ -296,10 +296,13 @@ internal sealed class CommandTreeLayout
         try
         {
             var buffer = new BufferSpan(_tree) { Position = position };
-            var type = CommandSuggestionType.Read(ref buffer, _protocolVersion);
 
             // Before 26.4 the suggestions are named by an identifier, and since by a registry ID that names no identifier to check.
-            return _protocolVersion >= ProtocolVersion.MINECRAFT_26_4 || IsIdentifier(type.Name, allowEmptyPath: false) ? buffer.Position : -1;
+            if (_protocolVersion < ProtocolVersion.MINECRAFT_26_4)
+                return IsIdentifier(buffer.ReadString(), allowEmptyPath: false) ? buffer.Position : -1;
+
+            CommandSuggestionType.Read(ref buffer, _protocolVersion);
+            return buffer.Position;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
