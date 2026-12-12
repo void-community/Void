@@ -30,10 +30,14 @@ public class MojangService(ICryptoService crypto, ISettings settings) : IMojangS
         var tokens = player.Context.Services.GetRequiredService<ITokenHolder>();
         var serverIdComplement = tokens.Has(TokenType.SessionServerId) ? Encoding.UTF8.GetString(tokens.Get(TokenType.SessionServerId).Span) : ComputeServerId(tokens.Get(TokenType.SharedSecret));
 
-        var url = $"{SessionServer}?username={profile.Username}&serverId={serverIdComplement}";
+        var url = $"{SessionServer}?username={Uri.EscapeDataString(profile.Username)}&serverId={Uri.EscapeDataString(serverIdComplement)}";
 
-        if (PreventProxyConnections)
-            url += "&ip=" + player.RemoteEndPoint;
+        if (PreventProxyConnections && player.Client.Client.RemoteEndPoint is IPEndPoint endPoint)
+        {
+            // The dual-mode listener sees IPv4 clients as IPv4-mapped IPv6 addresses, which Mojang doesn't match.
+            var address = endPoint.Address.IsIPv4MappedToIPv6 ? endPoint.Address.MapToIPv4() : endPoint.Address;
+            url += "&ip=" + Uri.EscapeDataString(address.ToString());
+        }
 
         var response = await Client.GetAsync(url, cancellationToken);
 
