@@ -1,4 +1,5 @@
 using System;
+using System.Security.Cryptography;
 using Void.Proxy.Plugins.Common.Crypto;
 using Xunit;
 
@@ -44,6 +45,30 @@ public class SessionKeyExchangeTests
         Assert.Equal(
             Convert.FromHexString("95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957"),
             X25519.DeriveSharedSecret(Convert.FromHexString("4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d"), Convert.FromHexString("e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493")));
+    }
+
+    [Fact]
+    public void MultipliesAThousandTimesOverAsRfc7748Does()
+    {
+        // Section 5.2: each result is the next scalar, and the scalar before it the next point
+        var scalar = Convert.FromHexString("0900000000000000000000000000000000000000000000000000000000000000");
+        var point = scalar;
+
+        for (var i = 0; i < 1000; i++)
+            (scalar, point) = (X25519.DeriveSharedSecret(scalar, point), scalar);
+
+        Assert.Equal(Convert.FromHexString("684cf59ba83309552800ef566f2f4d3c1c3887c49360e3875f2eb94d99532c51"), scalar);
+    }
+
+    [Fact]
+    public void ReducesAPublicKeyAboveThePrime()
+    {
+        // 2^255 - 18 is 1 modulo the prime, a point of small order as 1 itself is
+        var one = Convert.FromHexString("0100000000000000000000000000000000000000000000000000000000000000");
+        var onePastThePrime = Convert.FromHexString("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f");
+
+        Assert.Throws<CryptographicException>(() => X25519.DeriveSharedSecret(ServerPrivateKey, one));
+        Assert.Throws<CryptographicException>(() => X25519.DeriveSharedSecret(ServerPrivateKey, onePastThePrime));
     }
 
     [Fact]
