@@ -21,6 +21,9 @@ public class ArgumentSerializerRegistry
     private static readonly Dictionary<Type, IArgumentSerializer> ArgumentTypeToSerializer = [];
     private static readonly Dictionary<Type, ArgumentSerializerMapping> ArgumentTypeToMapping = [];
 
+    // Since 26.4 each kind of string is an argument type of its own, so a string argument is written as the type of its kind.
+    private static readonly Dictionary<StringArgumentType.StringType, ArgumentSerializerMapping> StringTypeToMapping = [];
+
     static ArgumentSerializerRegistry()
     {
         foreach (var definition in ArgumentParserDefinitions.BrigadierArgumentParserDefinitions)
@@ -28,6 +31,14 @@ public class ArgumentSerializerRegistry
 
         foreach (var definition in ArgumentParserDefinitions.MinecraftArgumentParserDefinitions)
             Register(definition.Mapping, definition.ArgumentType, definition.Serializer);
+
+        foreach (var definition in ArgumentParserDefinitions.StringArgumentParserDefinitions)
+        {
+            Register(definition.Mapping, definition.ArgumentType, definition.Serializer);
+
+            if (definition.Serializer is FixedStringArgumentSerializer fixedStringArgumentSerializer)
+                StringTypeToMapping[fixedStringArgumentSerializer.Type] = definition.Mapping;
+        }
     }
 
     private static void Register(ArgumentSerializerMapping mapping, Type? argumentType, IArgumentSerializer serializer)
@@ -84,6 +95,12 @@ public class ArgumentSerializerRegistry
         {
             WriteParserIdentifier(ref buffer, passthroughArgumentType.Mappings, protocolVersion);
             passthroughArgumentType.Value.Serialize(ref buffer, protocolVersion);
+            return;
+        }
+
+        if (argumentType is StringArgumentType stringArgumentType && protocolVersion >= ProtocolVersion.MINECRAFT_26_4)
+        {
+            WriteParserIdentifier(ref buffer, StringTypeToMapping[stringArgumentType.Type], protocolVersion);
             return;
         }
 

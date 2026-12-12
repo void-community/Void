@@ -22,14 +22,16 @@ using Void.Proxy.Plugins.Common.Network.Bundles;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
 using Void.Proxy.Plugins.Common.Services.Authentication;
+using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Compression;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Extensions;
+using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Clientbound;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Serverbound;
 
 namespace Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Authentication;
 
 #pragma warning disable CS9107 // Parameter is captured into the state of the enclosing type and its value is also passed to the base constructor. The value might be captured by the base class as well.
-public class AuthenticationService(ILogger<AuthenticationService> logger, IEventService events, IPlayerService players, IServerService servers, IConsoleService console, IDependencyService dependencies) : AbstractAuthenticationService(events, players, servers, console, dependencies)
+public class AuthenticationService(ILogger<AuthenticationService> logger, IEventService events, IPlayerService players, IServerService servers, IConsoleService console, IDependencyService dependencies, CompressionService compression) : AbstractAuthenticationService(events, players, servers, console, dependencies)
 #pragma warning restore CS9107 // Parameter is captured into the state of the enclosing type and its value is also passed to the base constructor. The value might be captured by the base class as well.
 {
     private readonly Uuid _sessionId = Uuid.NewUuid();
@@ -128,7 +130,8 @@ public class AuthenticationService(ILogger<AuthenticationService> logger, IEvent
         {
             GameProfile = profile,
             StrictErrorHandling = false,
-            SessionId = link.Player.ProtocolVersion >= ProtocolVersion.MINECRAFT_26_2 ? _sessionId : null
+            SessionId = link.Player.ProtocolVersion >= ProtocolVersion.MINECRAFT_26_2 ? _sessionId : null,
+            Options = compression.IsCompressionPending(link.PlayerChannel) ? ConnectionOptions.Compression : ConnectionOptions.None
         }, cancellationToken);
 
         await link.ReceivePacketAsync<LoginAcknowledgedPacket>(cancellationToken);
@@ -177,7 +180,7 @@ public class AuthenticationService(ILogger<AuthenticationService> logger, IEvent
 
                 await link.SendPacketAsync(new LoginPluginResponsePacket { MessageId = loginPluginRequest.MessageId, Data = loginPluginMessage.Response ?? [], Successful = loginPluginMessage.Successful }, cancellationToken);
                 break;
-            case EncryptionRequestPacket:
+            case EncryptionRequestPacket or LoginKeyRequestPacket:
                 throw new InvalidOperationException("Authentication side is set to Proxy, but server is in online-mode.");
             default:
                 throw new InvalidOperationException($"Unexpected {packet} packet received");

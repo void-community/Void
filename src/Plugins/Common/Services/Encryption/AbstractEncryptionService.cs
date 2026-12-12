@@ -38,7 +38,8 @@ public abstract class AbstractEncryptionService(IEventService events, ICryptoSer
         if (!IsEncryptionResponsePacket(@event.Message, out var sharedSecret))
             return;
 
-        var privateKey = await events.ThrowWithResultAsync(new SearchServerPrivateKeyEvent(@event.Link.Server), cancellationToken);
+        // The secret of 26.4 and later is agreed on with keys the server makes anew, so no key of the server can read the connection.
+        var privateKey = sharedSecret.Length is 0 ? null : await events.ThrowWithResultAsync(new SearchServerPrivateKeyEvent(@event.Link.Server), cancellationToken);
 
         if (privateKey is null)
         {
@@ -72,27 +73,36 @@ public abstract class AbstractEncryptionService(IEventService events, ICryptoSer
             return;
         }
 
-        var tokens = @event.Player.Context.Services.GetRequiredService<ITokenHolder>();
+        @event.Result = await VerifyEncryptionAsync(@event.Player, @event.Link, cancellationToken);
+    }
+
+    /// <summary>
+    /// Agrees on encryption keys with the player and starts encrypting the player's channel.
+    /// </summary>
+    /// <returns><see langword="true" /> when the player proved the keys it agreed on.</returns>
+    protected virtual async ValueTask<bool> VerifyEncryptionAsync(IPlayer player, ILink link, CancellationToken cancellationToken)
+    {
+        var tokens = player.Context.Services.GetRequiredService<ITokenHolder>();
         tokens.Store(TokenType.VerifyToken, BitConverter.GetBytes(Random.Shared.Next()));
 
         var request = new EncryptionRequest(crypto.Instance.ExportSubjectPublicKeyInfo(), tokens.Get(TokenType.VerifyToken).ToArray());
-        await SendEncryptionRequestAsync(@event.Link, request, cancellationToken);
+        await SendEncryptionRequestAsync(link, request, cancellationToken);
 
-        var response = await ReceiveEncryptionResponseAsync(@event.Link, cancellationToken);
+        var response = await ReceiveEncryptionResponseAsync(link, cancellationToken);
 
-        if (!VerifyToken(@event.Player, tokens.Get(TokenType.VerifyToken).Span, response.VerifyToken, response.Salt))
-            return; // invalid verify token
+        if (!VerifyToken(player, tokens.Get(TokenType.VerifyToken).Span, response.VerifyToken, response.Salt))
+            return false; // invalid verify token
 
         var sharedSecret = (stackalloc byte[response.SharedSecret.Length]);
 
         if (!crypto.Instance.TryDecrypt(response.SharedSecret, sharedSecret, RSAEncryptionPadding.Pkcs1, out var length))
-            return; // invalid shared secret
+            return false; // invalid shared secret
 
         var sharedSecretArray = sharedSecret[..length].ToArray();
         tokens.Store(TokenType.SharedSecret, sharedSecretArray);
 
-        @event.Link.PlayerChannel.AddBefore<MinecraftPacketMessageStream, AesCfb8BufferedStream>(new AesCfb8BufferedStream(sharedSecretArray));
-        @event.Result = true;
+        link.PlayerChannel.AddBefore<MinecraftPacketMessageStream, AesCfb8BufferedStream>(new AesCfb8BufferedStream(sharedSecretArray));
+        return true;
     }
 
     protected bool VerifyToken(IPlayer player, ReadOnlySpan<byte> original, ReadOnlySpan<byte> encrypted, long salt = 0)

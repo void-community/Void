@@ -121,7 +121,7 @@ internal sealed class CommandTreeLayout
                     return false;
 
                 var propertiesEnd = unknownPropertiesStart + length;
-                var end = hasSuggestionsType ? ReadIdentifierEnd(propertiesEnd, allowEmptyPath: false) : propertiesEnd;
+                var end = hasSuggestionsType ? ReadSuggestionsTypeEnd(propertiesEnd) : propertiesEnd;
 
                 if (end < 0)
                     continue;
@@ -238,7 +238,7 @@ internal sealed class CommandTreeLayout
             buffer.Position = parserStart;
             ArgumentSerializerRegistry.Deserialize(ref buffer, _protocolVersion);
 
-            var end = (flags & HasSuggestionsType) != 0 ? ReadIdentifierEnd(buffer.Position, allowEmptyPath: false) : buffer.Position;
+            var end = (flags & HasSuggestionsType) != 0 ? ReadSuggestionsTypeEnd(buffer.Position) : buffer.Position;
             return end < 0 ? null : (node with { End = end }, -1);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -291,12 +291,18 @@ internal sealed class CommandTreeLayout
         return next == _nodes.Length;
     }
 
-    private int ReadIdentifierEnd(int position, bool allowEmptyPath)
+    private int ReadSuggestionsTypeEnd(int position)
     {
         try
         {
             var buffer = new BufferSpan(_tree) { Position = position };
-            return IsIdentifier(buffer.ReadString(), allowEmptyPath) ? buffer.Position : -1;
+
+            // Before 26.4 the suggestions are named by an identifier, and since by a registry ID that names no identifier to check.
+            if (_protocolVersion < ProtocolVersion.MINECRAFT_26_4)
+                return IsIdentifier(buffer.ReadString(), allowEmptyPath: false) ? buffer.Position : -1;
+
+            CommandSuggestionType.Read(ref buffer, _protocolVersion);
+            return buffer.Position;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {

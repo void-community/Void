@@ -187,6 +187,90 @@ public class CommandTreeTests
         Assert.Equal(5000, Decode(encoded, ProtocolVersion.MINECRAFT_1_21).RootNode!.Children.Count());
     }
 
+    /// <summary>The tree the official 26.4 server encodes for its dedicated server commands, which has an argument of nearly every type.</summary>
+    [Fact]
+    public void ReadsEveryArgumentOfTheVanilla26_4Tree()
+    {
+        var packet = Decode(ReadFixture("vanilla-26.4"), ProtocolVersion.MINECRAFT_26_4);
+
+        Assert.Null(packet.FallbackReason);
+        Assert.NotNull(packet.RootNode);
+        Assert.Contains("gamemode", packet.RootNode.Children.Select(command => command.Name));
+        Assert.Empty(new AvailableCommandsEvent(null!, null!, packet.RootNode).CommandsWithUnknownArguments);
+    }
+
+    [Fact]
+    public void WritesTheVanilla26_4TreeBackAsTheServerSentIt()
+    {
+        var tree = ReadFixture("vanilla-26.4");
+
+        Assert.Equal(tree, Encode(Decode(tree, ProtocolVersion.MINECRAFT_26_4), ProtocolVersion.MINECRAFT_26_4));
+    }
+
+    [Fact]
+    public void WritesEachKindOfStringAsAnArgumentTypeOfItsOwnSince26_4()
+    {
+        // word, quoted_string and greedy_string, which have no properties
+        Assert.Equal([62], WriteArgument(StringArgumentType.Word(), ProtocolVersion.MINECRAFT_26_4));
+        Assert.Equal([42], WriteArgument(StringArgumentType.String(), ProtocolVersion.MINECRAFT_26_4));
+        Assert.Equal([20], WriteArgument(StringArgumentType.GreedyString(), ProtocolVersion.MINECRAFT_26_4));
+
+        // brigadier:string followed by the kind of string
+        Assert.Equal([5, 2], WriteArgument(StringArgumentType.GreedyString(), ProtocolVersion.MINECRAFT_26_3));
+
+        static byte[] WriteArgument(IArgumentType argumentType, ProtocolVersion protocolVersion)
+        {
+            var output = new byte[16];
+            var buffer = new BufferSpan(output);
+            ArgumentSerializerRegistry.Serialize(ref buffer, argumentType, protocolVersion);
+            return output[..buffer.Position];
+        }
+    }
+
+    [Fact]
+    public void AddsCommandsToTheVanilla26_4Tree()
+    {
+        var packet = Decode(ReadFixture("vanilla-26.4"), ProtocolVersion.MINECRAFT_26_4);
+        packet.RootNode!.AddChild(VoidCommand("voidtest"));
+
+        var reread = Decode(Encode(packet, ProtocolVersion.MINECRAFT_26_4), ProtocolVersion.MINECRAFT_26_4);
+
+        Assert.Null(reread.FallbackReason);
+        Assert.IsType<StringArgumentType>(Assert.IsType<ArgumentCommandNode>(reread.RootNode!.GetChild("voidtest").GetChild("target")).Type);
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x09 })] // an ID the vanilla registry doesn't have, as a mod registers
+    [InlineData(new byte[] { 0x04, 0x02, 0x01, (byte)'x', 0x01, (byte)'y' })] // minecraft:literal suggesting x and y
+    public void WritesSuggestionsBackAsTheServerSentThemSince26_4(byte[] suggestions)
+    {
+        var tree = TreeWithSuggestions(suggestions);
+        var packet = Decode(tree, ProtocolVersion.MINECRAFT_26_4);
+
+        Assert.Null(packet.FallbackReason);
+        Assert.Equal(tree, Encode(packet, ProtocolVersion.MINECRAFT_26_4));
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0x04, 0xFF, 0xFF, 0xFF, 0x7F })] // 268,435,455 values
+    [InlineData(new byte[] { 0x04, 0xFF, 0xFF, 0xFF, 0xFF, 0x07 })] // int.MaxValue values
+    public void KeepsATreeAsSentWhenItsLiteralSuggestionsRunPastItsEnd(byte[] suggestions)
+    {
+        var tree = TreeWithSuggestions(suggestions);
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        var packet = Decode(tree, ProtocolVersion.MINECRAFT_26_4);
+
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - allocated < 1024 * 1024, "The count of values sized an allocation");
+        Assert.Null(packet.RootNode);
+        Assert.Equal(tree, packet.FallbackNode.ToArray());
+    }
+
+    /// <summary>A 26.4 tree of the root and one executable <c>minecraft:word</c> argument named a, which has the suggestions given.</summary>
+    private static byte[] TreeWithSuggestions(byte[] suggestions)
+    {
+        return [0x02, 0x00, 0x01, 0x01, 0x16, 0x00, 0x01, (byte)'a', 62, .. suggestions, 0x00];
+    }
+
     private static CommandNode VoidCommand(string name)
     {
         return LiteralArgumentBuilder.Create(name)
