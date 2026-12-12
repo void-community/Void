@@ -37,7 +37,7 @@ public class LoginKeyResponsePacket : IMinecraftServerboundPacket<LoginKeyRespon
         var publicKeyLength = buffer.ReadVarInt();
 
         if (publicKeyLength is < 0 or > LoginKeyRequestPacket.MaximumPublicKeyLength)
-            throw new InvalidDataException($"Public key of {publicKeyLength} bytes is longer than {LoginKeyRequestPacket.MaximumPublicKeyLength}");
+            throw new InvalidDataException($"Public key length {publicKeyLength} is not between 0 and {LoginKeyRequestPacket.MaximumPublicKeyLength}");
 
         var publicKey = buffer.Read(publicKeyLength).ToArray();
         var signature = buffer.Read(SignatureLength).ToArray();
