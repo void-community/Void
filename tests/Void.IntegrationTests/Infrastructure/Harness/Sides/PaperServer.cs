@@ -54,8 +54,9 @@ public record PaperServer(IContainer Container, string LogFileName) : MinecraftS
                 // Paper for Minecraft 1.17 refuses any Java but 16, which the image has no variant for, while it runs on Java 17 too.
                 .WithEnvironment("JVM_OPTS", "-Dpaper.playerconnection.keepalive=120 -DPaper.IgnoreJavaVersion=true")
                 .WithEnvironment("PATCH_DEFINITIONS", "patches")
-                // The image starts from default configs, which it has no bukkit.yml for on some releases, such as 1.7.10 and 1.18.1. There an
-                // empty one takes its place, so the throttle can still be patched.
+                // The throttle is patched into an empty bukkit.yml, which the server fills in. The image's default configs are left out, as
+                // Paper since Minecraft 26.4 keeps the throttle in its own config and takes it from bukkit.yml only while it has none yet.
+                .WithEnvironment("SKIP_DOWNLOAD_DEFAULTS", "TRUE")
                 .WithEnvironment("DOWNLOAD_EXTRA_CONFIGS", "patches<https://raw.githubusercontent.com/caunt/ItzgTemplates/refs/heads/main/bukkit-yml.patch.json,"
                     + "https://raw.githubusercontent.com/caunt/ItzgTemplates/refs/heads/main/bukkit.yml")
                 .WithEnvironment("CFG_BUKKIT_CONNECTION_THROTTLE", "-1");
