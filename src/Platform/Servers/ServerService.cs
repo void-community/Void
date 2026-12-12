@@ -15,9 +15,9 @@ public class ServerService(ILogger<ServerService> logger, ISettings settings, IC
     /// </summary>
     private const int DefaultPort = 25565;
 
-    private static readonly Option<bool> IgnoreFileServersOption = new("--ignore-file-servers") { Description = "Ignore servers specified in configuration files" };
+    internal static readonly Option<bool> IgnoreFileServersOption = new("--ignore-file-servers") { Description = "Ignore servers specified in configuration files" };
 
-    private static readonly Option<string[]> ServersOption = new("--server") { Description = "Registers an additional server in format <host>:<port> or <host> (port defaults to 25565)" };
+    internal static readonly Option<string[]> ServersOption = new("--server") { Description = "Registers an additional server in format <host>:<port> or <host> (port defaults to 25565)" };
 
     public IEnumerable<IServer> All => GetArgumentsServers().Concat(console.GetOptionValue(IgnoreFileServersOption) ? [] : settings.Servers);
 

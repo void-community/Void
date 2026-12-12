@@ -32,7 +32,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
 
     private const string ContainerArgument = "name";
 
-    private static readonly Option<string[]> PluginsOption = new("--plugin", "-p") { Description = "Provides a path to the file, directory or URL to load plugin." };
+    internal static readonly Option<string[]> PluginsOption = new("--plugin", "-p") { Description = "Provides a path to the file, directory or URL to load plugin." };
 
     // Plugins load concurrently while their dependencies resolve from other containers, so readers work on snapshots instead of locks.
     private readonly CopyOnWriteCollection<WeakPluginContainer> _containers = new();

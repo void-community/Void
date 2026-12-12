@@ -90,3 +90,30 @@ public class MyPlugin(IConfigurationService configs) : IPlugin
     }
 }
 ```
+
+## Program Arguments
+Your plugin can also define its own [**program arguments**](/docs/configuration/program-arguments).  
+Register each option with `AddCommandLineOption`, then read its value with [**IConsoleService**](/reference/Void.Proxy.Api.Console.IConsoleService).
+```csharp
+public class MyPlugin(IDependencyService dependencies, IConsoleService console) : IPlugin
+{
+    public readonly Option<int> CountOption = new("--my-count") { Description = "Sets the count" };
+
+    [Subscribe]
+    public void OnPluginLoading(PluginLoadingEvent @event)
+    {
+        if (@event.Plugin != this)
+            return;
+
+        dependencies.Register(services => services.AddCommandLineOption(CountOption));
+
+        if (console.TryGetOptionValue(CountOption, out var count))
+            Console.WriteLine($"Count is {count}");
+    }
+}
+```
+
+:::note
+The option is removed when your plugin unloads, and registered again when it loads.  
+Reading an option that isn't registered throws `InvalidOperationException`.
+:::

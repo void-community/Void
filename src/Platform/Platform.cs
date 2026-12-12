@@ -26,13 +26,13 @@ public class Platform(
     ISettings settings,
     IHostApplicationLifetime hostApplicationLifetime) : IProxy, IHostedService
 {
-    private readonly Option<string> _interfaceOption = new("--interface") { Description = "Sets the listening network interface" };
+    internal static readonly Option<string> InterfaceOption = new("--interface") { Description = "Sets the listening network interface" };
 
-    private readonly Option<LogLevel> _loggingOption = new("--logging") { Description = "Sets the logging level" };
+    internal static readonly Option<LogLevel> LoggingOption = new("--logging") { Description = "Sets the logging level" };
 
-    private readonly Option<bool> _offlineOption = new("--offline") { Description = "Allows players to connect without Mojang authorization" };
+    internal static readonly Option<bool> OfflineOption = new("--offline") { Description = "Allows players to connect without Mojang authorization" };
 
-    private readonly Option<int> _portOption = new("--port") { Description = "Sets the listening port" };
+    internal static readonly Option<int> PortOption = new("--port") { Description = "Sets the listening port" };
 
     private Task? _backgroundTask;
     private TcpListener? _listener;
@@ -45,7 +45,7 @@ public class Platform(
         logLevelSwitch.Level = LogLevel.Debug;
 #endif
 
-        if (console.TryGetOptionValue(_loggingOption, out var loggingOptionValue))
+        if (console.TryGetOptionValue(LoggingOption, out var loggingOptionValue))
             logLevelSwitch.Level = loggingOptionValue;
 
         logger.LogInformation("Starting {Name} {Version} proxy", nameof(Void), $"v{GetType().Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion}");
@@ -56,7 +56,7 @@ public class Platform(
         if (bool.TryParse(Environment.GetEnvironmentVariable("VOID_OFFLINE"), out var offlineVariable))
             settings.Offline = offlineVariable;
 
-        if (console.TryGetOptionValue(_offlineOption, out var offlineOptionValue))
+        if (console.TryGetOptionValue(OfflineOption, out var offlineOptionValue))
             settings.Offline = offlineOptionValue;
 
         if (settings.Offline)
@@ -128,13 +128,13 @@ public class Platform(
         }
     }
 
-    public IPAddress Interface => console.TryGetOptionValue(_interfaceOption, out var value) && IPAddress.TryParse(value, out var address) ? address : settings.Address;
+    public IPAddress Interface => console.TryGetOptionValue(InterfaceOption, out var value) && IPAddress.TryParse(value, out var address) ? address : settings.Address;
 
     public int Port => _listener switch
     {
         { LocalEndpoint: IPEndPoint ipEndPoint } => ipEndPoint.Port,
         { LocalEndpoint: DnsEndPoint dnsEndPoint } => dnsEndPoint.Port,
-        _ when console.TryGetOptionValue(_portOption, out var value) => value,
+        _ when console.TryGetOptionValue(PortOption, out var value) => value,
         _ => settings.Port
     };
 

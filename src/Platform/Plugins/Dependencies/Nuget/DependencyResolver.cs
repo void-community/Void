@@ -23,11 +23,11 @@ namespace Void.Proxy.Plugins.Dependencies.Nuget;
 
 public class DependencyResolver(ILogger<DependencyResolver> logger, IRunOptions runOptions, IConsoleService console, HttpClient httpClient) : INuGetDependencyResolver, IEventListener
 {
-    private static readonly Option<string[]> RepositoryOption = new("--repository", "-r")
+    internal static readonly Option<string[]> RepositoryOption = new("--repository", "-r")
     {
         Description = "Provides a URI to NuGet repository.\nExamples:\n--repository https://nuget.example.com/v3/index.json\n--repository https://username:password@nuget.example.com/v3/index.json"
     };
-    private static readonly Option<bool> EnableLoggingOption = new("--enable-nuget-logging")
+    internal static readonly Option<bool> EnableLoggingOption = new("--enable-nuget-logging")
     {
         Description = "Enables detailed logging for NuGet operations.",
         DefaultValueFactory = (argumentResult) => false
@@ -74,9 +74,6 @@ public class DependencyResolver(ILogger<DependencyResolver> logger, IRunOptions 
     [Subscribe]
     public async ValueTask OnProxyStarting(ProxyStartingEvent @event, CancellationToken cancellationToken)
     {
-        console.EnsureOptionDiscovered(RepositoryOption);
-        console.EnsureOptionDiscovered(EnableLoggingOption);
-
         try
         {
             await ProbeRepositoriesAsync(cancellationToken).ConfigureAwait(false);

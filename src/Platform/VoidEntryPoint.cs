@@ -10,6 +10,7 @@ using Void.Proxy.Api;
 using Void.Proxy.Api.Commands;
 using Void.Proxy.Api.Configurations;
 using Void.Proxy.Api.Console;
+using Void.Proxy.Api.Console.Extensions;
 using Void.Proxy.Api.Crypto;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Extensions;
@@ -142,7 +143,17 @@ public static class VoidEntryPoint
                 .AddSingleton<IFileDependencyResolver, FileDependencyResolver>()
                 .AddSingleton<IEmbeddedDependencyResolver, EmbeddedDependencyResolver>()
                 .AddHostedService(services => services.GetRequiredService<IConfigurationService>())
-                .AddHostedService(services => (Platform)services.GetRequiredService<IProxy>()))
+                .AddHostedService(services => (Platform)services.GetRequiredService<IProxy>())
+                .AddCommandLineOption(Platform.InterfaceOption)
+                .AddCommandLineOption(Platform.LoggingOption)
+                .AddCommandLineOption(Platform.OfflineOption)
+                .AddCommandLineOption(Platform.PortOption)
+                .AddCommandLineOption(ConfigurationService.ReadOnlyOption)
+                .AddCommandLineOption(DependencyResolver.RepositoryOption)
+                .AddCommandLineOption(DependencyResolver.EnableLoggingOption)
+                .AddCommandLineOption(PluginService.PluginsOption)
+                .AddCommandLineOption(ServerService.IgnoreFileServersOption)
+                .AddCommandLineOption(ServerService.ServersOption))
             .Build();
 
         await host.StartAsync(cancellationToken);

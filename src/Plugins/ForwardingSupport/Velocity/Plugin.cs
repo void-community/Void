@@ -2,7 +2,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Void.Minecraft.Network;
 using Void.Proxy.Api.Configurations;
-using Void.Proxy.Api.Console;
+using Void.Proxy.Api.Console.Extensions;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Plugins;
 using Void.Proxy.Api.Plugins.Dependencies;
@@ -11,7 +11,7 @@ using Void.Proxy.Plugins.ForwardingSupport.Velocity.Services;
 
 namespace Void.Proxy.Plugins.ForwardingSupport.Velocity;
 
-public class Plugin(IDependencyService dependencies, IConfigurationService configs, IConsoleService console) : IProtocolPlugin
+public class Plugin(IDependencyService dependencies, IConfigurationService configs) : IProtocolPlugin
 {
     public readonly Option<string> ForwardingModernKeyOption = new("--forwarding-modern-key")
     {
@@ -37,8 +37,7 @@ public class Plugin(IDependencyService dependencies, IConfigurationService confi
         {
             services.AddSingleton(settings);
             services.AddScoped<ForwardingService>();
+            services.AddCommandLineOption(ForwardingModernKeyOption);
         });
-
-        console.EnsureOptionDiscovered(ForwardingModernKeyOption);
     }
 }

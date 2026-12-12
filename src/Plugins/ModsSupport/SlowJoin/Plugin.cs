@@ -2,7 +2,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Void.Minecraft.Network;
 using Void.Proxy.Api.Configurations;
-using Void.Proxy.Api.Console;
+using Void.Proxy.Api.Console.Extensions;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Plugins;
 using Void.Proxy.Api.Plugins.Dependencies;
@@ -15,7 +15,7 @@ namespace Void.Proxy.Plugins.ModsSupport.SlowJoin;
 /// Keeps players connected while their client is still busy loading after joining a server, which large modpacks need for longer
 /// than a backend waits for a keep-alive answer.
 /// </summary>
-public class Plugin(IDependencyService dependencies, IConfigurationService configs, IConsoleService console) : IProtocolPlugin
+public class Plugin(IDependencyService dependencies, IConfigurationService configs) : IProtocolPlugin
 {
     public readonly Option<int> SlowJoinTimeoutOption = new("--slow-join-timeout")
     {
@@ -48,10 +48,9 @@ public class Plugin(IDependencyService dependencies, IConfigurationService confi
         {
             services.AddSingleton(settings);
             services.AddScoped<SlowJoinService>();
+            services.AddCommandLineOption(SlowJoinTimeoutOption);
+            services.AddCommandLineOption(SlowJoinPromptAnswersOption);
+            services.AddCommandLineOption(SlowJoinPromptAnswerTimeOption);
         });
-
-        console.EnsureOptionDiscovered(SlowJoinTimeoutOption);
-        console.EnsureOptionDiscovered(SlowJoinPromptAnswersOption);
-        console.EnsureOptionDiscovered(SlowJoinPromptAnswerTimeOption);
     }
 }

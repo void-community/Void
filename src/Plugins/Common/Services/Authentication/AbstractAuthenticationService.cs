@@ -11,6 +11,7 @@ using Void.Minecraft.Network.Messages.Binary;
 using Void.Minecraft.Network.Messages.Packets;
 using Void.Minecraft.Players.Extensions;
 using Void.Proxy.Api.Console;
+using Void.Proxy.Api.Console.Extensions;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Authentication;
 using Void.Proxy.Api.Events.Links;
@@ -57,7 +58,7 @@ public abstract class AbstractAuthenticationService(IEventService events, IPlaye
             }
         });
 
-        console.EnsureOptionDiscovered(OverridesOption);
+        dependencies.Register(services => services.AddCommandLineOption(OverridesOption));
     }
 
     [Subscribe]

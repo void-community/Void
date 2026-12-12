@@ -252,6 +252,34 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         return CombineLazy(() => GetRootContainers(preferredAssembly));
     }
 
+    /// <summary>
+    /// Gets every service registered as <typeparamref name="TService" /> or as a type derived from it, in the proxy's container and in the
+    /// container of every loaded plugin. The services of a plugin that unloaded are not included.
+    /// </summary>
+    internal IReadOnlyList<TService> GetAllServices<TService>()
+    {
+        var services = new List<TService>();
+
+        foreach (var serviceProvider in GetRootContainers())
+        {
+            var container = serviceProvider.Container;
+
+            try
+            {
+                var serviceTypes = container.GetServiceRegistrations().Select(registration => registration.ServiceType).Where(type => type.IsAssignableTo(typeof(TService))).Distinct();
+
+                foreach (var serviceType in serviceTypes)
+                    services.AddRange(container.ResolveMany(serviceType).OfType<TService>());
+            }
+            // A plugin that unloads in the meantime disposes its container. It has no services any more.
+            catch (ContainerException) when (container.IsDisposed)
+            {
+            }
+        }
+
+        return services;
+    }
+
     public bool IsInPlayerScope(IPlayer player, object service)
     {
         var serviceType = service.GetType();

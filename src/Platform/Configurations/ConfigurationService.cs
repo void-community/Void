@@ -20,7 +20,7 @@ namespace Void.Proxy.Configurations;
 
 public class ConfigurationService(ILogger<ConfigurationService> logger, IPluginService plugins, IRunOptions runOptions, IConsoleService console) : BackgroundService, IConfigurationService, IEventListener
 {
-    private readonly Option<bool> _readOnlyOption = new("--read-only")
+    internal static readonly Option<bool> ReadOnlyOption = new("--read-only")
     {
         Description = "Disables saving changes to the configuration files"
     };
@@ -103,7 +103,7 @@ public class ConfigurationService(ILogger<ConfigurationService> logger, IPluginS
         {
             Interval = 1000,
             AutoReset = true,
-            Enabled = console.TryGetOptionValue(_readOnlyOption, out var readOnly) && !readOnly
+            Enabled = console.TryGetOptionValue(ReadOnlyOption, out var readOnly) && !readOnly
         };
         var fileSystemWatcher = new FileSystemWatcher
         {

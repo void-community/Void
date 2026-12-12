@@ -5,7 +5,9 @@ using Void.Proxy.Api.Commands;
 namespace Void.Proxy.Api.Console;
 
 /// <summary>
-/// Provides access to the proxy console, its command source, and parsed command-line options.
+/// Provides access to the proxy console, its command source, and parsed command-line options. An option is read only after it is registered
+/// with <see cref="Extensions.ServiceCollectionExtensions.AddCommandLineOption{TValue}" />; reading an option that isn't registered throws
+/// <see cref="InvalidOperationException" />.
 /// </summary>
 public interface IConsoleService : ICommandSource
 {
@@ -45,12 +47,4 @@ public interface IConsoleService : ICommandSource
     /// <param name="option">The option whose value is to be retrieved. Cannot be <see langword="null"/>.</param>
     /// <returns>The value of the specified option.</returns>
     public TValue GetRequiredOptionValue<TValue>(Option<TValue> option);
-
-    /// <summary>
-    /// Ensures that the specified command-line option is discovered by platform.
-    /// </summary>
-    /// <remarks>This method is typically used to track options that have been identified during
-    /// processing.</remarks>
-    /// <param name="option">The option to be marked as discovered. Cannot be <see langword="null"/>.</param>
-    public void EnsureOptionDiscovered(Option option);
 }
