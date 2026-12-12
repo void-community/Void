@@ -94,6 +94,6 @@ public class CompressionService(ILogger<CompressionService> logger) : AbstractCo
             return;
 
         PendingThresholds.Remove(channel);
-        EnableCompression(link, side, threshold.Value);
+        base.SetCompression(link, side, threshold.Value);
     }
 }

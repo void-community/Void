@@ -93,26 +93,15 @@ public abstract class AbstractEncryptionService(IEventService events, ICryptoSer
         if (!VerifyToken(player, tokens.Get(TokenType.VerifyToken).Span, response.VerifyToken, response.Salt))
             return false; // invalid verify token
 
-        if (!TryDecryptSharedSecret(response.SharedSecret, out var sharedSecretArray))
+        var sharedSecret = (stackalloc byte[response.SharedSecret.Length]);
+
+        if (!crypto.Instance.TryDecrypt(response.SharedSecret, sharedSecret, RSAEncryptionPadding.Pkcs1, out var length))
             return false; // invalid shared secret
 
+        var sharedSecretArray = sharedSecret[..length].ToArray();
         tokens.Store(TokenType.SharedSecret, sharedSecretArray);
 
         link.PlayerChannel.AddBefore<MinecraftPacketMessageStream, AesCfb8BufferedStream>(new AesCfb8BufferedStream(sharedSecretArray));
-        return true;
-    }
-
-    private bool TryDecryptSharedSecret(byte[] encrypted, out byte[] sharedSecret)
-    {
-        Span<byte> decrypted = stackalloc byte[encrypted.Length];
-
-        if (!crypto.Instance.TryDecrypt(encrypted, decrypted, RSAEncryptionPadding.Pkcs1, out var length))
-        {
-            sharedSecret = [];
-            return false;
-        }
-
-        sharedSecret = decrypted[..length].ToArray();
         return true;
     }
 
