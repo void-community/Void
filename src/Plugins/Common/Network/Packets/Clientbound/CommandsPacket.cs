@@ -377,9 +377,10 @@ public class CommandsPacket : IMinecraftClientboundPacket<CommandsPacket>
                 return;
 
             // Suggestions the server named are named again, and any other suggestions are asked of the server, which the proxy answers.
-            var type = argumentCommandNode.CustomSuggestions.Target is NamedSuggestions namedSuggestions ? namedSuggestions.Type : new CommandSuggestionType(CommandSuggestionType.AskServer);
-
-            type.Write(ref buffer, protocolVersion);
+            if (argumentCommandNode.CustomSuggestions.Target is NamedSuggestions namedSuggestions)
+                buffer.Write(namedSuggestions.Type.Span);
+            else
+                CommandSuggestionType.WriteAskServer(ref buffer, protocolVersion);
         }
     }
 
@@ -439,7 +440,7 @@ public class CommandsPacket : IMinecraftClientboundPacket<CommandsPacket>
     /// Suggestions a server named for an argument, such as minecraft:available_sounds, which clients list themselves. Each node gets its own
     /// provider, so its name goes back to the client unchanged.
     /// </summary>
-    private sealed record NamedSuggestions(CommandSuggestionType Type)
+    private sealed record NamedSuggestions(ReadOnlyMemory<byte> Type)
     {
         public ValueTask<Suggestions> SuggestAsync(CommandContext context, SuggestionsBuilder builder, CancellationToken cancellationToken)
         {
