@@ -2,6 +2,7 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using Nito.AsyncEx;
 using Tomlet;
 using Tomlet.Attributes;
 using Tomlet.Exceptions;
@@ -14,9 +15,11 @@ namespace Void.Proxy.Configurations.Serializers;
 
 public class ConfigurationTomlSerializer : IConfigurationSerializer
 {
-    // Tomlet caches a serializer and a deserializer for every type it maps. It keeps them in static dictionaries, without any lock, and
-    // offers no way to remove an entry. Every proxy in the process shares these dictionaries, so one lock guards them all.
-    private static readonly Lock TomletLock = new();
+    // This lock works around a Tomlet limitation, not a problem in our code. Tomlet is not thread-safe: it caches a serializer and a
+    // deserializer for every type it maps, in static Dictionary fields that it writes without any lock. Two calls into Tomlet at the same
+    // time can corrupt them, and Tomlet offers no way to remove an entry. So every call into Tomlet, and every removal from its caches,
+    // takes this one lock. It is static because every proxy in the process shares Tomlet's caches.
+    private static readonly AsyncLock TomletLock = new();
     private static readonly Dictionary<Type, Delegate>[] TomletCaches = [GetTomletCache("Serializers"), GetTomletCache("Deserializers")];
 
     // Held weakly, so remembering a forgotten assembly doesn't keep it alive. A serialization that is running while its plugin unloads
@@ -38,7 +41,7 @@ public class ConfigurationTomlSerializer : IConfigurationSerializer
     /// </summary>
     public void RemoveAssemblyCache(Assembly assembly)
     {
-        lock (TomletLock)
+        using (TomletLock.Lock())
         {
             ForgottenAssemblies.AddOrUpdate(assembly, assembly);
             ForgetTypes();
@@ -71,7 +74,7 @@ public class ConfigurationTomlSerializer : IConfigurationSerializer
         {
             configuration ??= CreateInstanceWithDefaults(configurationType);
 
-            lock (TomletLock)
+            using (TomletLock.Lock())
             {
                 document = MapTomlDocument(configuration);
 
@@ -107,7 +110,7 @@ public class ConfigurationTomlSerializer : IConfigurationSerializer
 
         try
         {
-            lock (TomletLock)
+            using (TomletLock.Lock())
             {
                 var configuration = TomletMain.To(configurationType, document, _options);
 
