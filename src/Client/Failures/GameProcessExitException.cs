@@ -7,12 +7,10 @@ internal sealed class GameProcessExitException : GameClientException
     }
 
     // A crash report proves the game ended on its own, while the out-of-memory count covers every process in the container.
-    public GameProcessExitException(bool wasOutOfMemoryKilled, int? memoryMb, string? crashCause, string? lastError) : base(
-        crashCause is not null ? "client.process.crashed" : wasOutOfMemoryKilled ? "client.process.out_of_memory" : "client.process.exited",
+    public GameProcessExitException(bool wasOutOfMemoryKilled, int? memoryMb, string? crashCause, string? lastError) : base(crashCause is not null ? "client.process.crashed" : wasOutOfMemoryKilled ? "client.process.out_of_memory" : "client.process.exited",
         operation: "process",
         crashCause is not null ? "crash-report" : "exit",
-        crashCause ?? CreateMessage(wasOutOfMemoryKilled, memoryMb, lastError)
-    )
+        crashCause ?? CreateMessage(wasOutOfMemoryKilled, memoryMb, lastError))
     {
     }
 
@@ -28,7 +26,11 @@ internal sealed class GameProcessExitException : GameClientException
     private static string CreateMessage(bool wasOutOfMemoryKilled, int? memoryMb, string? lastError)
     {
         if (!wasOutOfMemoryKilled)
-            return lastError is null ? "Minecraft exited without a stop request" : $"Minecraft exited without a stop request, last error: {lastError}";
+        {
+            return lastError is null
+                ? "Minecraft exited without a stop request"
+                : $"Minecraft exited without a stop request, last error: {lastError}";
+        }
 
         string memoryDescription = memoryMb is { } value ? $" with a configured maximum heap of {value} MiB" : "";
 

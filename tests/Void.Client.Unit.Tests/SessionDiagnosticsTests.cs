@@ -33,7 +33,7 @@ public class SessionDiagnosticsTests : IDisposable
             ["VOID_DIAGNOSTICS_MAXIMUM_SESSION_MB"] = "16"
         }).Build();
 
-        var options = DiagnosticsOptions.FromConfiguration(configuration);
+        var options = DiagnosticsOptions.From(configuration);
 
         Assert.Equal(_directory, options.Directory);
         Assert.Equal(5, options.MaximumSessions);
@@ -44,7 +44,7 @@ public class SessionDiagnosticsTests : IDisposable
     [Fact]
     public void MissingConfigurationPreservesRetentionDefaults()
     {
-        var options = DiagnosticsOptions.FromConfiguration(new ConfigurationBuilder().Build());
+        var options = DiagnosticsOptions.From(new ConfigurationBuilder().Build());
 
         Assert.Equal("/var/lib/void-client/diagnostics", options.Directory);
         Assert.Equal(10, options.MaximumSessions);
@@ -159,7 +159,7 @@ public class SessionDiagnosticsTests : IDisposable
         var diagnostics = Create();
         var id = await diagnostics.BeginAsync("test", gameDirectory, TestContext.Current.CancellationToken);
         using (diagnostics.Enter(id))
-            await diagnostics.RegisterSecretAsync("private-agent-token", TestContext.Current.CancellationToken);
+            await diagnostics.HideAsync("private-agent-token", TestContext.Current.CancellationToken);
         await diagnostics.WriteOutputAsync(id, "stdout", "token=private-agent-token", TestContext.Current.CancellationToken);
         await File.WriteAllTextAsync(Path.Combine(gameDirectory, "debug", "disconnect-real.txt"), "private-agent-token", TestContext.Current.CancellationToken);
         // The Java runtime's error log lists the JVM arguments, which include the agent's token.
@@ -200,8 +200,8 @@ public class SessionDiagnosticsTests : IDisposable
         var encodedToken = Convert.ToBase64String(Encoding.UTF8.GetBytes(token));
         using (diagnostics.Enter(id))
         {
-            await diagnostics.RegisterSecretAsync(token, TestContext.Current.CancellationToken);
-            await diagnostics.RegisterSecretAsync(encodedToken, TestContext.Current.CancellationToken);
+            await diagnostics.HideAsync(token, TestContext.Current.CancellationToken);
+            await diagnostics.HideAsync(encodedToken, TestContext.Current.CancellationToken);
         }
         var text = new string('x', 4000) + token + " " + encodedToken + " end";
         using var reader = new ChunkedReader(text);

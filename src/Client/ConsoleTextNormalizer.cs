@@ -27,6 +27,7 @@ internal sealed class ConsoleTextNormalizer
     public string Flush()
     {
         bool endsLine = _pendingCarriageReturn && !_atLineStart;
+
         _pendingCarriageReturn = false;
 
         return endsLine ? "\n" : "";

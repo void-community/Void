@@ -18,8 +18,16 @@ internal sealed partial class GameRuntime
     private const string PatchDefinitionsVariable = "VOID_PATCH_DEFINITIONS";
     private const string PatchEnvironmentPrefixVariable = "VOID_PATCH_ENV_PREFIX";
 
-    private static readonly JsonDocumentOptions PatchJsonReadOptions = new() { CommentHandling = JsonCommentHandling.Skip };
-    private static readonly JsonSerializerOptions PatchJsonWriteOptions = new() { WriteIndented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    private static readonly JsonDocumentOptions PatchJsonReadOptions = new()
+    {
+        CommentHandling = JsonCommentHandling.Skip
+    };
+
+    private static readonly JsonSerializerOptions PatchJsonWriteOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     /// <summary>
     /// Applies patch definitions in mc-image-helper's format to the files of a game directory. A file that doesn't exist or can't be read, and an
@@ -47,22 +55,22 @@ internal sealed partial class GameRuntime
             throw reader.CreateException(message: "The file ends before its last value");
     }
 
-    private static async Task ApplyPatchDefinitionAsync(
-        JsonObject patch,
+    private static async Task ApplyPatchDefinitionAsync(JsonObject patch,
         string source,
         string prefix,
         Func<string, string?> getVariable,
         string gameDirectory,
         List<string> messages,
-        CancellationToken cancellationToken
-    )
+        CancellationToken cancellationToken)
     {
-        string file = GetPatchText(patch, propertyName: "file", source) ?? throw MinecraftPreparationFailure($"A patch definition of {source} has no file");
-        string path = Path.Combine(gameDirectory, InterpolatePatchText(file, prefix, getVariable, []));
+        string file = GetPatchText(patch, propertyName: "file", source)
+            ?? throw MinecraftPreparationFailure(message: $"A patch definition of {source} has no file");
+
+        string path = Path.Combine(gameDirectory, Interpolate(file, prefix, getVariable, missingVariables: []));
 
         if (!File.Exists(path))
         {
-            messages.Add($"Unable to patch {path}: it isn't an existing file");
+            messages.Add(item: $"Unable to patch {path}: it isn't an existing file");
 
             return;
         }
@@ -71,9 +79,7 @@ internal sealed partial class GameRuntime
 
         if (formatName is not ("json" or "toml" or "properties"))
         {
-            messages.Add(
-                formatName is null ? $"Unable to patch {path}: its file format couldn't be identified" : $"Unable to patch {path}: the file format {formatName} isn't supported"
-            );
+            messages.Add(formatName is null ? $"Unable to patch {path}: its file format couldn't be identified" : $"Unable to patch {path}: the file format {formatName} isn't supported");
 
             return;
         }
@@ -86,33 +92,31 @@ internal sealed partial class GameRuntime
 
         try
         {
-            fileText = DecodePatchFile(await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(continueOnCapturedContext: false));
+            fileText = DecodePatchFile(await File.ReadAllBytesAsync(path, cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false));
+
             data = DecodePatchData(fileText.Text, formatName);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or TomlException or FormatException)
         {
-            messages.Add($"Unable to apply patch from {source} to {path}: {exception.Message}");
+            messages.Add(item: $"Unable to apply patch from {source} to {path}: {exception.Message}");
 
             return;
         }
 
         foreach (JsonNode? operation in operations)
         {
-            string description = DescribePatchOperation(operation);
+            string description = DescribePatch(operation);
 
             try
             {
                 List<string> missingVariables = ApplyPatchOperation(data, operation, prefix, getVariable);
 
-                messages.Add(
-                    missingVariables.Count is 0
-                    ? $"Applied {description} from {source} to {path}"
-                    : $"Unable to apply {description} from {source} to {path}: missing environment variables {string.Join(separator: ", ", missingVariables)}"
-                );
+                messages.Add(missingVariables.Count is 0 ? $"Applied {description} from {source} to {path}" : $"Unable to apply {description} from {source} to {path}: missing environment variables {string.Join(separator: ", ", missingVariables)}");
             }
             catch (Exception exception) when (exception is InvalidOperationException or FormatException or OverflowException)
             {
-                throw MinecraftPreparationFailure($"Patch from {source} couldn't apply {description} to {path}: {exception.Message}", exception);
+                throw MinecraftPreparationFailure(message: $"Patch from {source} couldn't apply {description} to {path}: {exception.Message}", exception);
             }
         }
 
@@ -120,15 +124,16 @@ internal sealed partial class GameRuntime
 
         try
         {
-            encoded = EncodePatchData(data, formatName);
+            encoded = EncodePatch(data, formatName);
         }
         catch (Exception exception) when (exception is InvalidOperationException or FormatException)
         {
-            throw MinecraftPreparationFailure($"Patch from {source} couldn't be written to {path}: {exception.Message}", exception);
+            throw MinecraftPreparationFailure(message: $"Patch from {source} couldn't be written to {path}: {exception.Message}", exception);
         }
 
         // The file keeps its encoding, and a byte order mark when it had one.
-        await File.WriteAllBytesAsync(path, [.. fileText.Encoding.GetPreamble(), .. fileText.Encoding.GetBytes(encoded)], cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+        await File.WriteAllBytesAsync(path, bytes: [.. fileText.Encoding.GetPreamble(), .. fileText.Encoding.GetBytes(encoded)], cancellationToken)
+            .ConfigureAwait(continueOnCapturedContext: false);
     }
 
     /// <returns>The missing variables that skip the operation, or none when it was applied.</returns>
@@ -137,9 +142,14 @@ internal sealed partial class GameRuntime
         if (operation is not JsonObject { Count: 1 } wrapper || wrapper.First() is not (string kind, JsonObject arguments))
             throw new InvalidOperationException(message: "An operation must be an object with one of $set, $put or $add");
 
-        List<PatchPathSegment> segments = ParsePatchPath(GetPatchArgument(arguments, propertyName: "path") ?? throw new InvalidOperationException(message: "The operation has no path"));
+        List<PatchPathSegment> segments = ParsePatchSegments(GetPatchArgument(arguments, propertyName: "path") ?? throw new InvalidOperationException(message: "The operation has no path"));
         List<string> missingVariables = [];
-        JsonNode? value = CreatePatchValue(arguments[propertyName: "value"], GetPatchArgument(arguments, propertyName: "value-type"), prefix, getVariable, missingVariables);
+
+        JsonNode? value = CreatePatchNode(arguments[propertyName: "value"],
+            GetPatchArgument(arguments, propertyName: "value-type"),
+            prefix,
+            getVariable,
+            missingVariables);
 
         if (missingVariables.Count > 0)
             return missingVariables;
@@ -167,17 +177,18 @@ internal sealed partial class GameRuntime
                                 break;
                             }
                         default:
-                            throw new InvalidOperationException($"{FormatPatchPath(segments, segments.Count)} doesn't exist");
+                            throw new InvalidOperationException(message: $"{FormatPatchPath(segments, segments.Count)} doesn't exist");
                     }
 
                     break;
                 }
             case "$put":
                 {
-                    string key = GetPatchArgument(arguments, propertyName: "key") ?? throw new InvalidOperationException(message: "$put has no key");
+                    string key = GetPatchArgument(arguments, propertyName: "key")
+                        ?? throw new InvalidOperationException(message: "$put has no key");
 
                     if (ResolvePatchPath(data, segments, segments.Count) is not JsonObject target)
-                        throw new InvalidOperationException($"{FormatPatchPath(segments, segments.Count)} isn't an object");
+                        throw new InvalidOperationException(message: $"{FormatPatchPath(segments, segments.Count)} isn't an object");
 
                     target[key] = value;
 
@@ -186,29 +197,29 @@ internal sealed partial class GameRuntime
             case "$add":
                 {
                     if (ResolvePatchPath(data, segments, segments.Count) is not JsonArray target)
-                        throw new InvalidOperationException($"{FormatPatchPath(segments, segments.Count)} isn't a list");
+                        throw new InvalidOperationException(message: $"{FormatPatchPath(segments, segments.Count)} isn't a list");
 
                     target.Add(value);
 
                     break;
                 }
             default:
-                throw new InvalidOperationException($"{kind} isn't an operation, which is one of $set, $put or $add");
+                throw new InvalidOperationException(message: $"{kind} isn't an operation, which is one of $set, $put or $add");
         }
 
         return missingVariables;
     }
 
-    private static JsonValue ConvertPatchValue(string value, string? valueType)
+    private static JsonValue ConvertPatchText(string value, string? valueType)
     {
         return valueType switch
         {
             "int" => JsonValue.Create(long.Parse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture)),
             "float" => JsonValue.Create(double.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture)),
-            "bool" => JsonValue.Create(ParsePatchBoolean(value) ?? throw new FormatException($"{value} isn't a valid bool, which is true, yes, false or no")),
+            "bool" => JsonValue.Create(ParsePatchBoolean(value) ?? throw new FormatException(message: $"{value} isn't a valid bool, which is true, yes, false or no")),
             "auto" when long.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out long number) => JsonValue.Create(number),
             "auto" when double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double number) => JsonValue.Create(number),
-            "auto" when ParsePatchBoolean(value) is { } flag => JsonValue.Create(flag),
+            "auto" when ParsePatchBoolean(value) is { } boolean => JsonValue.Create(boolean),
             _ => JsonValue.Create(value)
         };
     }
@@ -227,15 +238,15 @@ internal sealed partial class GameRuntime
     /// Creates the value of an operation. A text value has its placeholders replaced and is converted to its value type, as mc-image-helper does,
     /// while any other value is used as it is.
     /// </summary>
-    private static JsonNode? CreatePatchValue(JsonNode? value, string? valueType, string prefix, Func<string, string?> getVariable, List<string> missingVariables)
+    private static JsonNode? CreatePatchNode(JsonNode? value, string? valueType, string prefix, Func<string, string?> getVariable, List<string> missingVariables)
     {
         if (value is not JsonValue text || text.GetValueKind() is not JsonValueKind.String)
             return value?.DeepClone();
 
-        string interpolated = InterpolatePatchText(text.GetValue<string>(), prefix, getVariable, missingVariables);
+        string interpolated = Interpolate(text.GetValue<string>(), prefix, getVariable, missingVariables);
 
         if (valueType?.StartsWith(value: "list of ", StringComparison.Ordinal) is not true)
-            return ConvertPatchValue(interpolated, valueType);
+            return ConvertPatchText(interpolated, valueType);
 
         // Trailing empty items are dropped, as Java's String.split drops them.
         string itemType = valueType["list of ".Length..];
@@ -244,14 +255,15 @@ internal sealed partial class GameRuntime
         while (items.Count > 0 && items[^1].Length is 0)
             items.RemoveAt(items.Count - 1);
 
-        return new JsonArray([.. items.Select(item => ConvertPatchValue(item, itemType))]);
+        return new JsonArray(items: [.. items.Select(item => ConvertPatchText(item, itemType))]);
     }
 
     private static JsonObject DecodePatchData(string text, string formatName)
     {
         return formatName switch
         {
-            "json" => JsonNode.Parse(text, documentOptions: PatchJsonReadOptions) as JsonObject ?? throw new FormatException(message: "The file doesn't hold a JSON object"),
+            "json" => JsonNode.Parse(text, documentOptions: PatchJsonReadOptions) as JsonObject
+                ?? throw new FormatException(message: "The file doesn't hold a JSON object"),
             "toml" => DecodeToml(text),
             _ => DecodeProperties(text)
         };
@@ -296,6 +308,7 @@ internal sealed partial class GameRuntime
                 keyEnd += line[keyEnd] is '\\' ? 2 : 1;
 
             keyEnd = Math.Min(keyEnd, line.Length);
+
             int valueStart = keyEnd;
 
             while (valueStart < line.Length && line[valueStart] is ' ' or '\t' or '\f')
@@ -324,20 +337,20 @@ internal sealed partial class GameRuntime
         return ReadTomlValue(reader) as JsonObject ?? throw new FormatException(message: "The file doesn't hold a TOML table");
     }
 
-    private static string DescribePatchOperation(JsonNode? operation)
+    private static string DescribePatch(JsonNode? operation)
     {
         return operation is not JsonObject { Count: 1 } wrapper || wrapper.First() is not (string kind, JsonObject arguments)
             ? "an operation"
             : arguments[propertyName: "path"] is JsonValue path ? $"{kind} {path}" : kind;
     }
 
-    private static string EncodePatchData(JsonObject data, string formatName)
+    private static string EncodePatch(JsonObject data, string formatName)
     {
         return formatName switch
         {
             "json" => data.ToJsonString(PatchJsonWriteOptions) + "\n",
             "toml" => EncodeToml(data),
-            _ => EncodeProperties(data)
+            _ => EncodePropertiesFile(data)
         };
     }
 
@@ -345,14 +358,9 @@ internal sealed partial class GameRuntime
     /// Encodes properties as Java's <c>Properties.store</c> writes them to a text writer, without its date comment, and fails on values that
     /// aren't scalar, which a properties file can't hold.
     /// </summary>
-    private static string EncodeProperties(JsonObject properties)
+    private static string EncodePropertiesFile(JsonObject properties)
     {
-        return string.Concat(
-            properties.Select(
-                static property =>
-            $"{EscapeProperty(property.Key, isKey: true)}={EscapeProperty(FormatPropertyValue(property.Key, property.Value), isKey: false)}\n"
-            )
-        );
+        return string.Concat(properties.Select(static property => $"{EscapeProperty(property.Key, isKey: true)}={EscapeProperty(FormatPropertyValue(property.Key, property.Value), isKey: false)}\n"));
     }
 
     private static string EncodeToml(JsonObject data)
@@ -370,9 +378,7 @@ internal sealed partial class GameRuntime
 
     private static string EscapeProperty(string text, bool isKey)
     {
-        return string.Concat(
-            text.Select(
-                (character, index) => character switch
+        return string.Concat(text.Select((character, index) => character switch
         {
             '\\' => @"\\",
             ' ' when isKey || index is 0 => @"\ ",
@@ -382,14 +388,13 @@ internal sealed partial class GameRuntime
             '\f' => @"\f",
             '=' or ':' or '#' or '!' => $"\\{character}",
             _ => new string(character, count: 1)
-        }
-            )
-        );
+        }));
     }
 
     private static string FormatPatchPath(List<PatchPathSegment> segments, int count)
     {
-        return "$" + string.Concat(segments.Take(count).Select(static segment => segment.Name is null ? $"[{segment.Index}]" : $"['{segment.Name}']"));
+        return "$" + string.Concat(segments.Take(count)
+            .Select(static segment => segment.Name is null ? $"[{segment.Index}]" : $"['{segment.Name}']"));
     }
 
     private static string FormatPropertyValue(string key, JsonNode? value)
@@ -397,9 +402,11 @@ internal sealed partial class GameRuntime
         return value switch
         {
             JsonValue text when text.GetValueKind() is JsonValueKind.String => text.GetValue<string>(),
-            JsonValue flag when flag.GetValueKind() is JsonValueKind.True or JsonValueKind.False => flag.GetValue<bool>() ? "true" : "false",
+            JsonValue boolean when boolean.GetValueKind() is JsonValueKind.True or JsonValueKind.False => boolean.GetValue<bool>()
+                ? "true"
+                : "false",
             JsonValue number when number.GetValueKind() is JsonValueKind.Number => number.ToJsonString(),
-            _ => throw new InvalidOperationException($"Properties files can only hold text, numbers and booleans, which {key} isn't")
+            _ => throw new InvalidOperationException(message: $"Properties files can only hold text, numbers and booleans, which {key} isn't")
         };
     }
 
@@ -409,7 +416,7 @@ internal sealed partial class GameRuntime
         {
             null => null,
             JsonValue value when value.GetValueKind() is JsonValueKind.String => value.GetValue<string>(),
-            _ => throw new InvalidOperationException($"The operation's {propertyName} isn't text")
+            _ => throw new InvalidOperationException(message: $"The operation's {propertyName} isn't text")
         };
     }
 
@@ -432,7 +439,7 @@ internal sealed partial class GameRuntime
         {
             null => null,
             JsonValue value when value.GetValueKind() is JsonValueKind.String => value.GetValue<string>(),
-            _ => throw MinecraftPreparationFailure($"A patch definition of {source} has a {propertyName} that isn't text")
+            _ => throw MinecraftPreparationFailure(message: $"A patch definition of {source} has a {propertyName} that isn't text")
         };
     }
 
@@ -440,10 +447,9 @@ internal sealed partial class GameRuntime
     /// Replaces each <c>${NAME}</c> whose name has the prefix with the variable's value, or with the trimmed content of the file that
     /// <c>NAME_FILE</c> names. Placeholders without the prefix stay as they are, and so do those of missing variables, which are collected.
     /// </summary>
-    private static string InterpolatePatchText(string text, string prefix, Func<string, string?> getVariable, List<string> missingVariables)
+    private static string Interpolate(string text, string prefix, Func<string, string?> getVariable, List<string> missingVariables)
     {
-        return PatchPlaceholder().Replace(
-            text,
+        return PatchPlaceholder().Replace(text,
             match =>
             {
                 string name = match.Groups[groupnum: 1].Value;
@@ -459,7 +465,7 @@ internal sealed partial class GameRuntime
                     }
                     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                     {
-                        throw MinecraftPreparationFailure($"The value of placeholder {name} couldn't be read from {file}: {exception.Message}", exception);
+                        throw MinecraftPreparationFailure(message: $"The value of placeholder {name} couldn't be read from {file}: {exception.Message}", exception);
                     }
                 }
 
@@ -469,13 +475,25 @@ internal sealed partial class GameRuntime
                 missingVariables.Add(name);
 
                 return match.Value;
-            }
-        );
+            });
     }
 
     private static bool IsTomlTable(JsonNode? value)
     {
         return value is JsonObject || (value is JsonArray { Count: > 0 } array && array.All(static item => item is JsonObject));
+    }
+
+    private static JsonObject ParsePatch(string json, string source)
+    {
+        try
+        {
+            return JsonNode.Parse(json, documentOptions: PatchJsonReadOptions) as JsonObject
+                ?? throw MinecraftPreparationFailure(message: $"Patch definitions {source} don't hold a JSON object");
+        }
+        catch (JsonException exception)
+        {
+            throw MinecraftPreparationFailure(message: $"Patch definitions {source} couldn't be read: {exception.Message}", exception);
+        }
     }
 
     private static bool? ParsePatchBoolean(string value)
@@ -488,26 +506,13 @@ internal sealed partial class GameRuntime
         };
     }
 
-    private static JsonObject ParsePatchJson(string json, string source)
-    {
-        try
-        {
-            return JsonNode.Parse(json, documentOptions: PatchJsonReadOptions) as JsonObject
-                   ?? throw MinecraftPreparationFailure($"Patch definitions {source} don't hold a JSON object");
-        }
-        catch (JsonException exception)
-        {
-            throw MinecraftPreparationFailure($"Patch definitions {source} couldn't be read: {exception.Message}", exception);
-        }
-    }
-
     /// <summary>
     /// Parses the JSON paths that patch definitions use: properties as <c>$.a.b</c> or <c>$['a.b']</c>, and list items as <c>$.list[0]</c>.
     /// </summary>
-    private static List<PatchPathSegment> ParsePatchPath(string path)
+    private static List<PatchPathSegment> ParsePatchSegments(string path)
     {
         if (!path.StartsWith(value: '$'))
-            throw new InvalidOperationException($"Path {path} doesn't start with $");
+            throw new InvalidOperationException(message: $"Path {path} doesn't start with $");
 
         List<PatchPathSegment> segments = [];
         int index = 1;
@@ -516,13 +521,14 @@ internal sealed partial class GameRuntime
         {
             if (path[index] is '.')
             {
-                int nameEnd = path.IndexOfAny(['.', '['], index + 1) is var next and >= 0 ? next : path.Length;
+                int nameEnd = path.IndexOfAny(anyOf: ['.', '['], index + 1) is var next and >= 0 ? next : path.Length;
                 string name = path[(index + 1)..nameEnd];
 
                 if (name.Length is 0 || name is "*")
-                    throw UnsupportedPatchPath(path);
+                    throw UnsupportedPathFailure(path);
 
                 segments.Add(new PatchPathSegment(name, Index: 0));
+
                 index = nameEnd;
 
                 continue;
@@ -531,7 +537,7 @@ internal sealed partial class GameRuntime
             int itemEnd = path[index] is '[' ? path.IndexOf(value: ']', index) : -1;
 
             if (itemEnd < 0)
-                throw UnsupportedPatchPath(path);
+                throw UnsupportedPathFailure(path);
 
             string item = path[(index + 1)..itemEnd].Trim();
 
@@ -540,7 +546,7 @@ internal sealed partial class GameRuntime
             else if (int.TryParse(item, NumberStyles.None, CultureInfo.InvariantCulture, out int itemIndex))
                 segments.Add(new PatchPathSegment(Name: null, itemIndex));
             else
-                throw UnsupportedPatchPath(path);
+                throw UnsupportedPathFailure(path);
 
             index = itemEnd + 1;
         }
@@ -565,7 +571,7 @@ internal sealed partial class GameRuntime
             List<JsonObject> patches = [];
 
             foreach (string path in Directory.EnumerateFiles(source, searchPattern: "*.json").Order(StringComparer.Ordinal))
-                patches.Add(ParsePatchJson(await ReadPatchSourceAsync(path, cancellationToken).ConfigureAwait(continueOnCapturedContext: false), path));
+                patches.Add(ParsePatch(await ReadPatchSourceAsync(path, cancellationToken).ConfigureAwait(continueOnCapturedContext: false), path));
 
             return patches;
         }
@@ -580,29 +586,25 @@ internal sealed partial class GameRuntime
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
-                throw MinecraftPreparationFailure(
-                    $"Patch definitions {uri} couldn't be downloaded: {exception.Message}",
+                throw MinecraftPreparationFailure(message: $"Patch definitions {uri} couldn't be downloaded: {exception.Message}",
                     exception,
-                    IsUpstreamUnavailable(exception, cancellationToken)
-                );
+                    IsUpstreamUnavailable(exception, cancellationToken));
             }
         }
         else
         {
             json = File.Exists(source)
                 ? await ReadPatchSourceAsync(source, cancellationToken).ConfigureAwait(continueOnCapturedContext: false)
-                : throw MinecraftPreparationFailure($"Patch definitions {source} are neither an existing file or directory nor an HTTP or HTTPS URL");
+                : throw MinecraftPreparationFailure(message: $"Patch definitions {source} are neither an existing file or directory nor an HTTP or HTTPS URL");
         }
 
-        JsonObject root = ParsePatchJson(json, source);
+        JsonObject root = ParsePatch(json, source);
 
         return !root.TryGetPropertyValue(propertyName: "patches", out JsonNode? patchSet)
             ? [root]
             : patchSet is not JsonArray patchList
-            ? throw MinecraftPreparationFailure($"Patch definitions {source} have patches that aren't a list")
-            : [.. patchList.Select(
-            patch => patch as JsonObject ?? throw MinecraftPreparationFailure($"Patch definitions {source} have a patch that isn't an object")
-        )];
+                ? throw MinecraftPreparationFailure(message: $"Patch definitions {source} have patches that aren't a list")
+                : [.. patchList.Select(patch => patch as JsonObject ?? throw MinecraftPreparationFailure(message: $"Patch definitions {source} have a patch that isn't an object"))];
     }
 
     private static async Task<string> ReadPatchSourceAsync(string path, CancellationToken cancellationToken)
@@ -613,7 +615,7 @@ internal sealed partial class GameRuntime
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw MinecraftPreparationFailure($"Patch definitions {path} couldn't be read: {exception.Message}", exception);
+            throw MinecraftPreparationFailure(message: $"Patch definitions {path} couldn't be read: {exception.Message}", exception);
         }
     }
 
@@ -625,13 +627,16 @@ internal sealed partial class GameRuntime
             case TomlTokenType.StartTable:
                 {
                     JsonObject table = [];
+
                     AdvanceToml(reader);
 
                     // Each value leaves the reader on the token after it, which is the next property or the end of the table.
                     while (reader.TokenType is TomlTokenType.PropertyName)
                     {
                         string name = reader.PropertyName ?? throw reader.CreateException(message: "A property has no name");
+
                         AdvanceToml(reader);
+
                         table[name] = ReadTomlValue(reader);
                     }
 
@@ -642,6 +647,7 @@ internal sealed partial class GameRuntime
             case TomlTokenType.StartArray:
                 {
                     JsonArray array = [];
+
                     AdvanceToml(reader);
 
                     while (reader.TokenType is not TomlTokenType.EndArray)
@@ -655,12 +661,14 @@ internal sealed partial class GameRuntime
                 {
                     JsonValue value = reader.TokenType switch
                     {
-                        TomlTokenType.String => JsonValue.Create(reader.GetString()) ?? throw reader.CreateException(message: "A string has no value"),
+                        TomlTokenType.String => JsonValue.Create(reader.GetString())
+                            ?? throw reader.CreateException(message: "A string has no value"),
                         TomlTokenType.Integer => JsonValue.Create(reader.GetInt64()),
                         TomlTokenType.Float => JsonValue.Create(reader.GetDouble()),
                         TomlTokenType.Boolean => JsonValue.Create(reader.GetBoolean()),
-                        TomlTokenType.DateTime => JsonValue.Create(reader.GetTomlDateTime()) ?? throw reader.CreateException(message: "A date has no value"),
-                        _ => throw reader.CreateException($"Unexpected {reader.TokenType}")
+                        TomlTokenType.DateTime => JsonValue.Create(reader.GetTomlDateTime())
+                            ?? throw reader.CreateException(message: "A date has no value"),
+                        _ => throw reader.CreateException(message: $"Unexpected {reader.TokenType}")
                     };
 
                     AdvanceToml(reader);
@@ -681,7 +689,7 @@ internal sealed partial class GameRuntime
             {
                 ({ Name: { } name }, JsonObject currentObject) when currentObject[name] is { } property => property,
                 ({ Name: null, Index: var itemIndex }, JsonArray currentArray) when itemIndex < currentArray.Count && currentArray[itemIndex] is { } item => item,
-                _ => throw new InvalidOperationException($"{FormatPatchPath(segments, index + 1)} doesn't exist")
+                _ => throw new InvalidOperationException(message: $"{FormatPatchPath(segments, index + 1)} doesn't exist")
             };
         }
 
@@ -710,6 +718,7 @@ internal sealed partial class GameRuntime
             if (hasCode && ushort.TryParse(text.AsSpan(index, length: 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ushort code))
             {
                 characters.Add((char)code);
+
                 index += 4;
 
                 continue;
@@ -721,9 +730,9 @@ internal sealed partial class GameRuntime
         return string.Concat(characters);
     }
 
-    private static InvalidOperationException UnsupportedPatchPath(string path)
+    private static InvalidOperationException UnsupportedPathFailure(string path)
     {
-        return new InvalidOperationException($"Path {path} isn't supported, which only names properties and list items");
+        return new InvalidOperationException(message: $"Path {path} isn't supported, which only names properties and list items");
     }
 
     private static void WriteTomlTable(TomlWriter writer, JsonObject table, bool inline)
@@ -790,9 +799,9 @@ internal sealed partial class GameRuntime
 
                     break;
                 }
-            case JsonValue flag when flag.GetValueKind() is JsonValueKind.True or JsonValueKind.False:
+            case JsonValue boolean when boolean.GetValueKind() is JsonValueKind.True or JsonValueKind.False:
                 {
-                    writer.WriteBooleanValue(flag.GetValue<bool>());
+                    writer.WriteBooleanValue(boolean.GetValue<bool>());
 
                     break;
                 }
@@ -825,14 +834,20 @@ internal sealed partial class GameRuntime
 
         using HttpClient httpClient = CreateUpstreamHttpClient();
 
-        List<string> messages = await ApplyPatchDefinitionsAsync(httpClient, Environment.GetEnvironmentVariable, gameDirectory, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+        List<string> messages = await ApplyPatchDefinitionsAsync(httpClient,
+            Environment.GetEnvironmentVariable,
+            gameDirectory,
+            cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
         foreach (string message in messages)
         {
             await Console.Error.WriteLineAsync(message).ConfigureAwait(continueOnCapturedContext: false);
 
             if (diagnostics?.CurrentSessionId is { } sessionId)
-                await diagnostics.WriteOutputAsync(sessionId, stream: "preparation", message + Environment.NewLine, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            {
+                await diagnostics.WriteOutputAsync(sessionId, stream: "preparation", message + Environment.NewLine, cancellationToken)
+                    .ConfigureAwait(continueOnCapturedContext: false);
+            }
         }
     }
 

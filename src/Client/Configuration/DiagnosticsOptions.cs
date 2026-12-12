@@ -3,11 +3,11 @@ namespace Void.Client.Configuration;
 internal sealed class DiagnosticsOptions
 {
     public string Directory { get; set; } = "/var/lib/void-client/diagnostics";
+    public int MaximumSessionMb { get; set; } = 32;
     public int MaximumSessions { get; set; } = 10;
     public int MaximumTotalMb { get; set; } = 256;
-    public int MaximumSessionMb { get; set; } = 32;
 
-    public static DiagnosticsOptions FromConfiguration(IConfiguration configuration)
+    public static DiagnosticsOptions From(IConfiguration configuration)
     {
         DiagnosticsOptions defaults = new();
 

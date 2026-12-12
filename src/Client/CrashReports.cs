@@ -5,16 +5,21 @@ namespace Void.Client;
 /// <summary>Finds the crash report a game saved, or the error log its Java runtime wrote, and reads what it says about the crash.</summary>
 internal static class CrashReports
 {
+    private const int MaximumCauseLength = 1024;
+    private const int MaximumReadBytes = 32 * 1024;
+
     private const string DescriptionPrefix = "Description:";
+
     // System Details follow this heading and list the JVM arguments, which include the agent's token, so reading stops there.
     private const string DetailsHeading = "A detailed walkthrough";
+
     // Forge and NeoForge describe each mod that failed to load in a section of its own, below the details heading.
     private const string FailureMessagePrefix = "\tFailure message:";
+
+    // A Java runtime's error log starts with this heading, then lists the likely reasons and the frame that crashed.
     private const string JavaErrorHeading = "A fatal error has been detected by the Java Runtime Environment:";
     private const string JavaErrorReasonsHeading = "Possible reasons:";
     private const string JavaProblematicFrameHeading = "Problematic frame:";
-    private const int MaximumCauseLength = 1024;
-    private const int MaximumReadBytes = 32 * 1024;
     private const string SystemDetailsHeading = "-- System Details --";
 
     /// <summary>Tells whether a path is a crash report the game saved in its crash-reports directory since it launched.</summary>
@@ -26,7 +31,8 @@ internal static class CrashReports
             string crashReportsDirectory = $"{Path.Join(directory, path2: "crash-reports")}{Path.DirectorySeparatorChar}";
             FileInfo report = new(Path.GetFullPath(reportPath, directory));
 
-            return report.FullName.StartsWith(crashReportsDirectory, StringComparison.Ordinal) && IsSavedSince(report, launchedAt);
+            return report.FullName.StartsWith(crashReportsDirectory, StringComparison.Ordinal)
+                && IsSavedSince(report, launchedAt);
         }
         catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException)
         {
@@ -102,7 +108,7 @@ internal static class CrashReports
         List<string> failures = ReadFailureMessages(report);
 
         return failures.Count is not 0
-            ? Limit($"{crash}: {string.Join(separator: "; ", failures)}")
+            ? Limit(cause: $"{crash}: {string.Join(separator: "; ", failures)}")
             : Limit(error.Count is 0 ? crash : $"{crash}: {string.Join(separator: ' ', error)}");
     }
 
@@ -123,12 +129,13 @@ internal static class CrashReports
             if (!line.StartsWith(value: '#'))
                 break;
 
-            string text = string.Join(separator: ' ', line.TrimStart(trimChar: '#').Split(separator: ' ', StringSplitOptions.RemoveEmptyEntries));
+            string text = string.Join(separator: ' ',
+                line.TrimStart(trimChar: '#').Split(separator: ' ', StringSplitOptions.RemoveEmptyEntries));
 
             if (text.Length is not 0)
                 paragraphs[^1].Add(text);
             else if (paragraphs[^1].Count is not 0)
-                paragraphs.Add([]);
+                paragraphs.Add(item: []);
         }
 
         // A paragraph only starts after a non-empty one, so only the last can be empty.
@@ -142,7 +149,12 @@ internal static class CrashReports
         int heading = paragraphs.FindIndex(static paragraph => paragraph[index: 0] == JavaErrorHeading);
         List<string> error = heading < 0 ? paragraphs[index: 0] : heading + 1 < paragraphs.Count ? paragraphs[heading + 1] : [];
         int reasons = error.IndexOf(JavaErrorReasonsHeading);
-        string? frame = paragraphs.SelectMany(static paragraph => paragraph).SkipWhile(static line => line != JavaProblematicFrameHeading).Skip(count: 1).FirstOrDefault();
+
+        string? frame = paragraphs.SelectMany(static paragraph => paragraph)
+            .SkipWhile(static line => line != JavaProblematicFrameHeading)
+            .Skip(count: 1)
+            .FirstOrDefault();
+
         string crash = $"Minecraft's Java runtime crashed: {string.Join(separator: ' ', reasons < 0 ? error : error[..reasons])}";
 
         return Limit(frame is null ? crash : $"{crash} in {frame}");
@@ -186,7 +198,7 @@ internal static class CrashReports
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             // The file's name still tells where the cause is.
-            Console.Error.WriteLine($"Reading {path} failed: {exception.Message}");
+            Console.Error.WriteLine(value: $"Reading {path} failed: {exception.Message}");
 
             return null;
         }
@@ -209,6 +221,7 @@ internal static class CrashReports
             if (line.StartsWith(FailureMessagePrefix, StringComparison.Ordinal))
             {
                 messages.Add(line[FailureMessagePrefix.Length..].Trim());
+
                 continued = true;
             }
             else if (continued && line.StartsWith(value: "\t\t", StringComparison.Ordinal))

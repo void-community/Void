@@ -9,7 +9,9 @@ namespace Void.Client;
 
 internal sealed partial class GameRuntime
 {
-    private static readonly string JvmAgentCacheDirectory = Path.Combine(Path.GetTempPath(), path2: "void-client", path3: "jvm-agents");
+    private static readonly string JvmAgentCacheDirectory = Path.Combine(Path.GetTempPath(),
+        path2: "void-client",
+        path3: "jvm-agents");
 
     // Native agents load as Java's -agentpath option loads them, and Java agents, which are jars, as its -javaagent option does.
     private static readonly (string Variable, string Option)[] JvmAgentVariables = [("JVM_AGENTS", "-agentpath"), ("JAVA_AGENTS", "-javaagent")];
@@ -18,13 +20,11 @@ internal sealed partial class GameRuntime
     /// Finds or downloads the native JVM agents that <c>JVM_AGENTS</c> lists and the Java agents that <c>JAVA_AGENTS</c> lists, and returns the
     /// arguments that load them into the game.
     /// </summary>
-    internal static async Task<IReadOnlyList<string>> CreateJvmAgentArgumentsAsync(
-        HttpClient httpClient,
+    internal static async Task<IReadOnlyList<string>> CreateJvmAgentArgumentsAsync(HttpClient httpClient,
         Func<string, string?> getVariable,
         string cacheDirectory,
         TimeSpan retryDelay,
-        CancellationToken cancellationToken
-    )
+        CancellationToken cancellationToken)
     {
         List<string> arguments = [];
 
@@ -34,7 +34,7 @@ internal sealed partial class GameRuntime
             {
                 string path = await ResolveJvmAgentAsync(httpClient, agent, cacheDirectory, retryDelay, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
-                arguments.Add($"--jvm-arg={option}:{path}");
+                arguments.Add(item: $"--jvm-arg={option}:{path}");
             }
         }
 
@@ -48,10 +48,10 @@ internal sealed partial class GameRuntime
     internal static async Task<string> ResolveJvmAgentAsync(HttpClient httpClient, string agent, string cacheDirectory, TimeSpan retryDelay, CancellationToken cancellationToken)
     {
         if (Path.IsPathRooted(agent))
-            return File.Exists(agent) ? agent : throw JvmAgentFailure($"JVM agent {agent} doesn't exist");
+            return File.Exists(agent) ? agent : throw JvmAgentFailure(message: $"JVM agent {agent} doesn't exist");
 
         if (!Uri.TryCreate(agent, UriKind.Absolute, out Uri? uri) || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-            throw JvmAgentFailure($"JVM agent {agent} is neither an absolute path nor an HTTP or HTTPS URL");
+            throw JvmAgentFailure(message: $"JVM agent {agent} is neither an absolute path nor an HTTP or HTTPS URL");
 
         // Every URL downloads into a directory of its own, so agents with the same file name from different URLs don't replace each other.
         string directory = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(uri.AbsoluteUri)));
@@ -67,7 +67,9 @@ internal sealed partial class GameRuntime
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
-            throw JvmAgentFailure($"Downloading JVM agent {uri} failed: {exception.Message}", exception, IsUpstreamUnavailable(exception, cancellationToken));
+            throw JvmAgentFailure(message: $"Downloading JVM agent {uri} failed: {exception.Message}",
+                exception,
+                IsUpstreamUnavailable(exception, cancellationToken));
         }
 
         return path;
@@ -79,19 +81,26 @@ internal sealed partial class GameRuntime
     /// </summary>
     internal static IReadOnlyList<string> SplitList(string? value)
     {
-        return [.. (value ?? string.Empty).Split([',', '\n']).Select(static entry => entry.Split(separator: '#')[0].Trim()).Where(static entry => entry.Length > 0)];
+        return [.. (value ?? string.Empty).Split(separator: [',', '\n'])
+            .Select(static entry => entry.Split(separator: '#')[0].Trim())
+            .Where(static entry => entry.Length > 0)];
     }
 
     private static async Task<IReadOnlyList<string>> CreateJvmAgentArgumentsAsync(CancellationToken cancellationToken)
     {
-        bool hasAgents = Array.Exists(JvmAgentVariables, static agentVariable => SplitList(Environment.GetEnvironmentVariable(agentVariable.Variable)).Count > 0);
+        bool hasAgents = Array.Exists(JvmAgentVariables,
+            static agentVariable => SplitList(Environment.GetEnvironmentVariable(agentVariable.Variable)).Count > 0);
 
         if (!hasAgents)
             return [];
 
         using HttpClient httpClient = CreateUpstreamHttpClient();
 
-        return await CreateJvmAgentArgumentsAsync(httpClient, Environment.GetEnvironmentVariable, JvmAgentCacheDirectory, UpstreamRetryDelay, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+        return await CreateJvmAgentArgumentsAsync(httpClient,
+            Environment.GetEnvironmentVariable,
+            JvmAgentCacheDirectory,
+            UpstreamRetryDelay,
+            cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
     }
 
     private static GameClientException JvmAgentFailure(string message, Exception? innerException = null, bool unavailable = false)

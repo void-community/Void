@@ -10,8 +10,10 @@ namespace Void.Client;
 internal sealed partial class GameErrorLog
 {
     private const int MaximumLines = 20;
+
     // Modpacks log plenty of harmless errors, so only one logged shortly before the game exited is taken as its last error.
     private static readonly TimeSpan ExitWindow = TimeSpan.FromSeconds(seconds: 10);
+
     private bool _collecting;
     private LoggedError? _lastError;
 
@@ -23,7 +25,9 @@ internal sealed partial class GameErrorLog
         if (headers.MoveNext())
         {
             var entry = line[headers.Current.Length..];
-            _collecting = entry.StartsWith(value: "ERROR] ", StringComparison.Ordinal) || entry.StartsWith(value: "FATAL] ", StringComparison.Ordinal);
+
+            _collecting = entry.StartsWith(value: "ERROR] ", StringComparison.Ordinal)
+                || entry.StartsWith(value: "FATAL] ", StringComparison.Ordinal);
 
             if (_collecting)
                 Volatile.Write(ref _lastError, new LoggedError(entry["ERROR] ".Length..].Trim().ToString(), Lines: 1, readAt));
@@ -35,9 +39,18 @@ internal sealed partial class GameErrorLog
 
         // Like a crash report, the error ends at its first stack frame.
         if (lastError is null || lastError.Lines >= MaximumLines || line.StartsWith(value: "\tat ", StringComparison.Ordinal))
+        {
             _collecting = false;
+        }
         else if (_collecting && !line.IsWhiteSpace())
-            Volatile.Write(ref _lastError, lastError with { Text = $"{lastError.Text} {line.Trim()}", Lines = lastError.Lines + 1 });
+        {
+            Volatile.Write(ref _lastError,
+                lastError with
+                {
+                    Text = $"{lastError.Text} {line.Trim()}",
+                    Lines = lastError.Lines + 1
+                });
+        }
     }
 
     /// <summary>Gets the last error the game logged shortly before it exited at <paramref name="exitedAt"/>, or <see langword="null"/> without one.</summary>

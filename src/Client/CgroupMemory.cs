@@ -35,7 +35,9 @@ internal static class CgroupMemory
     // The file holds the limit in bytes, or "max" when there is none.
     internal static long? ParseMemoryLimitMb(string content)
     {
-        return long.TryParse(content.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long bytes) ? bytes / (1024 * 1024) : null;
+        return long.TryParse(content.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out long bytes)
+            ? bytes / (1024 * 1024)
+            : null;
     }
 
     internal static long? ParseOutOfMemoryKillCount(string content)

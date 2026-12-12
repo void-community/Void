@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.Sockets;
@@ -24,80 +25,115 @@ namespace Void.Client;
 /// </summary>
 internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null) : IGameRuntime
 {
-    private const string AzulPackagesUrl = "https://api.azul.com/metadata/v1/zulu/packages/";
+    // How often and how long a start looks for a window, such as an error dialog, that blocks the game.
     private const int BlockingWindowPollMilliseconds = 2000;
     private const int BlockingWindowTimeoutMilliseconds = 10000;
-    private const string CurseForgeCdnUrl = "https://edge.forgecdn.net";
+
+    // How many files one CurseForge request asks for, how many download at once, and the ID of its SHA-1 hashes.
     private const int CurseForgeFilesBatchSize = 50;
-    // The installed modpack is "<slug> <fileId>" in this file, which only exists while the game directory holds that modpack.
-    private const string CurseForgeMarkerFileName = ".curseforge-modpack";
-    // Lists the installed modpack's override files, so the next modpack can remove the ones it doesn't have.
-    private const string CurseForgeOverridesFileName = ".curseforge-overrides";
     private const int CurseForgeSha1HashAlgorithm = 1;
-    private const string CurseForgeVersionFileName = ".curseforge-portablemc-version";
-    private const string CurseForgeWebsiteUrl = "https://www.curseforge.com";
-    private const string DefaultCurseForgeApiBaseUrl = "https://api.curseforge.com";
     private const int DefaultCurseForgeParallelDownloads = 4;
-    private const string DefaultDisplay = ":99";
-    private const string DefaultMinecraftDirectory = "/root/.minecraft";
+
+    // How long the client waits for a disconnect, the display, and helper programs.
     private const int DisconnectCheckIntervalMilliseconds = 250;
     private const int DisconnectTimeoutMilliseconds = 10000;
     private const int DisplayProbeTimeoutMilliseconds = 1000;
+    private const int ExternalProcessTimeoutMilliseconds = 5000;
+
+    // Limits on the game's output, players and processes, and CurseForge's ID of Minecraft.
+    private const int MaximumGameOutputLineLength = 64 * 1024;
+    private const int MinecraftGameId = 432;
+    private const int PlayerReadTimeoutMilliseconds = 2000;
+    private const int ProcessStopTimeoutMilliseconds = 10000;
+
+    // How often screen captures and upstream requests are tried, and how often windows are checked.
+    private const int ScreenCaptureMaximumAttempts = 3;
+    private const int ScreenCaptureTimeoutMilliseconds = 10000;
+    private const int UpstreamRequestAttempts = 3;
+    private const int WindowPollMilliseconds = 250;
+
+    private const string AzulPackagesUrl = "https://api.azul.com/metadata/v1/zulu/packages/";
+    private const string CurseForgeCdnUrl = "https://edge.forgecdn.net";
+
+    // The installed modpack is "<slug> <fileId>" in this file, which only exists while the game directory holds that modpack.
+    private const string CurseForgeMarkerFileName = ".curseforge-modpack";
+
+    // Lists the installed modpack's override files, so the next modpack can remove the ones it doesn't have.
+    private const string CurseForgeOverridesFileName = ".curseforge-overrides";
+    private const string CurseForgeVersionFileName = ".curseforge-portablemc-version";
+    private const string CurseForgeWebsiteUrl = "https://www.curseforge.com";
+    private const string DefaultCurseForgeApiBaseUrl = "https://api.curseforge.com";
+
+    // The X display and game directory used when none is configured.
+    private const string DefaultDisplay = ":99";
+    private const string DefaultMinecraftDirectory = "/root/.minecraft";
+
+    // The size of the X display the game draws on.
     private const string DisplayScreenHeight = "480";
     private const string DisplayScreenResolution = $"{DisplayScreenWidth}x{DisplayScreenHeight}";
     private const string DisplayScreenWidth = "854";
-    private const int ExternalProcessTimeoutMilliseconds = 5000;
+
     // Minecraft prints this before the path of a crash report it saved, right before it exits. Launchers watch for it too.
     private const string GameCrashMarker = "#@!@# Game crashed! Crash report saved to: #@!@# ";
+
     // Helpers in the image, such as the xmessage shim, report non-fatal problems on the game's output with this prefix.
     private const string GameWarningPrefix = "Void client warning: ";
     private const string LauncherSplashWindowTitle = "Void Client Startup";
     private const string LegacyNeoForgeMavenMetadataUrl = "https://maven.neoforged.net/releases/net/neoforged/forge/maven-metadata.xml";
     private const string MavenCentralRepositoryUrl = "https://repo1.maven.org/maven2";
-    private const int MaximumGameOutputLineLength = 64 * 1024;
-    private const int MinecraftGameId = 432;
+
     // The installed CurseForge modpack runs in this folder of the game directory, which keeps its mods and configs to itself.
     private const string ModpackDirectoryName = "modpack";
     private const string MojangVersionManifestUrl = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
     private const string NeoForgeMavenMetadataUrl = "https://maven.neoforged.net/releases/net/neoforged/neoforge/maven-metadata.xml";
-    private const int PlayerReadTimeoutMilliseconds = 2000;
+
+    // The agent loaded into the game, the LWJGL build that ARM needs, and the files baked into the image.
     private const string PortableMinecraftAgentPath = "/opt/portableminecraftclient/void-client-agent.jar";
     private const string PortableMinecraftArmLwjglMinimumVersion = "3.3.3";
     private const string PortableMinecraftArmNativesClassifier = "natives-linux-arm64";
     private const string PortableMinecraftBakedFilesDirectory = "/opt/portableminecraftclient";
+
+    // Programs in the image that resolve, launch and attach to games, and the Java runtimes they use.
     private const string PortableMinecraftDryRunPath = "/usr/local/bin/portablemc-dry-run-with-retries";
     private const string PortableMinecraftJvmAttachPath = "/usr/bin/jattach";
     private const string PortableMinecraftJvmDirectory = "/usr/lib/jvm";
     private const string PortableMinecraftLauncherPath = "/usr/local/bin/launch-portableminecraftclient";
+
+    // The Java 8 runtime of old versions, the default game options, and PortableMC itself.
     private const string PortableMinecraftLegacyJvmExecutablePath = "/usr/lib/jvm/zulu-8/bin/java";
     private const string PortableMinecraftLegacyJvmPath = "/usr/local/bin/java-arm64-lwjgl2";
     private const string PortableMinecraftOptionsPath = "/opt/portableminecraftclient/options.txt";
     private const string PortableMinecraftPath = "/usr/local/bin/portablemc";
+
     // An image built on the client puts scripts here to prepare games other than modpacks for their exact Minecraft version.
     private const string PortableMinecraftPreparationDirectory = "/etc/portableminecraftclient/prepare.d";
-    private const int ProcessStopTimeoutMilliseconds = 10000;
-    private const int ScreenCaptureMaximumAttempts = 3;
-    private const int ScreenCaptureTimeoutMilliseconds = 10000;
-    private const int UpstreamRequestAttempts = 3;
     private const string UpstreamUserAgent = "caunt/Void";
-    private const int WindowPollMilliseconds = 250;
+
     private static readonly JsonSerializerOptions CurseForgeManifestJsonOptions = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = false
     };
+
     // A game that printed nothing for this long has stopped responding. Loading games log as they go, however long they take.
     private static readonly TimeSpan OutputSilenceLimit = TimeSpan.FromMinutes(minutes: 5);
     private static readonly TimeSpan PreparationScriptTimeLimit = TimeSpan.FromMinutes(minutes: 5);
     private static readonly JsonSerializerOptions TrackerJsonOptions = new(JsonSerializerDefaults.Web);
+
     // Each retry of an upstream request waits this much longer than the one before, so an upstream that is down for a minute or more, as
     // GitHub's release downloads sometimes are, answers one of them.
     private static readonly TimeSpan UpstreamRetryDelay = TimeSpan.FromSeconds(seconds: 40);
+
     private readonly AsyncLock _windowOperations = new();
+
+    // What each game process prints, read while it runs: the reading task, its warnings, errors and silence.
     private readonly ConcurrentDictionary<int, Task> _outputTasks = new();
     private readonly ConcurrentDictionary<int, ChannelReader<string>> _outputWarnings = new();
     private readonly ConcurrentDictionary<int, GameErrorLog> _outputErrors = new();
     private readonly ConcurrentDictionary<int, CancellationToken> _outputSilenceTokens = new();
+
+    // The process groups of launched games, so the ones left over can be stopped.
     private readonly ConcurrentDictionary<int, string> _launchedProcessGroups = new();
+
     private long _nextWindowGeneration;
     private Guid? _windowSessionId;
 
@@ -113,7 +149,7 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
 
     public Task ConnectAsync(RunningGame game, string host, int port, CancellationToken cancellationToken)
     {
-        return ConnectThroughAgentAsync(game, $"{host}:{port}", cancellationToken);
+        return ConnectThroughAgentAsync(game, serverAddress: $"{host}:{port}", cancellationToken);
     }
 
     public Task DisconnectAsync(RunningGame game, CancellationToken cancellationToken)
@@ -148,8 +184,7 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
 
         using (HttpClient httpClient = CreateUpstreamHttpClient())
         {
-            portableMinecraftVersion = await PrepareCurseForgeAsync(
-                httpClient,
+            portableMinecraftVersion = await PrepareCurseForgeAsync(httpClient,
                 slug,
                 fileId,
                 apiKey,
@@ -157,8 +192,7 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
                 parallelDownloads,
                 modpackDirectory,
                 UpstreamRetryDelay,
-                cancellationToken
-            ).ConfigureAwait(continueOnCapturedContext: false);
+                cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
         }
 
         // A modpack without options of its own starts with the consumer's, which also turn off Minecraft's first-launch screens.
@@ -168,29 +202,39 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
         if (!File.Exists(modpackOptionsPath) && File.Exists(optionsPath))
             File.Copy(optionsPath, modpackOptionsPath);
 
-        var armLaunchOptions = await PrepareMinecraftAsync(
-            () => PrepareArmLaunchOptionsAsync(minecraftDirectory, GetMinecraftVersionFromPortableVersion(portableMinecraftVersion), cancellationToken),
-            cancellationToken
-        ).ConfigureAwait(continueOnCapturedContext: false);
+        var armLaunchOptions = await PrepareMinecraftAsync(() => PrepareArmLaunchOptionsAsync(minecraftDirectory,
+                GetMinecraftVersionFromPortableVersion(portableMinecraftVersion),
+                cancellationToken),
+            cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
         // The modpack brings its own mods and options, so only Minecraft and its mod loader are prepared, where downloads are retried.
-        var installation = await RunPortableMinecraftDryRunAsync(minecraftDirectory, portableMinecraftVersion, armLaunchOptions, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-        await Console.Error.WriteLineAsync($"Prepared Minecraft {installation.MinecraftVersion} for the modpack").ConfigureAwait(continueOnCapturedContext: false);
+        var installation = await RunPortableMinecraftDryRunAsync(minecraftDirectory,
+            portableMinecraftVersion,
+            armLaunchOptions,
+            cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
+        await Console.Error
+            .WriteLineAsync(value: $"Prepared Minecraft {installation.MinecraftVersion} for the modpack")
+            .ConfigureAwait(continueOnCapturedContext: false);
 
         // The modpack's overrides are installed again on every start, so its files are patched on every start too.
         await ApplyPatchDefinitionsAsync(modpackDirectory, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
-        return await LaunchGameAsync(minecraftDirectory, modpackDirectory, $"mojang:{installation.Version}", armLaunchOptions, arguments, memoryMb, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+        return await LaunchGameAsync(minecraftDirectory,
+            modpackDirectory,
+            portableMinecraftVersion: $"mojang:{installation.Version}",
+            armLaunchOptions,
+            arguments,
+            memoryMb,
+            cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
     }
 
-    public async Task<RunningGame> LaunchModLoaderAsync(
-        string loader,
+    public async Task<RunningGame> LaunchModdedAsync(string loader,
         string version,
         string? loaderVersion,
         IReadOnlyList<string> arguments,
         int? memoryMb,
-        CancellationToken cancellationToken
-    )
+        CancellationToken cancellationToken)
     {
         // A Forge build named as servers name it is found among the names PortableMC installs Forge builds as.
         string portableMinecraftVersion = loader is "forge" && !string.IsNullOrEmpty(loaderVersion)
@@ -200,40 +244,63 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
         return await LaunchPortableAsync(portableMinecraftVersion, version, arguments, memoryMb, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
     }
 
-    public async Task<RunningGame> LaunchNeoForgeAsync(
-        string version,
+    public async Task<RunningGame> LaunchNeoForgeAsync(string version,
         string? loaderVersion,
         string? maximumMinecraftVersion,
         IReadOnlyList<string> arguments,
         int? memoryMb,
-        CancellationToken cancellationToken
-    )
+        CancellationToken cancellationToken)
     {
         // With its Minecraft version, a build is named as servers name it, such as 47.1.106 for NeoForge 1.20.1-47.1.106.
         if (!string.IsNullOrWhiteSpace(loaderVersion) && !string.IsNullOrWhiteSpace(version))
         {
-            string neoForgeVersion = await PrepareMinecraftAsync(
-                () => ResolvePortableMinecraftLoaderVersionAsync(loader: "neoforge", version, loaderVersion, cancellationToken),
-                cancellationToken
-            ).ConfigureAwait(continueOnCapturedContext: false);
+            string neoForgeVersion = await PrepareMinecraftAsync(() => ResolvePortableMinecraftLoaderVersionAsync(loader: "neoforge",
+                    version,
+                    loaderVersion,
+                    cancellationToken),
+                cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
-            return await LaunchPortableAsync($"neoforge::{neoForgeVersion}", minecraftVersion: null, arguments, memoryMb, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            return await LaunchPortableAsync(portableMinecraftVersion: $"neoforge::{neoForgeVersion}",
+                minecraftVersion: null,
+                arguments,
+                memoryMb,
+                cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
         }
 
         if (!string.IsNullOrWhiteSpace(loaderVersion))
-            return await LaunchPortableAsync($"neoforge::{loaderVersion}", minecraftVersion: null, arguments, memoryMb, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+        {
+            return await LaunchPortableAsync(portableMinecraftVersion: $"neoforge::{loaderVersion}",
+                minecraftVersion: null,
+                arguments,
+                memoryMb,
+                cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+        }
 
         if (!string.IsNullOrWhiteSpace(version))
-            return await LaunchPortableAsync($"neoforge:{version}", minecraftVersion: null, arguments, memoryMb, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+        {
+            return await LaunchPortableAsync(portableMinecraftVersion: $"neoforge:{version}",
+                minecraftVersion: null,
+                arguments,
+                memoryMb,
+                cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+        }
 
         var selection = await PrepareMinecraftAsync(() => ResolveLatestStableNeoForgeAsync(maximumMinecraftVersion, cancellationToken), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
-        return await LaunchPortableAsync($"neoforge::{selection.NeoForgeVersion}", selection.MinecraftVersion, arguments, memoryMb, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+        return await LaunchPortableAsync(portableMinecraftVersion: $"neoforge::{selection.NeoForgeVersion}",
+            selection.MinecraftVersion,
+            arguments,
+            memoryMb,
+            cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
     }
 
     public Task<RunningGame> LaunchVanillaAsync(string version, IReadOnlyList<string> arguments, int? memoryMb, CancellationToken cancellationToken)
     {
-        return LaunchPortableAsync($"mojang:{version}", minecraftVersion: null, arguments, memoryMb, cancellationToken);
+        return LaunchPortableAsync(portableMinecraftVersion: $"mojang:{version}",
+            minecraftVersion: null,
+            arguments,
+            memoryMb,
+            cancellationToken);
     }
 
     public async Task<string?> ReadDisconnectReasonAsync(RunningGame game, CancellationToken cancellationToken)
@@ -263,13 +330,17 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
             {
                 await AttachAgentAsync(game, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
             }
-            catch (Exception exception) when (exception is InvalidOperationException or TimeoutException or System.ComponentModel.Win32Exception)
+            catch (Exception exception) when (exception is InvalidOperationException or TimeoutException or Win32Exception)
             {
-                return new GameMenu(Screen: null, $"The client can't follow the game's screens: {exception.Message.Trim()}");
+                return new GameMenu(Screen: null,
+                    Problem: $"The client can't follow the game's screens: {exception.Message.Trim()}");
             }
 
             if (!File.Exists(game.Tracker.DescriptorPath))
-                return new GameMenu(Screen: null, Problem: "The Minecraft agent is not running, so the client can't follow the game's screens");
+            {
+                return new GameMenu(Screen: null,
+                    Problem: "The Minecraft agent is not running, so the client can't follow the game's screens");
+            }
         }
 
         var response = await QueryAgentAsync(game, command: "ready", cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
@@ -297,7 +368,8 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
             if (!File.Exists(game.Tracker.DescriptorPath))
                 throw PlayersUnavailable(message: "The Minecraft player tracker is not ready");
 
-            string descriptor = await File.ReadAllTextAsync(game.Tracker.DescriptorPath, linkedSource.Token).ConfigureAwait(continueOnCapturedContext: false);
+            string descriptor = await File.ReadAllTextAsync(game.Tracker.DescriptorPath, linkedSource.Token)
+                .ConfigureAwait(continueOnCapturedContext: false);
 
             if (!int.TryParse(descriptor, NumberStyles.None, CultureInfo.InvariantCulture, out int port) || port is < 1 or > 65535)
                 throw PlayersUnavailable(message: "The Minecraft player tracker published an invalid endpoint");
@@ -306,21 +378,30 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
 
             using var stream = client.GetStream();
 
-            using StreamWriter writer = new(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true) { AutoFlush = true };
+            using StreamWriter writer = new(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true)
+            {
+                AutoFlush = true
+            };
 
             using StreamReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
 
-            await writer.WriteLineAsync(game.Tracker.Token.AsMemory(), linkedSource.Token).ConfigureAwait(continueOnCapturedContext: false);
-            string? responseJson = await reader.ReadLineAsync(linkedSource.Token).ConfigureAwait(continueOnCapturedContext: false);
+            await writer.WriteLineAsync(game.Tracker.Token.AsMemory(), linkedSource.Token)
+                .ConfigureAwait(continueOnCapturedContext: false);
+
+            string? responseJson = await reader.ReadLineAsync(linkedSource.Token)
+                .ConfigureAwait(continueOnCapturedContext: false);
 
             if (string.IsNullOrWhiteSpace(responseJson))
                 throw PlayersUnavailable(message: "The Minecraft player tracker returned an empty response");
 
             var response = JsonSerializer.Deserialize<TrackerResponse>(responseJson, TrackerJsonOptions)
-                           ?? throw PlayersUnavailable(message: "The Minecraft player tracker returned a malformed response");
+                ?? throw PlayersUnavailable(message: "The Minecraft player tracker returned a malformed response");
 
             if (response.Status is "notInWorld")
-                throw new GamePlayersException(StatusCodes.Status409Conflict, response.Message ?? "The Minecraft client has no current player world");
+            {
+                throw new GamePlayersException(StatusCodes.Status409Conflict,
+                    response.Message ?? "The Minecraft client has no current player world");
+            }
 
             if (response.Status is not "ok")
                 throw PlayersUnavailable(response.Message ?? "The Minecraft player tracker is unavailable");
@@ -328,10 +409,10 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
             if (response.Local is null || response.Remote is null)
                 throw PlayersUnavailable(message: "The Minecraft player tracker returned an incomplete response");
 
-            ValidatePlayer(response.Local);
+            Validate(response.Local);
 
             foreach (var player in response.Remote)
-                ValidatePlayer(player);
+                Validate(player);
 
             return new(response.Local, response.Remote);
         }
@@ -345,7 +426,9 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
         }
         catch (Exception exception) when (exception is IOException or SocketException or JsonException or UnauthorizedAccessException or InvalidOperationException)
         {
-            throw PlayersUnavailable($"The Minecraft player tracker could not be read: {exception.Message}", stage: "response.read", exception);
+            throw PlayersUnavailable(message: $"The Minecraft player tracker could not be read: {exception.Message}",
+                stage: "response.read",
+                exception);
         }
     }
 
@@ -365,11 +448,9 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
 
                 bool launcherHasExited = game.Process.HasExited;
 
-                var terminateResult = await RunProcessTextAsync(
-                    CreateProcessStartInformation(fileName: "kill", ["-TERM", "--", $"-{game.Process.Id}"]),
+                var terminateResult = await RunProcessTextAsync(CreateProcessStartInformation(fileName: "kill", arguments: ["-TERM", "--", $"-{game.Process.Id}"]),
                     TimeSpan.FromSeconds(seconds: 5),
-                    cancellationToken
-                ).ConfigureAwait(continueOnCapturedContext: false);
+                    cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
                 if (terminateResult.ExitCode is not 0)
                 {
@@ -380,27 +461,30 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
                         return StopMode.AlreadyStopped;
                     }
 
-                    throw new InvalidOperationException($"kill -TERM failed with code {terminateResult.ExitCode}: {terminateResult.StandardError}");
+                    throw new InvalidOperationException(message: $"kill -TERM failed with code {terminateResult.ExitCode}: {terminateResult.StandardError}");
                 }
 
                 var mode = StopMode.Graceful;
 
                 try
                 {
-                    await WaitForProcessGroupExitAsync(game.Process.Id, TimeSpan.FromMilliseconds(ProcessStopTimeoutMilliseconds), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+                    await WaitForProcessGroupExitAsync(game.Process.Id,
+                        TimeSpan.FromMilliseconds(ProcessStopTimeoutMilliseconds),
+                        cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
                 }
                 catch (TimeoutException)
                 {
-                    var killResult = await RunProcessTextAsync(
-                        CreateProcessStartInformation(fileName: "kill", ["-KILL", "--", $"-{game.Process.Id}"]),
+                    var killResult = await RunProcessTextAsync(CreateProcessStartInformation(fileName: "kill", arguments: ["-KILL", "--", $"-{game.Process.Id}"]),
                         TimeSpan.FromSeconds(seconds: 5),
-                        CancellationToken.None
-                    ).ConfigureAwait(continueOnCapturedContext: false);
+                        CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
 
                     if (killResult.ExitCode is not 0 && IsProcessGroupRunning(game.Process.Id))
-                        throw new InvalidOperationException($"kill -KILL failed with code {killResult.ExitCode}: {killResult.StandardError}");
+                        throw new InvalidOperationException(message: $"kill -KILL failed with code {killResult.ExitCode}: {killResult.StandardError}");
 
-                    await WaitForProcessGroupExitAsync(game.Process.Id, TimeSpan.FromMilliseconds(ProcessStopTimeoutMilliseconds), CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
+                    await WaitForProcessGroupExitAsync(game.Process.Id,
+                        TimeSpan.FromMilliseconds(ProcessStopTimeoutMilliseconds),
+                        CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
+
                     mode = StopMode.Forced;
                 }
 
@@ -426,11 +510,13 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
         }
     }
 
-    public async Task WriteOptionsAsync(string options, CancellationToken cancellationToken)
+    public async Task WriteAsync(string options, CancellationToken cancellationToken)
     {
         string minecraftDirectory = GetGameDirectory();
         string modpackDirectory = GetModpackDirectory();
+
         GC.KeepAlive(Directory.CreateDirectory(minecraftDirectory));
+
         await WriteOptionsFileAsync(minecraftDirectory, options, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
         // The options apply to the next launch of any kind, and the installed modpack runs in its own directory.
@@ -477,8 +563,7 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
         return text.Length - lineStart > MaximumGameOutputLineLength ? "" : text[lineStart..];
     }
 
-    internal async Task PumpOutputAsync(
-        TextReader reader,
+    internal async Task PumpOutputAsync(TextReader reader,
         TextWriter console,
         Guid? sessionId,
         string stream,
@@ -486,8 +571,7 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
         Action<string>? crashReported = null,
         Action? outputRead = null,
         GameErrorLog? errors = null,
-        CancellationToken cancellationToken = default
-    )
+        CancellationToken cancellationToken = default)
     {
         char[] buffer = new char[4096];
         string pending = "";
@@ -496,13 +580,17 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
 
         try
         {
-            int count = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            int count = await reader.ReadAsync(buffer.AsMemory(), cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false);
 
             while (count > 0)
             {
                 outputRead?.Invoke();
+
                 string text = normalizer.Normalize(buffer.AsSpan(start: 0, count));
+
                 await console.WriteAsync(text).ConfigureAwait(continueOnCapturedContext: false);
+
                 pending += text;
 
                 if (warnings is not null)
@@ -511,9 +599,14 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
                 if (sessionId is { } id && diagnostics is not null)
                 {
                     // Keep enough overlap to redact raw or encoded agent tokens split across reads.
-                    pending = await diagnostics.RedactAsync(id, pending, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+                    pending = await diagnostics.RedactAsync(id, pending, cancellationToken)
+                        .ConfigureAwait(continueOnCapturedContext: false);
+
                     int length = Math.Max(val1: 0, pending.Length - 128);
-                    await diagnostics.WriteOutputAsync(id, stream, pending[..length], cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
+                    await diagnostics.WriteOutputAsync(id, stream, pending[..length], cancellationToken)
+                        .ConfigureAwait(continueOnCapturedContext: false);
+
                     pending = pending[length..];
                 }
                 else
@@ -521,18 +614,24 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
                     pending = "";
                 }
 
-                count = await reader.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+                count = await reader.ReadAsync(buffer.AsMemory(), cancellationToken)
+                    .ConfigureAwait(continueOnCapturedContext: false);
             }
         }
         catch (Exception exception) when (exception is IOException or ObjectDisposedException)
         {
             if (sessionId is { } id)
-                await (diagnostics?.WarnAsync(id, $"Console collection ended: {exception.Message}", cancellationToken) ?? Task.CompletedTask).ConfigureAwait(continueOnCapturedContext: false);
+            {
+                await (diagnostics?.WarnAsync(id, warning: $"Console collection ended: {exception.Message}", cancellationToken)
+                    ?? Task.CompletedTask).ConfigureAwait(continueOnCapturedContext: false);
+            }
         }
         finally
         {
             string remainder = normalizer.Flush();
+
             await console.WriteAsync(remainder).ConfigureAwait(continueOnCapturedContext: false);
+
             pending += remainder;
 
             if (sessionId is { } id)
@@ -550,11 +649,7 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
     private static Uri CreateCurseForgeApiBaseUri()
     {
         string? configuredBaseUrl = Environment.GetEnvironmentVariable(variable: "CURSEFORGE_API_BASE_URL");
-
-        string baseUrl = string.IsNullOrWhiteSpace(configuredBaseUrl)
-            ? DefaultCurseForgeApiBaseUrl
-            : configuredBaseUrl.Trim();
-
+        string baseUrl = string.IsNullOrWhiteSpace(configuredBaseUrl) ? DefaultCurseForgeApiBaseUrl : configuredBaseUrl.Trim();
         bool uniformResourceIdentifierCreated = Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri);
 
         if (!uniformResourceIdentifierCreated || baseUri is null)
@@ -595,9 +690,11 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
 
     private static GameTrackerConnection CreateTrackerConnection(string? expectedName)
     {
-        string descriptorPath = Path.Combine(Path.GetTempPath(), $"void-client-agent-{Guid.NewGuid():N}.port");
+        string descriptorPath = Path.Combine(Path.GetTempPath(), path2: $"void-client-agent-{Guid.NewGuid():N}.port");
 
-        return new GameTrackerConnection(descriptorPath, Convert.ToHexString(RandomNumberGenerator.GetBytes(count: 32)), expectedName);
+        return new GameTrackerConnection(descriptorPath,
+            Convert.ToHexString(RandomNumberGenerator.GetBytes(count: 32)),
+            expectedName);
     }
 
     private static void DeleteDirectoryIfExists(string path)
@@ -619,7 +716,10 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
 
     private static string EncodeAgentArgument(string value)
     {
-        return Convert.ToBase64String(Encoding.UTF8.GetBytes(value)).TrimEnd(trimChar: '=').Replace(oldChar: '+', newChar: '-').Replace(oldChar: '/', newChar: '_');
+        return Convert.ToBase64String(Encoding.UTF8.GetBytes(value))
+            .TrimEnd(trimChar: '=')
+            .Replace(oldChar: '+', newChar: '-')
+            .Replace(oldChar: '/', newChar: '_');
     }
 
     private static int? FindJavaProcessId(int rootProcessId)
@@ -640,14 +740,17 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
             foreach (var (path, name) in processDirectories)
             {
                 int processId = int.Parse(name, CultureInfo.InvariantCulture);
-
                 bool parentProcessFound = TryReadParentProcessId(path, out int parentProcessId);
-                bool processIsNewDescendant = !descendants.Contains(processId) && parentProcessFound && descendants.Contains(parentProcessId);
+
+                bool processIsNewDescendant = !descendants.Contains(processId)
+                    && parentProcessFound
+                    && descendants.Contains(parentProcessId);
 
                 if (!processIsNewDescendant)
                     continue;
 
                 bool descendantAdded = descendants.Add(processId);
+
                 changed = true;
             }
         }
@@ -656,14 +759,15 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
         {
             try
             {
-                string[] arguments = File.ReadAllText($"/proc/{processId}/cmdline").Split(separator: '\0', StringSplitOptions.RemoveEmptyEntries);
+                string[] arguments = File.ReadAllText(path: $"/proc/{processId}/cmdline")
+                    .Split(separator: '\0', StringSplitOptions.RemoveEmptyEntries);
 
                 if (arguments.Any(static argument => Path.GetFileName(argument) is "java" or "java-x86_64"))
                     return processId;
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                Console.Error.WriteLine($"Process {processId} ended during command-line inspection: {exception.Message}");
+                Console.Error.WriteLine(value: $"Process {processId} ended during command-line inspection: {exception.Message}");
             }
         }
 
@@ -686,12 +790,10 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
 
     private static bool HasPortableMinecraftArgument(IEnumerable<string> arguments, string argumentName)
     {
-        return arguments.Any(
-            argument => string.Equals(argument, argumentName, StringComparison.Ordinal) || argument.StartsWith($"{argumentName}=", StringComparison.Ordinal)
-        );
+        return arguments.Any(argument => string.Equals(argument, argumentName, StringComparison.Ordinal) || argument.StartsWith(value: $"{argumentName}=", StringComparison.Ordinal));
     }
 
-    private static async Task IgnoreTaskAsync(Task task)
+    private static async Task IgnoreFailureAsync(Task task)
     {
         await task.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
@@ -702,7 +804,8 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
 
         using CancellationTokenSource linkedSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
 
-        string descriptor = await File.ReadAllTextAsync(game.Tracker.DescriptorPath, linkedSource.Token).ConfigureAwait(continueOnCapturedContext: false);
+        string descriptor = await File.ReadAllTextAsync(game.Tracker.DescriptorPath, linkedSource.Token)
+            .ConfigureAwait(continueOnCapturedContext: false);
 
         if (!int.TryParse(descriptor, NumberStyles.None, CultureInfo.InvariantCulture, out int port) || port is < 1 or > 65535)
             throw new InvalidOperationException(message: "The Minecraft agent published an invalid endpoint");
@@ -711,14 +814,21 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
 
         using var stream = client.GetStream();
 
-        using StreamWriter writer = new(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true) { AutoFlush = true };
+        using StreamWriter writer = new(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true)
+        {
+            AutoFlush = true
+        };
 
         using StreamReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
 
-        await writer.WriteLineAsync($"{game.Tracker.Token}\t{command}".AsMemory(), linkedSource.Token).ConfigureAwait(continueOnCapturedContext: false);
+        await writer.WriteLineAsync($"{game.Tracker.Token}\t{command}".AsMemory(), linkedSource.Token)
+            .ConfigureAwait(continueOnCapturedContext: false);
+
         string? responseJson = await reader.ReadLineAsync(linkedSource.Token).ConfigureAwait(continueOnCapturedContext: false);
 
-        return string.IsNullOrWhiteSpace(responseJson) ? null : JsonSerializer.Deserialize<TrackerResponse>(responseJson, TrackerJsonOptions);
+        return string.IsNullOrWhiteSpace(responseJson)
+            ? null
+            : JsonSerializer.Deserialize<TrackerResponse>(responseJson, TrackerJsonOptions);
     }
 
     private static async Task WriteOptionsFileAsync(string directory, string options, CancellationToken cancellationToken)
@@ -728,7 +838,9 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
 
         try
         {
-            await File.WriteAllTextAsync(temporaryPath, options, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            await File.WriteAllTextAsync(temporaryPath, options, cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false);
+
             File.Move(temporaryPath, destinationPath, overwrite: true);
         }
         finally
@@ -764,10 +876,10 @@ internal sealed partial class GameRuntime(SessionDiagnostics? diagnostics = null
         try
         {
             // PortableMC may merge the game's streams, so warnings are read from both. It prints the game's log entries on its own output.
-            await Task.WhenAll(
-                PumpOutputAsync(process.StandardOutput, Console.Out, sessionId, stream: "stdout", warnings, CrashReported, OutputRead, errors),
-                PumpOutputAsync(process.StandardError, Console.Error, sessionId, stream: "stderr", warnings, CrashReported, OutputRead)
-            ).ConfigureAwait(continueOnCapturedContext: false);
+            await Task
+                .WhenAll(PumpOutputAsync(process.StandardOutput, Console.Out, sessionId, stream: "stdout", warnings, CrashReported, OutputRead, errors),
+                    PumpOutputAsync(process.StandardError, Console.Error, sessionId, stream: "stderr", warnings, CrashReported, OutputRead))
+                .ConfigureAwait(continueOnCapturedContext: false);
         }
         finally
         {

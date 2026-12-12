@@ -14,17 +14,21 @@ namespace Void.Client;
 /// <summary>Owns bounded session evidence independently of the current game lifecycle.</summary>
 internal sealed class SessionDiagnostics
 {
-    private const string InterruptedSessionWarning = "The client was stopped before this session ended, for example because its container ran out of memory";
     private const int ManifestReserveBytes = 256 * 1024;
     private const int MaximumFileBytes = 2 * 1024 * 1024;
+
+    private const string InterruptedSessionWarning = "The client was stopped before this session ended, for example because its container ran out of memory";
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) }
     };
-    private readonly AsyncLock _retentionLock = new();
+
     private readonly DiagnosticsOptions _options;
+    private readonly AsyncLock _retentionLock = new();
     private readonly AsyncLocal<Guid?> _context = new();
     private readonly ConcurrentDictionary<Guid, Session> _sessions = new();
+
     private bool _initialized;
     private long _storedBytes;
 
@@ -41,19 +45,26 @@ internal sealed class SessionDiagnostics
     public async Task<Guid> BeginAsync(string launch, string minecraftDirectory, CancellationToken cancellationToken = default)
     {
         await InitializeAsync(cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
         // Retention always acquires its lock before any session lock. Session operations never acquire it.
-        await PruneAsync((long)_options.MaximumSessionMb * 1024 * 1024, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+        await PruneAsync(long.CreateChecked(_options.MaximumSessionMb) * 1024 * 1024, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
         Guid id = Guid.NewGuid();
 
-        Session session = new(
-            new(id, Limit(launch, maximumCharacters: 1024) ?? "", DateTimeOffset.UtcNow, EndedAt: null, Status: null, LastFailure: null, []),
+        Session session = new(new(id,
+                Limit(launch, maximumCharacters: 1024) ?? "",
+                DateTimeOffset.UtcNow,
+                EndedAt: null,
+                Status: null,
+                LastFailure: null,
+                Warnings: []),
             Path.Combine(_options.Directory, id.ToString()),
-            minecraftDirectory
-        );
+            minecraftDirectory);
 
         using (await session.Lock.LockAsync(cancellationToken))
         {
             bool sessionAdded = _sessions.TryAdd(id, session);
+
             await CollectReportsAsync(session, baseline: true, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
             await SaveManifestAsync(session, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
         }
@@ -93,7 +104,11 @@ internal sealed class SessionDiagnostics
             if (session.Metadata.EndedAt is null)
                 await CollectReportsAsync(session, baseline: false, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
-            session.Metadata = session.Metadata with { EndedAt = session.Metadata.EndedAt ?? DateTimeOffset.UtcNow };
+            session.Metadata = session.Metadata with
+            {
+                EndedAt = session.Metadata.EndedAt ?? DateTimeOffset.UtcNow
+            };
+
             await SaveManifestAsync(session, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
         }
 
@@ -134,10 +149,11 @@ internal sealed class SessionDiagnostics
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                AddWarning(session, $"Some evidence could not be read: {exception.Message}");
+                AddWarning(session, warning: $"Some evidence could not be read: {exception.Message}");
             }
 
-            files[key: "session.json"] = Encoding.UTF8.GetBytes(Redact(session, JsonSerializer.Serialize(session.Metadata, JsonOptions)));
+            files[key: "session.json"] = Encoding.UTF8
+                .GetBytes(Redact(session, JsonSerializer.Serialize(session.Metadata, JsonOptions)));
         }
 
         using MemoryStream output = new();
@@ -146,7 +162,9 @@ internal sealed class SessionDiagnostics
         {
             foreach (var (name, content) in files)
             {
-                using var destination = await archive.CreateEntry(name, CompressionLevel.Fastest).OpenAsync(cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+                using var destination = await archive.CreateEntry(name, CompressionLevel.Fastest)
+                    .OpenAsync(cancellationToken)
+                    .ConfigureAwait(continueOnCapturedContext: false);
 
                 await destination.WriteAsync(content, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
             }
@@ -158,18 +176,31 @@ internal sealed class SessionDiagnostics
     public IDisposable Enter(Guid? id)
     {
         var previous = _context.Value;
+
         _context.Value = id;
 
         return new ContextScope(() => _context.Value = previous);
     }
 
+    public async Task HideAsync(string secret, CancellationToken cancellationToken = default)
+    {
+        if (CurrentSessionId is not { } id || !_sessions.TryGetValue(id, out var session))
+            return;
+
+        using (await session.Lock.LockAsync(cancellationToken))
+            session.Secrets.Add(secret);
+    }
+
     public async Task<IReadOnlyList<DiagnosticSession>> ListAsync(CancellationToken cancellationToken = default)
     {
         await InitializeAsync(cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
         cancellationToken.ThrowIfCancellationRequested();
 
         // Immutable metadata snapshots do not need to wait for a session's file I/O.
-        return [.. _sessions.Values.Select(static session => session.Metadata).OrderByDescending(static session => session.StartedAt)];
+        return [.. _sessions.Values
+            .Select(static session => session.Metadata)
+            .OrderByDescending(static session => session.StartedAt)];
     }
 
     public async Task RecordAsync(GameStatus status, CancellationToken cancellationToken = default)
@@ -183,26 +214,41 @@ internal sealed class SessionDiagnostics
                 return;
 
             var original = status;
+
             status = status with
             {
                 Message = Limit(status.Message),
                 Error = Limit(status.Error),
-                Failure = status.Failure is { } failure ? failure with { Message = Limit(failure.Message) ?? "", StackTrace = Limit(failure.StackTrace, maximumCharacters: 8192) ?? "" } : null,
-                Warnings = [.. status.Warnings.Take(count: 8).Select(static warning => Limit(warning, maximumCharacters: 256) ?? "")]
+                Failure = status.Failure is { } failure
+                    ? failure with
+                    {
+                        Message = Limit(failure.Message) ?? "",
+                        StackTrace = Limit(failure.StackTrace, maximumCharacters: 8192) ?? ""
+                    }
+                    : null,
+                Warnings = [.. status.Warnings
+                    .Take(count: 8)
+                    .Select(static warning => Limit(warning, maximumCharacters: 256) ?? "")]
             };
 
             if (original.Error != status.Error || original.Failure?.StackTrace != status.Failure?.StackTrace)
                 AddWarning(session, warning: "Long failure details were truncated in retained metadata");
 
-            status = JsonSerializer.Deserialize<GameStatus>(Redact(session, JsonSerializer.Serialize(status, JsonOptions)), JsonOptions) ?? status;
-            session.Metadata = session.Metadata with { Status = status, LastFailure = status.Failure ?? session.Metadata.LastFailure };
-            await WriteFileAsync(
-                session,
+            status = JsonSerializer.Deserialize<GameStatus>(Redact(session, JsonSerializer.Serialize(status, JsonOptions)), JsonOptions)
+                ?? status;
+
+            session.Metadata = session.Metadata with
+            {
+                Status = status,
+                LastFailure = status.Failure ?? session.Metadata.LastFailure
+            };
+
+            await WriteFileAsync(session,
                 name: "operations.jsonl",
                 Encoding.UTF8.GetBytes(JsonSerializer.Serialize(status, JsonOptions) + "\n"),
                 append: true,
-                cancellationToken
-            ).ConfigureAwait(continueOnCapturedContext: false);
+                cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
             await SaveManifestAsync(session, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
         }
     }
@@ -216,15 +262,6 @@ internal sealed class SessionDiagnostics
             return Redact(session, value);
     }
 
-    public async Task RegisterSecretAsync(string secret, CancellationToken cancellationToken = default)
-    {
-        if (CurrentSessionId is not { } id || !_sessions.TryGetValue(id, out var session))
-            return;
-
-        using (await session.Lock.LockAsync(cancellationToken))
-            session.Secrets.Add(secret);
-    }
-
     public async Task SaveScreenshotAsync(Guid id, long operationId, byte[] screenshot, CancellationToken cancellationToken = default)
     {
         if (!_sessions.TryGetValue(id, out var session))
@@ -235,7 +272,7 @@ internal sealed class SessionDiagnostics
             if (!_sessions.ContainsKey(id))
                 return;
 
-            await WriteFileAsync(session, $"failure-{operationId}.png", screenshot, append: false, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            await WriteFileAsync(session, name: $"failure-{operationId}.png", screenshot, append: false, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
             await SaveManifestAsync(session, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
         }
     }
@@ -251,6 +288,7 @@ internal sealed class SessionDiagnostics
                 return;
 
             AddWarning(session, warning);
+
             await SaveManifestAsync(session, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
         }
     }
@@ -265,7 +303,11 @@ internal sealed class SessionDiagnostics
             if (!_sessions.ContainsKey(id))
                 return;
 
-            await WriteFileAsync(session, $"console-{stream}.log", Encoding.UTF8.GetBytes(Redact(session, text)), append: true, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            await WriteFileAsync(session,
+                name: $"console-{stream}.log",
+                Encoding.UTF8.GetBytes(Redact(session, text)),
+                append: true,
+                cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
         }
     }
 
@@ -274,7 +316,12 @@ internal sealed class SessionDiagnostics
         warning = Limit(warning, maximumCharacters: 256) ?? "";
 
         if (session.Metadata.Warnings.Count < 64 && !session.Metadata.Warnings.Contains(warning))
-            session.Metadata = session.Metadata with { Warnings = [.. session.Metadata.Warnings, warning] };
+        {
+            session.Metadata = session.Metadata with
+            {
+                Warnings = [.. session.Metadata.Warnings, warning]
+            };
+        }
     }
 
     private static bool IsLink(string path)
@@ -289,15 +336,21 @@ internal sealed class SessionDiagnostics
 
     private static async Task<byte[]> ReadTailAsync(string path, int maximumBytes, CancellationToken cancellationToken)
     {
-        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, bufferSize: 81920, useAsync: true);
+        using FileStream stream = new(path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete,
+            bufferSize: 81920,
+            useAsync: true);
 
         long streamPosition = stream.Seek(Math.Max(val1: 0, stream.Length - maximumBytes), SeekOrigin.Begin);
-        byte[] bytes = new byte[(int)Math.Min(maximumBytes, stream.Length)];
+        byte[] bytes = new byte[int.CreateTruncating(Math.Min(maximumBytes, stream.Length))];
         int count = 0;
 
         while (count < bytes.Length)
         {
-            int read = await stream.ReadAsync(bytes.AsMemory(count), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            int read = await stream.ReadAsync(bytes.AsMemory(count), cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false);
 
             if (read == 0)
                 break;
@@ -335,6 +388,7 @@ internal sealed class SessionDiagnostics
             foreach (string? directoryName in new[] { "", "logs", "debug", "crash-reports" })
             {
                 cancellationToken.ThrowIfCancellationRequested();
+
                 string directory = Path.Combine(session.MinecraftDirectory, directoryName);
 
                 if (!Directory.Exists(directory) || IsLink(session.MinecraftDirectory) || IsLink(directory))
@@ -343,21 +397,21 @@ internal sealed class SessionDiagnostics
                 foreach (string file in Directory.EnumerateFiles(directory))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    string name = Path.GetFileName(file);
 
+                    string name = Path.GetFileName(file);
                     bool isLogEvidence = directoryName == "logs" && name is "latest.log" or "debug.log";
 
                     bool isDisconnectEvidence = directoryName == "debug"
-                                               && name.StartsWith(value: "disconnect-", StringComparison.Ordinal)
-                                               && name.EndsWith(value: ".txt", StringComparison.Ordinal);
+                        && name.StartsWith(value: "disconnect-", StringComparison.Ordinal)
+                        && name.EndsWith(value: ".txt", StringComparison.Ordinal);
 
                     bool isCrashEvidence = directoryName == "crash-reports"
-                                          && name.StartsWith(value: "crash-", StringComparison.Ordinal)
-                                          && name.EndsWith(value: ".txt", StringComparison.Ordinal);
+                        && name.StartsWith(value: "crash-", StringComparison.Ordinal)
+                        && name.EndsWith(value: ".txt", StringComparison.Ordinal);
 
                     bool isJavaErrorEvidence = directoryName.Length is 0
-                                              && name.StartsWith(value: "hs_err_pid", StringComparison.Ordinal)
-                                              && name.EndsWith(value: ".log", StringComparison.Ordinal);
+                        && name.StartsWith(value: "hs_err_pid", StringComparison.Ordinal)
+                        && name.EndsWith(value: ".log", StringComparison.Ordinal);
 
                     if (IsLink(file) || !(isLogEvidence || isDisconnectEvidence || isCrashEvidence || isJavaErrorEvidence))
                         continue;
@@ -376,22 +430,24 @@ internal sealed class SessionDiagnostics
                         continue;
 
                     if (information.Length > MaximumFileBytes)
-                        AddWarning(session, $"Truncated {Path.Join(directoryName, name)} to its last {MaximumFileBytes} bytes");
+                    {
+                        AddWarning(session,
+                            warning: $"Truncated {Path.Join(directoryName, name)} to its last {MaximumFileBytes} bytes");
+                    }
 
                     byte[] content = await ReadTailAsync(file, MaximumFileBytes, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-                    await WriteFileAsync(
-                        session,
+
+                    await WriteFileAsync(session,
                         directoryName.Length is 0 ? name : $"{directoryName}-{name}",
                         Encoding.UTF8.GetBytes(Redact(session, Encoding.UTF8.GetString(content))),
                         append: false,
-                        cancellationToken
-                    ).ConfigureAwait(continueOnCapturedContext: false);
+                        cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
                 }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            AddWarning(session, $"Report collection failed: {exception.Message}");
+            AddWarning(session, warning: $"Report collection failed: {exception.Message}");
         }
     }
 
@@ -423,7 +479,9 @@ internal sealed class SessionDiagnostics
                             if (IsLink(manifest))
                                 continue;
 
-                            var metadata = JsonSerializer.Deserialize<DiagnosticSession>(await File.ReadAllTextAsync(manifest, cancellationToken).ConfigureAwait(continueOnCapturedContext: false), JsonOptions);
+                            var metadata = JsonSerializer.Deserialize<DiagnosticSession>(await File.ReadAllTextAsync(manifest, cancellationToken)
+                                .ConfigureAwait(continueOnCapturedContext: false),
+                                JsonOptions);
 
                             if (metadata is null || metadata.SessionId != id)
                                 continue;
@@ -434,7 +492,9 @@ internal sealed class SessionDiagnostics
                             foreach (string? file in Directory.EnumerateFiles(directory).Where(static file => !IsLink(file)))
                             {
                                 cancellationToken.ThrowIfCancellationRequested();
+
                                 FileInfo fileInformation = new(file);
+
                                 session.FileSizes[Path.GetFileName(file)] = fileInformation.Length;
 
                                 if (fileInformation.LastWriteTimeUtc > lastWrittenAt)
@@ -445,7 +505,11 @@ internal sealed class SessionDiagnostics
                             // stops when that happened.
                             if (metadata.EndedAt is null)
                             {
-                                session.Metadata = metadata with { EndedAt = lastWrittenAt };
+                                session.Metadata = metadata with
+                                {
+                                    EndedAt = lastWrittenAt
+                                };
+
                                 AddWarning(session, InterruptedSessionWarning);
                             }
 
@@ -456,14 +520,18 @@ internal sealed class SessionDiagnostics
                         }
                         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
                         {
-                            await Console.Error.WriteLineAsync($"Could not load diagnostic session {id}: {exception.Message}").ConfigureAwait(continueOnCapturedContext: false);
+                            await Console.Error
+                                .WriteLineAsync(value: $"Could not load diagnostic session {id}: {exception.Message}")
+                                .ConfigureAwait(continueOnCapturedContext: false);
                         }
                     }
                 }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                await Console.Error.WriteLineAsync($"Could not load diagnostic history: {exception.Message}").ConfigureAwait(continueOnCapturedContext: false);
+                await Console.Error
+                    .WriteLineAsync(value: $"Could not load diagnostic history: {exception.Message}")
+                    .ConfigureAwait(continueOnCapturedContext: false);
             }
 
             Volatile.Write(ref _initialized, value: true);
@@ -476,12 +544,15 @@ internal sealed class SessionDiagnostics
     {
         using (await _retentionLock.LockAsync(cancellationToken))
         {
-            foreach (var session in _sessions.Values.Where(static session => session.Metadata.EndedAt is not null).OrderBy(static session => session.Metadata.StartedAt).ToArray())
+            foreach (var session in _sessions.Values
+                .Where(static session => session.Metadata.EndedAt is not null)
+                .OrderBy(static session => session.Metadata.StartedAt)
+                .ToArray())
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
                 bool retentionWithinLimits = _sessions.Count <= _options.MaximumSessions
-                                            && Volatile.Read(ref _storedBytes) + reserveBytes <= (long)_options.MaximumTotalMb * 1024 * 1024;
+                    && Volatile.Read(ref _storedBytes) + reserveBytes <= long.CreateChecked(_options.MaximumTotalMb) * 1024 * 1024;
 
                 if (retentionWithinLimits)
                     break;
@@ -496,9 +567,12 @@ internal sealed class SessionDiagnostics
                             {
                                 cancellationToken.ThrowIfCancellationRequested();
                                 File.Delete(file);
+
                                 long removedBytes = session.FileSizes.GetValueOrDefault(Path.GetFileName(file));
                                 bool fileSizeRemoved = session.FileSizes.Remove(Path.GetFileName(file));
+
                                 session.StoredBytes -= removedBytes;
+
                                 AddStoredBytes(-removedBytes);
                             }
                         }
@@ -514,7 +588,7 @@ internal sealed class SessionDiagnostics
                     }
                     catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                     {
-                        AddWarning(session, $"Could not expire session: {exception.Message}");
+                        AddWarning(session, warning: $"Could not expire session: {exception.Message}");
                     }
                 }
             }
@@ -526,9 +600,10 @@ internal sealed class SessionDiagnostics
         while (!cancellationToken.IsCancellationRequested)
         {
             cancellationToken.ThrowIfCancellationRequested();
+
             long total = Volatile.Read(ref _storedBytes);
 
-            if (total + bytes > ((long)_options.MaximumTotalMb * 1024 * 1024) - manifestReserve)
+            if (total + bytes > (long.CreateChecked(_options.MaximumTotalMb) * 1024 * 1024) - manifestReserve)
                 return false;
 
             if (Interlocked.CompareExchange(ref _storedBytes, total + bytes, total) == total)
@@ -540,18 +615,17 @@ internal sealed class SessionDiagnostics
 
     private Task SaveManifestAsync(Session session, CancellationToken cancellationToken)
     {
-        return WriteFileAsync(
-        session,
-        name: "session.json",
-        Encoding.UTF8.GetBytes(Redact(session, JsonSerializer.Serialize(session.Metadata, JsonOptions))),
-        append: false,
-        cancellationToken
-    );
+        return WriteFileAsync(session,
+            name: "session.json",
+            Encoding.UTF8.GetBytes(Redact(session, JsonSerializer.Serialize(session.Metadata, JsonOptions))),
+            append: false,
+            cancellationToken);
     }
 
     private async Task WriteFileAsync(Session session, string name, byte[] bytes, bool append, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+
         long reservedBytes = 0;
         string path = Path.Combine(session.Directory, name);
         long originalLength = session.FileSizes.GetValueOrDefault(name);
@@ -565,7 +639,7 @@ internal sealed class SessionDiagnostics
 
             if (bytes.Length > MaximumFileBytes)
             {
-                AddWarning(session, $"Omitted or truncated {name}: diagnostic file size limit");
+                AddWarning(session, warning: $"Omitted or truncated {name}: diagnostic file size limit");
 
                 if (!append)
                     return;
@@ -576,20 +650,25 @@ internal sealed class SessionDiagnostics
             if (append && originalLength + bytes.Length > MaximumFileBytes && File.Exists(path))
             {
                 string previousName = $"previous-{name}";
+
                 File.Move(path, Path.Combine(session.Directory, previousName), overwrite: true);
+
                 long removedBytes = session.FileSizes.GetValueOrDefault(previousName);
+
                 session.FileSizes[previousName] = originalLength;
                 session.FileSizes[name] = 0;
                 session.StoredBytes -= removedBytes;
+
                 AddStoredBytes(-removedBytes);
+
                 originalLength = 0;
-                AddWarning(session, $"Older {name} output was rotated; only recent output is retained");
+
+                AddWarning(session, warning: $"Older {name} output was rotated; only recent output is retained");
             }
 
             long additionalBytes = append ? bytes.Length : Math.Max(val1: 0, bytes.Length - originalLength);
             int reserve = name == "session.json" ? 0 : ManifestReserveBytes;
-
-            bool sessionLimitExceeded = session.StoredBytes + additionalBytes > ((long)_options.MaximumSessionMb * 1024 * 1024) - reserve;
+            bool sessionLimitExceeded = session.StoredBytes + additionalBytes > (long.CreateChecked(_options.MaximumSessionMb) * 1024 * 1024) - reserve;
             bool storageReserved = !sessionLimitExceeded && Reserve(additionalBytes, reserve, cancellationToken);
 
             if (!storageReserved)
@@ -601,13 +680,18 @@ internal sealed class SessionDiagnostics
 
             reservedBytes = additionalBytes;
 
-            using FileStream stream = new(path, append ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.Read, bufferSize: 81920, useAsync: true);
+            using FileStream stream = new(path,
+                append ? FileMode.Append : FileMode.Create,
+                FileAccess.Write,
+                FileShare.Read,
+                bufferSize: 81920,
+                useAsync: true);
 
             await stream.WriteAsync(bytes, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            AddWarning(session, $"Could not store {name}: {exception.Message}");
+            AddWarning(session, warning: $"Could not store {name}: {exception.Message}");
         }
         finally
         {
@@ -620,12 +704,14 @@ internal sealed class SessionDiagnostics
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                AddWarning(session, $"Could not measure {name}: {exception.Message}");
+                AddWarning(session, warning: $"Could not measure {name}: {exception.Message}");
             }
 
             long difference = actualLength - originalLength;
+
             session.FileSizes[name] = actualLength;
             session.StoredBytes += difference;
+
             AddStoredBytes(difference - reservedBytes);
         }
     }
@@ -642,17 +728,24 @@ internal sealed class SessionDiagnostics
 
     private sealed class Session(DiagnosticSession metadata, string directory, string minecraftDirectory)
     {
+        // Guards the session while its files are captured or its metadata changes.
         public AsyncLock Lock { get; } = new();
         public string Directory { get; } = directory;
-        public string MinecraftDirectory { get; } = minecraftDirectory;
         public Dictionary<string, long> FileSizes { get; } = [];
+        public string MinecraftDirectory { get; } = minecraftDirectory;
+
+        // The game files as they were when the session began, to find the ones that changed.
+        public Dictionary<string, FileFingerprint> Baseline { get; } = [];
+
+        // Values, such as tokens, that are redacted from every saved file.
+        public List<string> Secrets { get; } = [];
+
         public DiagnosticSession Metadata
         {
             get => Volatile.Read(ref field);
             set => Volatile.Write(ref field, value);
         } = metadata;
-        public Dictionary<string, FileFingerprint> Baseline { get; } = [];
-        public List<string> Secrets { get; } = [];
+
         public long StoredBytes { get; set; }
     }
 }
