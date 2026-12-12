@@ -5,9 +5,10 @@ using Void.Minecraft.Network;
 namespace Void.IntegrationTests.Generators.Sources;
 
 /// <summary>
-/// Generates a test class of every connection test family for every server type and protocol version, from the oldest to the latest one the
-/// proxy supports, such as <c>PaperDirectConnectionTests_1_12_1</c> and <c>ForgeDirectConnectionTests_1_12_1</c>. Each class runs in a test
-/// collection of its server type and protocol version, whose fixture holds the servers, proxy and games the collection's classes share.
+/// Generates a test class of every connection test family for every server type and protocol version it can play, from its first one to the
+/// latest one the proxy supports, such as <c>PaperDirectConnectionTests_1_12_1</c> and <c>ForgeDirectConnectionTests_1_12_1</c>. Each class
+/// runs in a test collection of its server type and protocol version, whose fixture holds the servers, proxy and games the collection's
+/// classes share.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class ConnectionTestsGenerator : IIncrementalGenerator
@@ -21,9 +22,23 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
     /// </summary>
     private static readonly ServerType[] ServerTypes =
     [
-        new(Name: "Paper", IsModded: false),
-        new(Name: "Forge", IsModded: true),
-        new(Name: "NeoForge", IsModded: true)
+        new(Name: "Paper", IsModded: false, FirstVersion: ProtocolVersion.Oldest, MissingVersions: []),
+
+        // Forge never released a build for these versions. Each was replaced by the next release within weeks.
+        new(Name: "Forge", IsModded: true, FirstVersion: ProtocolVersion.Oldest, MissingVersions:
+        [
+            ProtocolVersion.MINECRAFT_1_9_1,
+            ProtocolVersion.MINECRAFT_1_9_2,
+            ProtocolVersion.MINECRAFT_1_13,
+            ProtocolVersion.MINECRAFT_1_13_1,
+            ProtocolVersion.MINECRAFT_1_14,
+            ProtocolVersion.MINECRAFT_1_14_1,
+            ProtocolVersion.MINECRAFT_1_16,
+            ProtocolVersion.MINECRAFT_1_17
+        ]),
+
+        // NeoForge started with Minecraft 1.20.1.
+        new(Name: "NeoForge", IsModded: true, FirstVersion: ProtocolVersion.MINECRAFT_1_20, MissingVersions: [])
     ];
 
     private static readonly Family[] Families =
@@ -130,8 +145,17 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
         )
     ];
 
-    /// <summary>The key of every protocol version, its first release such as <c>1_7_6</c>, as in <see cref="ProtocolVersion.MINECRAFT_1_7_6"/>.</summary>
-    private static IEnumerable<string> ProtocolVersionKeys => ProtocolVersion.Range(ProtocolVersion.Oldest, ProtocolVersion.Latest).Select(version => version.FirstRelease.ToString().Replace('.', '_'));
+    /// <summary>
+    /// The key of every protocol version that the server type can play, its first release such as <c>1_7_6</c>, as in
+    /// <see cref="ProtocolVersion.MINECRAFT_1_7_6"/>. Versions after the last one known here are always included, so a new Minecraft release
+    /// gets its collections before the server type has a build for it.
+    /// </summary>
+    private static IEnumerable<string> GetProtocolVersionKeys(ServerType serverType)
+    {
+        return ProtocolVersion.Range(serverType.FirstVersion, ProtocolVersion.Latest)
+            .Where(version => !serverType.MissingVersions.Contains(version))
+            .Select(version => version.FirstRelease.ToString().Replace('.', '_'));
+    }
 
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
@@ -157,7 +181,7 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
 
         foreach (var serverType in ServerTypes)
         {
-            foreach (var key in ProtocolVersionKeys)
+            foreach (var key in GetProtocolVersionKeys(serverType))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -190,7 +214,7 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
         {
             var methodName = string.Format(family.MethodNameFormat, serverType.Name);
 
-            foreach (var key in ProtocolVersionKeys)
+            foreach (var key in GetProtocolVersionKeys(serverType))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -223,7 +247,9 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
     }
 
     /// <param name="Name">The server type's name, which prefixes its collections and test classes, and names its mod loader when it's modded.</param>
-    private sealed record ServerType(string Name, bool IsModded);
+    /// <param name="FirstVersion">The oldest protocol version the server type has a build for.</param>
+    /// <param name="MissingVersions">Protocol versions after the first one that the server type never released a build for.</param>
+    private sealed record ServerType(string Name, bool IsModded, ProtocolVersion FirstVersion, ProtocolVersion[] MissingVersions);
 
     /// <param name="Name">The family's class name without its server type prefix and protocol version suffix.</param>
     /// <param name="BaseClassName">The test base the family's classes derive from, which takes the collection's fixture.</param>

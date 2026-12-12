@@ -189,8 +189,7 @@ jobs:
 
           # A collection starts its servers, proxy and games once for all of its tests, so its tests share a shard. A connection test
           # class such as ForgeProxiedPlayerTests_1_12_2 belongs to its server type and protocol version's collection, and any other
-          # class is a collection of its own. Weights are a collection's median minutes times ten in CI, by era. Forge has no build for
-          # the versions below, and NeoForge none before Minecraft 1.20.1, so those collections only skip.
+          # class is a collection of its own. Weights are a collection's median minutes times ten in CI, by era.
           paper_weight=49
           paper_1_16_weight=53
           forge_weight=37
@@ -201,9 +200,7 @@ jobs:
           neoforge_1_20_weight=86
           neoforge_1_21_weight=66
           neoforge_26_weight=57
-          skipped_weight=3
           other_weight=5
-          forge_skipped_versions=" 1_9_1 1_9_2 1_13 1_13_1 1_14 1_14_1 1_16 1_17 "
 
           collections_file="$assignment_dir/collections.tsv"
           groups_file="$assignment_dir/groups.tsv"
@@ -231,9 +228,7 @@ jobs:
                   fi
                   ;;
                 Forge)
-                  if [[ $forge_skipped_versions == *" $version "* ]]; then
-                    weight=$skipped_weight
-                  elif [ "$major" -gt 1 ]; then
+                  if [ "$major" -gt 1 ]; then
                     weight=$forge_26_weight
                   elif [ "$minor" -lt 13 ]; then
                     weight=$forge_weight
@@ -248,8 +243,6 @@ jobs:
                 NeoForge)
                   if [ "$major" -gt 1 ]; then
                     weight=$neoforge_26_weight
-                  elif [ "$minor" -lt 20 ]; then
-                    weight=$skipped_weight
                   elif [ "$minor" -lt 21 ]; then
                     weight=$neoforge_1_20_weight
                   else
