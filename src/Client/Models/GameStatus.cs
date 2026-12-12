@@ -8,8 +8,7 @@ namespace Void.Client.Models;
 /// Immutable coordinator snapshot. The operation id lets callers distinguish completion of their accepted
 /// command from a later command issued by another caller.
 /// </summary>
-internal sealed record GameStatus(
-    GameState State,
+internal sealed record GameStatus(GameState State,
     [property: JsonPropertyName("operationId")] long OperationId,
     string? Operation,
     OperationState OperationState,
@@ -22,5 +21,4 @@ internal sealed record GameStatus(
     IReadOnlyList<string> Warnings,
     DateTimeOffset UpdatedAt,
     [property: JsonPropertyName("sessionId")] Guid? SessionId = null,
-    GameDisconnect? Disconnect = null
-);
+    GameDisconnect? Disconnect = null);

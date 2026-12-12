@@ -1,14 +1,10 @@
-using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 
 using Void.Client.Failures;
 using Void.Client.Models;
@@ -28,7 +24,8 @@ internal sealed partial class GameRuntime
 
         try
         {
-            await ipv4Client.ConnectAsync(IPAddress.Loopback, port, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            await ipv4Client.ConnectAsync(IPAddress.Loopback, port, cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false);
 
             return ipv4Client;
         }
@@ -47,7 +44,8 @@ internal sealed partial class GameRuntime
 
         try
         {
-            await ipv6Client.ConnectAsync(IPAddress.IPv6Loopback, port, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            await ipv6Client.ConnectAsync(IPAddress.IPv6Loopback, port, cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false);
 
             return ipv6Client;
         }
@@ -62,22 +60,21 @@ internal sealed partial class GameRuntime
     /// <summary>
     /// Copies <paramref name="source" /> to <paramref name="destination" /> and returns the SHA-1 of the copied bytes as hexadecimal.
     /// </summary>
-    [SuppressMessage(
-        "Security",
-        "CA5350:Do Not Use Weak Cryptographic Algorithms",
-        Justification = "CurseForge publishes SHA-1 hashes for file integrity checks"
-    )]
     internal static async Task<string> CopyWithSha1Async(Stream source, Stream destination, CancellationToken cancellationToken)
     {
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA1);
 
         byte[] buffer = new byte[81920];
+
         int read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
         while (read > 0)
         {
             hash.AppendData(buffer, offset: 0, read);
-            await destination.WriteAsync(buffer.AsMemory(start: 0, read), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
+            await destination.WriteAsync(buffer.AsMemory(start: 0, read), cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false);
+
             read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
         }
 
@@ -94,7 +91,8 @@ internal sealed partial class GameRuntime
 
         if (!string.IsNullOrWhiteSpace(downloadUrl))
         {
-            string escapedDownloadUrl = downloadUrl.Replace(oldValue: "[", newValue: "%5B", StringComparison.Ordinal).Replace(oldValue: "]", newValue: "%5D", StringComparison.Ordinal);
+            string escapedDownloadUrl = downloadUrl.Replace(oldValue: "[", newValue: "%5B", StringComparison.Ordinal)
+                .Replace(oldValue: "]", newValue: "%5D", StringComparison.Ordinal);
 
             if (Uri.TryCreate(escapedDownloadUrl, UriKind.Absolute, out var metadataUri))
                 candidates.Add(metadataUri);
@@ -104,14 +102,11 @@ internal sealed partial class GameRuntime
 
         // The CDN stores files with ids of seven or more digits under the first four digits and the remaining digits.
         if (fileIdText.Length >= 7)
-            candidates.Add(new Uri($"{CurseForgeCdnUrl}/files/{fileIdText[..4]}/{fileIdText[4..]}/{Uri.EscapeDataString(fileName)}", UriKind.Absolute));
+            candidates.Add(new Uri(uriString: $"{CurseForgeCdnUrl}/files/{fileIdText[..4]}/{fileIdText[4..]}/{Uri.EscapeDataString(fileName)}", UriKind.Absolute));
 
-        candidates.Add(
-            new Uri(
-                string.Create(CultureInfo.InvariantCulture, $"{CurseForgeWebsiteUrl}/api/v1/mods/{modId}/files/{fileId}/download"),
-                UriKind.Absolute
-            )
-        );
+        candidates.Add(new Uri(string.Create(CultureInfo.InvariantCulture,
+                handler: $"{CurseForgeWebsiteUrl}/api/v1/mods/{modId}/files/{fileId}/download"),
+            UriKind.Absolute));
 
         return candidates;
     }
@@ -122,15 +117,13 @@ internal sealed partial class GameRuntime
     /// hash matches, so several large files can download at once without being held in memory, and nothing partial is left behind. Candidates
     /// that failed transiently are tried again a few times, while ones that refused the file or served other content are not.
     /// </summary>
-    internal static async Task<CurseForgeDownloadResult> DownloadCurseForgeFileAsync(
-        HttpClient httpClient,
+    internal static async Task<CurseForgeDownloadResult> DownloadCurseForgeFileAsync(HttpClient httpClient,
         IReadOnlyList<Uri> candidates,
         string? expectedSha1,
         string apiKey,
         string destinationPath,
         TimeSpan retryDelay,
-        CancellationToken cancellationToken
-    )
+        CancellationToken cancellationToken)
     {
         CandidateFailure?[] failures = new CandidateFailure?[candidates.Count];
         List<int> pending = [.. Enumerable.Range(start: 0, candidates.Count)];
@@ -142,19 +135,28 @@ internal sealed partial class GameRuntime
             {
                 if (round > 1)
                 {
-                    await Console.Error.WriteLineAsync($"Download of {Path.GetFileName(destinationPath)} failed transiently; attempt {round}/{UpstreamRequestAttempts}").ConfigureAwait(continueOnCapturedContext: false);
-                    await Task.Delay(retryDelay * (round - 1), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+                    await Console.Error
+                        .WriteLineAsync(value: $"Download of {Path.GetFileName(destinationPath)} failed transiently; attempt {round}/{UpstreamRequestAttempts}")
+                        .ConfigureAwait(continueOnCapturedContext: false);
+
+                    await Task.Delay(retryDelay * (round - 1), cancellationToken)
+                        .ConfigureAwait(continueOnCapturedContext: false);
                 }
 
                 foreach (int index in pending)
                 {
-                    failures[index] = await TryDownloadCurseForgeCandidateAsync(httpClient, candidates[index], expectedSha1, apiKey, temporaryPath, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+                    failures[index] = await TryDownloadCurseForgeCandidateAsync(httpClient,
+                        candidates[index],
+                        expectedSha1,
+                        apiKey,
+                        temporaryPath,
+                        cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
                     if (failures[index] is null)
                     {
                         File.Move(temporaryPath, destinationPath, overwrite: true);
 
-                        return new CurseForgeDownloadResult(Downloaded: true, DescribeFailures(failures), Transient: false);
+                        return new CurseForgeDownloadResult(Downloaded: true, Describe(failures), Transient: false);
                     }
                 }
 
@@ -163,7 +165,7 @@ internal sealed partial class GameRuntime
 
             bool transient = pending.Count is not 0;
 
-            return new CurseForgeDownloadResult(Downloaded: false, DescribeFailures(failures), transient);
+            return new CurseForgeDownloadResult(Downloaded: false, Describe(failures), transient);
         }
         finally
         {
@@ -179,9 +181,12 @@ internal sealed partial class GameRuntime
         if (string.IsNullOrWhiteSpace(configured))
             return DefaultCurseForgeParallelDownloads;
 
-        bool valid = int.TryParse(configured.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int parallelDownloads) && parallelDownloads > 0;
+        bool valid = int.TryParse(configured.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int parallelDownloads)
+            && parallelDownloads > 0;
 
-        return valid ? parallelDownloads : throw new InvalidOperationException(message: "CURSEFORGE_PARALLEL_DOWNLOADS must be a positive integer");
+        return valid
+            ? parallelDownloads
+            : throw new InvalidOperationException(message: "CURSEFORGE_PARALLEL_DOWNLOADS must be a positive integer");
     }
 
     internal static string? GetCurseForgeSha1(IReadOnlyList<CurseForgeFileHash>? hashes)
@@ -194,7 +199,8 @@ internal sealed partial class GameRuntime
     /// </summary>
     internal static bool IsExpectedSha1(string actualSha1, string? expectedSha1)
     {
-        return string.IsNullOrWhiteSpace(expectedSha1) || actualSha1.Equals(expectedSha1.Trim(), StringComparison.OrdinalIgnoreCase);
+        return string.IsNullOrWhiteSpace(expectedSha1)
+            || actualSha1.Equals(expectedSha1.Trim(), StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Tells whether a modpack file is already in place, which only its published SHA-1 can confirm.</summary>
@@ -230,8 +236,7 @@ internal sealed partial class GameRuntime
         };
     }
 
-    internal static async Task<string> PrepareCurseForgeAsync(
-        HttpClient httpClient,
+    internal static async Task<string> PrepareCurseForgeAsync(HttpClient httpClient,
         string slug,
         int fileId,
         string curseForgeApiKey,
@@ -239,8 +244,7 @@ internal sealed partial class GameRuntime
         int parallelDownloads,
         string minecraftDirectory,
         TimeSpan retryDelay,
-        CancellationToken cancellationToken
-    )
+        CancellationToken cancellationToken)
     {
         try
         {
@@ -249,24 +253,34 @@ internal sealed partial class GameRuntime
             string markerFile = Path.Combine(minecraftDirectory, CurseForgeMarkerFileName);
             string versionFile = Path.Combine(minecraftDirectory, CurseForgeVersionFileName);
             string marker = $"{slug} {fileId}";
-            string existingMarker = File.Exists(markerFile) ? (await File.ReadAllTextAsync(markerFile, cancellationToken).ConfigureAwait(continueOnCapturedContext: false)).Trim() : "";
+
+            string savedMarker = File.Exists(markerFile)
+                ? await File.ReadAllTextAsync(markerFile, cancellationToken).ConfigureAwait(continueOnCapturedContext: false)
+                : "";
+
             string portablemcVersion;
 
-            await Console.Error.WriteLineAsync($"Starting CurseForge modpack '{slug}' file '{fileId}'").ConfigureAwait(continueOnCapturedContext: false);
+            await Console.Error
+                .WriteLineAsync(value: $"Starting CurseForge modpack '{slug}' file '{fileId}'")
+                .ConfigureAwait(continueOnCapturedContext: false);
 
-            if (existingMarker == marker)
+            if (savedMarker.Trim() == marker)
             {
                 if (!File.Exists(versionFile))
-                    throw new InvalidOperationException($"PortableMC version cache file is missing: {versionFile}");
+                    throw new InvalidOperationException(message: $"PortableMC version cache file is missing: {versionFile}");
 
-                portablemcVersion = (await File.ReadAllTextAsync(versionFile, cancellationToken).ConfigureAwait(continueOnCapturedContext: false)).Trim();
+                string cachedVersion = await File.ReadAllTextAsync(versionFile, cancellationToken)
+                    .ConfigureAwait(continueOnCapturedContext: false);
 
-                await Console.Error.WriteLineAsync($"Using existing installation in {minecraftDirectory}").ConfigureAwait(continueOnCapturedContext: false);
+                portablemcVersion = cachedVersion.Trim();
+
+                await Console.Error
+                    .WriteLineAsync(value: $"Using existing installation in {minecraftDirectory}")
+                    .ConfigureAwait(continueOnCapturedContext: false);
             }
             else
             {
-                portablemcVersion = await InstallModpack(
-                    httpClient,
+                portablemcVersion = await InstallModpack(httpClient,
                     slug,
                     fileId,
                     curseForgeApiKey,
@@ -274,13 +288,17 @@ internal sealed partial class GameRuntime
                     parallelDownloads,
                     minecraftDirectory,
                     retryDelay,
-                    cancellationToken
-                ).ConfigureAwait(continueOnCapturedContext: false);
+                    cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
-                await File.WriteAllTextAsync(versionFile, portablemcVersion, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-                await File.WriteAllTextAsync(markerFile, marker, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+                await File.WriteAllTextAsync(versionFile, portablemcVersion, cancellationToken)
+                    .ConfigureAwait(continueOnCapturedContext: false);
 
-                await Console.Error.WriteLineAsync(value: "Installation marker updated").ConfigureAwait(continueOnCapturedContext: false);
+                await File.WriteAllTextAsync(markerFile, marker, cancellationToken)
+                    .ConfigureAwait(continueOnCapturedContext: false);
+
+                await Console.Error
+                    .WriteLineAsync(value: "Installation marker updated")
+                    .ConfigureAwait(continueOnCapturedContext: false);
             }
 
             return portablemcVersion;
@@ -324,7 +342,9 @@ internal sealed partial class GameRuntime
         foreach (string relativePath in previous)
         {
             string path = Path.GetFullPath(Path.Combine(directory, relativePath));
-            bool inSubdirectory = relativePath.Contains(value: '/', StringComparison.Ordinal) && path.StartsWith(directory, StringComparison.Ordinal);
+
+            bool inSubdirectory = relativePath.Contains(value: '/', StringComparison.Ordinal)
+                && path.StartsWith(directory, StringComparison.Ordinal);
 
             if (inSubdirectory && !kept.Contains(relativePath))
                 File.Delete(path);
@@ -335,13 +355,11 @@ internal sealed partial class GameRuntime
     /// Runs every file in the image's preparation directory in name order once Minecraft and its mod loader are installed, so an image
     /// built on the client can add files for the exact Minecraft version. A script that fails fails the start, and the rest don't run.
     /// </summary>
-    internal async Task RunPreparationScriptsAsync(
-        string scriptsDirectory,
+    internal async Task RunPreparationScriptsAsync(string scriptsDirectory,
         string minecraftDirectory,
         string portableMinecraftVersion,
         string minecraftVersion,
-        CancellationToken cancellationToken
-    )
+        CancellationToken cancellationToken)
     {
         if (!Directory.Exists(scriptsDirectory))
             return;
@@ -353,36 +371,46 @@ internal sealed partial class GameRuntime
         foreach (string scriptPath in Directory.EnumerateFiles(scriptsDirectory).Order(StringComparer.Ordinal))
         {
             string scriptName = Path.GetFileName(scriptPath);
-            var startInformation = CreateProcessStartInformation(scriptPath, []);
+            var startInformation = CreateProcessStartInformation(scriptPath, arguments: []);
+
             startInformation.Environment[key: "MINECRAFT_DIRECTORY"] = minecraftDirectory;
             startInformation.Environment[key: "MINECRAFT_LOADER"] = loader;
             startInformation.Environment[key: "MINECRAFT_VERSION"] = minecraftVersion;
-            await Console.Error.WriteLineAsync($"Running preparation script {scriptName} for {loader} Minecraft {minecraftVersion}").ConfigureAwait(continueOnCapturedContext: false);
-            ProcessTextResult result;
+
+            await Console.Error
+                .WriteLineAsync(value: $"Running preparation script {scriptName} for {loader} Minecraft {minecraftVersion}")
+                .ConfigureAwait(continueOnCapturedContext: false);
+
+            ProcessTextResult script;
 
             try
             {
-                result = await RunProcessTextAsync(startInformation, PreparationScriptTimeLimit, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+                script = await RunProcessTextAsync(startInformation, PreparationScriptTimeLimit, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
             }
             catch (TimeoutException exception)
             {
-                throw MinecraftPreparationFailure($"Preparation script {scriptName} didn't finish within {PreparationScriptTimeLimit.TotalMinutes:0} minutes", exception);
+                throw MinecraftPreparationFailure(message: $"Preparation script {scriptName} didn't finish within {PreparationScriptTimeLimit.TotalMinutes:0} minutes", exception);
             }
             catch (Win32Exception exception)
             {
-                throw MinecraftPreparationFailure($"Preparation script {scriptName} couldn't run: {exception.Message}", exception);
+                throw MinecraftPreparationFailure(message: $"Preparation script {scriptName} couldn't run: {exception.Message}", exception);
             }
 
-            await Console.Error.WriteAsync(result.StandardOutput + result.StandardError).ConfigureAwait(continueOnCapturedContext: false);
+            await Console.Error
+                .WriteAsync(script.StandardOutput + script.StandardError)
+                .ConfigureAwait(continueOnCapturedContext: false);
 
-            if (result.ExitCode is 0)
+            if (script.ExitCode is 0)
                 continue;
 
-            string output = string.IsNullOrWhiteSpace(result.StandardError) ? result.StandardOutput : result.StandardError;
-            string[] lastLines = [.. output.Split(separator: '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).TakeLast(count: 3)];
+            string output = string.IsNullOrWhiteSpace(script.StandardError) ? script.StandardOutput : script.StandardError;
+
+            string[] lastLines = [.. output.Split(separator: '\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .TakeLast(count: 3)];
+
             string reason = lastLines.Length is 0 ? "it printed nothing" : string.Join(separator: "; ", lastLines);
 
-            throw MinecraftPreparationFailure($"Preparation script {scriptName} failed with exit code {result.ExitCode}: {reason}");
+            throw MinecraftPreparationFailure(message: $"Preparation script {scriptName} failed with exit code {script.ExitCode}: {reason}");
         }
     }
 
@@ -394,7 +422,7 @@ internal sealed partial class GameRuntime
         return new GameClientException(code, operation: "install", stage: "curseforge", message, innerException);
     }
 
-    private static List<string> DescribeFailures(IEnumerable<CandidateFailure?> failures)
+    private static List<string> Describe(IEnumerable<CandidateFailure?> failures)
     {
         return [.. failures.OfType<CandidateFailure>().Select(static failure => failure.Message)];
     }
@@ -403,7 +431,7 @@ internal sealed partial class GameRuntime
     /// Tells where a process that timed out waits in the kernel, and where every other process waits meanwhile, such as an X client that holds the
     /// X server the process waits for.
     /// </summary>
-    private static async Task DescribeTimedOutProcessAsync(Process process, string processName)
+    private static async Task DescribeTimedOutAsync(Process process, string processName)
     {
         if (!OperatingSystem.IsLinux())
             return;
@@ -417,268 +445,31 @@ internal sealed partial class GameRuntime
 
             try
             {
-                string status = await File.ReadAllTextAsync(Path.Combine(directory, path2: "stat")).ConfigureAwait(continueOnCapturedContext: false);
-                string waitChannel = await File.ReadAllTextAsync(Path.Combine(directory, path2: "wchan")).ConfigureAwait(continueOnCapturedContext: false);
-                string commandLine = (await File.ReadAllTextAsync(Path.Combine(directory, path2: "cmdline")).ConfigureAwait(continueOnCapturedContext: false)).Replace(oldChar: '\0', newChar: ' ').Trim();
+                string status = await File.ReadAllTextAsync(Path.Combine(directory, path2: "stat"))
+                    .ConfigureAwait(continueOnCapturedContext: false);
+
+                string waitChannel = await File.ReadAllTextAsync(Path.Combine(directory, path2: "wchan"))
+                    .ConfigureAwait(continueOnCapturedContext: false);
+
+                string rawCommandLine = await File.ReadAllTextAsync(Path.Combine(directory, path2: "cmdline"))
+                    .ConfigureAwait(continueOnCapturedContext: false);
+
+                string commandLine = rawCommandLine.Replace(oldChar: '\0', newChar: ' ').Trim();
 
                 // The state follows the parenthesized command name, which may itself contain spaces and parentheses
                 string state = status[(status.LastIndexOf(value: ')') + 2)..].Split(separator: ' ')[0];
 
-                processes.Add($"  {processId} {state} {(waitChannel is "" or "0" ? "-" : waitChannel)} {commandLine}");
+                processes.Add(item: $"  {processId} {state} {(waitChannel is "" or "0" ? "-" : waitChannel)} {commandLine}");
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException)
             {
-                processes.Add($"  {processId} unreadable: {exception.Message}");
+                processes.Add(item: $"  {processId} unreadable: {exception.Message}");
             }
         }
 
-        await Console.Error.WriteLineAsync($"{processName} (process {process.Id}) timed out; processes and where they wait:\n{string.Join(separator: '\n', processes)}").ConfigureAwait(continueOnCapturedContext: false);
-    }
-
-    private static async Task<string> InstallModpack(
-        HttpClient httpClient,
-        string slug,
-        int fileId,
-        string apiKey,
-        Uri apiBaseUri,
-        int parallelDownloads,
-        string minecraftDirectory,
-        TimeSpan retryDelay,
-        CancellationToken cancellationToken
-    )
-    {
-        CurseForgeApiClient curseForgeClient = new(httpClient, apiBaseUri, apiKey, retryDelay);
-
-        await Console.Error.WriteLineAsync(value: "Resolving CurseForge project").ConfigureAwait(continueOnCapturedContext: false);
-        var searchResult = await curseForgeClient.SearchModsAsync(MinecraftGameId, slug, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-        cancellationToken.ThrowIfCancellationRequested();
-
-        var project = searchResult.FirstOrDefault(modpack => modpack.Slug == slug)
-                      ?? throw new InvalidOperationException($"modpack not found: {slug}");
-
-        await Console.Error.WriteLineAsync(value: "Downloading modpack archive").ConfigureAwait(continueOnCapturedContext: false);
-        var archiveFile = await curseForgeClient.GetModFileAsync(project.Id, fileId, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-        var archiveDownloadUris = CreateCurseForgeDownloadUris(project.Id, archiveFile.Id, archiveFile.FileName, archiveFile.DownloadUrl);
-        string archivePath = Path.Combine(Path.GetTempPath(), $"void-curseforge-{project.Id}-{archiveFile.Id}-{Guid.NewGuid():N}.zip");
-        var archiveDownload = await DownloadCurseForgeFileAsync(httpClient, archiveDownloadUris, GetCurseForgeSha1(archiveFile.Hashes), apiKey, archivePath, retryDelay, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-
-        if (!archiveDownload.Downloaded)
-        {
-            string failures = string.Join(separator: "; ", archiveDownload.Failures);
-
-            throw CurseForgeInstallFailure(archiveDownload.Transient, $"Modpack archive {slug} file {fileId} could not be downloaded: {failures}");
-        }
-
-        await Console.Error.WriteLineAsync(value: "Reading modpack manifest").ConfigureAwait(continueOnCapturedContext: false);
-
-        // The archive is removed from the temporary directory as soon as it is closed.
-        using ZipArchive archive = new(
-            new FileStream(archivePath, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, bufferSize: 81920, FileOptions.DeleteOnClose),
-            ZipArchiveMode.Read
-        );
-
-        var manifestEntry = archive.GetEntry(entryName: "manifest.json")
-                            ?? throw new InvalidOperationException(message: "manifest.json not found");
-
-        using var manifestStream = await manifestEntry.OpenAsync(cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-
-        var manifest = await JsonSerializer.DeserializeAsync<CurseForgeManifest>(manifestStream, CurseForgeManifestJsonOptions, cancellationToken).ConfigureAwait(continueOnCapturedContext: false)
-                       ?? throw new InvalidOperationException(message: "failed to deserialize manifest.json");
-
-        cancellationToken.ThrowIfCancellationRequested();
-
-        string overridesFolder = manifest.Overrides ?? "overrides";
-        List<ModpackOverride> overrides = [];
-
-        foreach (var entry in archive.Entries)
-        {
-            bool entryIsOverride = entry.FullName.StartsWith(overridesFolder + "/", StringComparison.Ordinal)
-                                  && entry.FullName.Length > overridesFolder.Length + 1;
-
-            if (!entryIsOverride)
-                continue;
-
-            string relativePath = entry.FullName[(overridesFolder.Length + 1)..];
-            string targetPath = Path.GetFullPath(Path.Combine(minecraftDirectory, relativePath));
-            bool targetWithinMinecraftDirectory = targetPath.StartsWith(Path.GetFullPath(minecraftDirectory) + Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal);
-
-            if (!targetWithinMinecraftDirectory)
-                throw new InvalidDataException($"Modpack override escapes the Minecraft directory: {entry.FullName}");
-
-            overrides.Add(new ModpackOverride(entry, relativePath, targetPath));
-        }
-
-        List<CurseForgeFile> allFileMetadata = [];
-
-        if (manifest.Files is { Count: > 0 })
-        {
-            List<int> requiredFileIds = [];
-
-            foreach (var file in manifest.Files)
-            {
-                if (file.Required is false)
-                    continue;
-
-                int? resolvedFileId = file.FileId;
-
-                if (resolvedFileId is > 0)
-                    requiredFileIds.Add(resolvedFileId.Value);
-            }
-
-            if (requiredFileIds.Count > 0)
-                await Console.Error.WriteLineAsync($"Resolving {requiredFileIds.Count} CurseForge files").ConfigureAwait(continueOnCapturedContext: false);
-
-            for (int batchStart = 0; batchStart < requiredFileIds.Count; batchStart += CurseForgeFilesBatchSize)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                List<int> batch = [.. requiredFileIds.Skip(batchStart).Take(CurseForgeFilesBatchSize)];
-                var files = await curseForgeClient.GetFilesAsync(batch, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-                allFileMetadata.AddRange(files);
-            }
-        }
-
-        foreach (var fileMeta in allFileMetadata)
-            ValidateFileName(fileMeta.FileName, fileMeta.ModId, fileMeta.Id);
-
-        // Nothing in the game directory changed so far, so a failure above leaves the installed modpack startable. From here on, a failed
-        // or stopped install must not pass as any modpack, until the caller writes the marker of this one.
-        File.Delete(Path.Combine(minecraftDirectory, CurseForgeMarkerFileName));
-        File.Delete(Path.Combine(minecraftDirectory, CurseForgeVersionFileName));
-
-        // The list is written before the overrides are extracted, so the next install also removes what a failed one extracted.
-        string overridesListPath = Path.Combine(minecraftDirectory, CurseForgeOverridesFileName);
-        List<string> overrideFiles = [.. overrides.Where(static item => !item.Entry.FullName.EndsWith(value: '/')).Select(static item => item.RelativePath)];
-        string[] previousOverrideFiles = File.Exists(overridesListPath) ? await File.ReadAllLinesAsync(overridesListPath, cancellationToken).ConfigureAwait(continueOnCapturedContext: false) : [];
-        RemoveStaleOverrides(minecraftDirectory, previousOverrideFiles, overrideFiles);
-        await File.WriteAllLinesAsync(overridesListPath, overrideFiles, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-
-        PruneModpackFiles(
-            minecraftDirectory,
-            allFileMetadata.Select(fileMeta => Path.Combine(DetermineTargetDirectory(fileMeta.FileName, minecraftDirectory), fileMeta.FileName)).ToHashSet(StringComparer.Ordinal)
-        );
-
-        await Console.Error.WriteLineAsync($"Prepared Minecraft directory: {minecraftDirectory}").ConfigureAwait(continueOnCapturedContext: false);
-
-        if (allFileMetadata.Count > 0)
-        {
-            int totalFileCount = allFileMetadata.Count;
-            int downloadIndex = 0;
-            ConcurrentDictionary<int, (string Description, bool Transient)> missingFiles = [];
-            ParallelOptions parallelOptions = new() { MaxDegreeOfParallelism = parallelDownloads, CancellationToken = cancellationToken };
-
-            await Console.Error.WriteLineAsync($"Downloading {totalFileCount} CurseForge files, {parallelDownloads} at a time").ConfigureAwait(continueOnCapturedContext: false);
-
-            // Most of a file's download time is request latency, so a few downloads in flight finish a large pack much sooner.
-            await Parallel.ForEachAsync(
-                allFileMetadata.Index(),
-                parallelOptions,
-                async (entry, downloadCancellationToken) =>
-                {
-                    var (position, fileMeta) = entry;
-                    int fileNumber = Interlocked.Increment(ref downloadIndex);
-                    string destinationPath = Path.Combine(DetermineTargetDirectory(fileMeta.FileName, minecraftDirectory), fileMeta.FileName);
-                    string? expectedSha1 = GetCurseForgeSha1(fileMeta.Hashes);
-
-                    // An earlier install, of this modpack or another one, may have left the same file.
-                    bool installed = await IsInstalledFileAsync(destinationPath, expectedSha1, downloadCancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-
-                    if (installed)
-                    {
-                        await Console.Error.WriteLineAsync($"[{fileNumber}/{totalFileCount}] Already exists: {fileMeta.FileName}").ConfigureAwait(continueOnCapturedContext: false);
-
-                        return;
-                    }
-
-                    await Console.Error.WriteLineAsync($"[{fileNumber}/{totalFileCount}] Downloading: {fileMeta.FileName}").ConfigureAwait(continueOnCapturedContext: false);
-
-                    var fileDownloadUris = CreateCurseForgeDownloadUris(fileMeta.ModId, fileMeta.Id, fileMeta.FileName, fileMeta.DownloadUrl);
-
-                    var fileDownload = await DownloadCurseForgeFileAsync(httpClient, fileDownloadUris, expectedSha1, apiKey, destinationPath, retryDelay, downloadCancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-
-                    if (fileDownload.Downloaded)
-                        return;
-
-                    string missingFile = $"{fileMeta.FileName} (mod {fileMeta.ModId}, file {fileMeta.Id})";
-                    missingFiles[position] = (missingFile, fileDownload.Transient);
-
-                    await Console.Error.WriteLineAsync($"[{fileNumber}/{totalFileCount}] Could not download {missingFile}: {string.Join(separator: "; ", fileDownload.Failures)}").ConfigureAwait(continueOnCapturedContext: false);
-                }
-            ).ConfigureAwait(continueOnCapturedContext: false);
-
-            if (!missingFiles.IsEmpty)
-            {
-                var missingFilesInManifestOrder = missingFiles.OrderBy(static missingFile => missingFile.Key).Select(static missingFile => missingFile.Value.Description);
-
-                // One file that can't be downloaded at all makes the modpack uninstallable, however often it's started again.
-                throw CurseForgeInstallFailure(
-                    missingFiles.Values.All(static missingFile => missingFile.Transient),
-                    $"{missingFiles.Count} CurseForge files could not be downloaded: {string.Join(separator: ", ", missingFilesInManifestOrder)}"
-                );
-            }
-        }
-        else
-        {
-            await Console.Error.WriteLineAsync(value: "No CurseForge files to download").ConfigureAwait(continueOnCapturedContext: false);
-        }
-
-        // Overrides come last, so one that has the name of a downloaded file replaces it.
-        if (overrides.Count > 0)
-        {
-            await Console.Error.WriteLineAsync(value: "Installing modpack overrides").ConfigureAwait(continueOnCapturedContext: false);
-
-            foreach (var modpackOverride in overrides)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-
-                if (modpackOverride.Entry.FullName.EndsWith(value: '/'))
-                {
-                    var targetDirectoryInformation = Directory.CreateDirectory(modpackOverride.TargetPath);
-
-                    continue;
-                }
-
-                var parentDirectoryInformation = Directory.CreateDirectory(Path.GetDirectoryName(modpackOverride.TargetPath) ?? minecraftDirectory);
-
-                using var sourceStream = await modpackOverride.Entry.OpenAsync(cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-
-                using var targetStream = File.Create(modpackOverride.TargetPath);
-
-                await sourceStream.CopyToAsync(targetStream, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-            }
-        }
-
-        await Console.Error.WriteLineAsync(value: "Resolving PortableMC version").ConfigureAwait(continueOnCapturedContext: false);
-
-        string minecraftVersion = manifest.Minecraft?.Version
-                               ?? throw new InvalidOperationException(message: "minecraft.version missing");
-
-        string portablemcVersion = $"mojang:{minecraftVersion}";
-
-        if (manifest.Minecraft.ModLoaders is not null)
-        {
-            foreach (var loader in manifest.Minecraft.ModLoaders)
-            {
-                if (loader.Primary != true)
-                    continue;
-
-                // CurseForge names a loader build as its loader and build, such as forge-47.4.0.
-                string loaderId = loader.Id ?? "";
-                string[] loaderParts = loaderId.Split(separator: '-', count: 2);
-                string loaderVersion = loaderParts.Length > 1 ? loaderParts[1] : "";
-
-                portablemcVersion = loaderParts[0] switch
-                {
-                    "neoforge" => $"neoforge::{loaderVersion}",
-                    "forge" or "fabric" or "quilt" => CreatePortableMinecraftVersion(loaderParts[0], minecraftVersion, loaderVersion),
-                    _ => throw new InvalidOperationException($"Unsupported mod loader for CurseForge modpack '{slug}' (file id: {fileId}): {loaderId}")
-                };
-
-                break;
-            }
-        }
-
-        return portablemcVersion;
+        await Console.Error
+            .WriteLineAsync(value: $"{processName} (process {process.Id}) timed out; processes and where they wait:\n{string.Join(separator: '\n', processes)}")
+            .ConfigureAwait(continueOnCapturedContext: false);
     }
 
     private static bool IsProcessGroupRunning(int processGroupId)
@@ -697,31 +488,31 @@ internal sealed partial class GameRuntime
                 int candidateProcessGroupId = 0;
 
                 bool candidateParsed = fields.Length > 2
-                                      && fields[0] is not "Z"
-                                      && int.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out candidateProcessGroupId);
+                    && fields[0] is not "Z"
+                    && int.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out candidateProcessGroupId);
 
                 if (candidateParsed && candidateProcessGroupId == processGroupId)
                     return true;
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
-                Console.Error.WriteLine($"Process state changed during process-group inspection: {exception.Message}");
+                Console.Error.WriteLine(value: $"Process state changed during process-group inspection: {exception.Message}");
             }
         }
 
         return false;
     }
 
-    private static void KillProcess(Process process)
+    private static void Kill(Process process)
     {
         try
         {
             if (!process.HasExited)
                 process.Kill(entireProcessTree: true);
         }
-        catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception)
+        catch (Exception exception) when (exception is InvalidOperationException or NotSupportedException or Win32Exception)
         {
-            Console.Error.WriteLine($"Failed to kill process {process.ProcessName}: {exception}");
+            Console.Error.WriteLine(value: $"Failed to kill process {process.ProcessName}: {exception}");
         }
     }
 
@@ -733,10 +524,9 @@ internal sealed partial class GameRuntime
     private static async Task<ProcessBytesResult> RunProcessBytesAsync(ProcessStartInfo processStartInformation, TimeSpan timeout, CancellationToken cancellationToken)
     {
         var process = Process.Start(processStartInformation)
-                      ?? throw new InvalidOperationException($"failed to start {processStartInformation.FileName}");
+            ?? throw new InvalidOperationException(message: $"failed to start {processStartInformation.FileName}");
 
         MemoryStream standardOutput = new();
-
         var standardOutputTask = process.StandardOutput.BaseStream.CopyToAsync(standardOutput, cancellationToken);
         var standardErrorTask = process.StandardError.ReadToEndAsync(cancellationToken);
 
@@ -745,13 +535,16 @@ internal sealed partial class GameRuntime
             await WaitForProcessExitAsync(process, processStartInformation.FileName, timeout, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
             await standardOutputTask.ConfigureAwait(continueOnCapturedContext: false);
 
-            return new ProcessBytesResult(process.ExitCode, standardOutput.ToArray(), await standardErrorTask.ConfigureAwait(continueOnCapturedContext: false));
+            return new ProcessBytesResult(process.ExitCode,
+                standardOutput.ToArray(),
+                await standardErrorTask.ConfigureAwait(continueOnCapturedContext: false));
         }
         finally
         {
             await standardOutputTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await ((Task)standardErrorTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             await standardOutput.DisposeAsync().ConfigureAwait(continueOnCapturedContext: false);
+
             process.Dispose();
         }
     }
@@ -764,13 +557,19 @@ internal sealed partial class GameRuntime
 
             using var stream = client.GetStream();
 
-            using StreamWriter writer = new(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true) { AutoFlush = true };
+            using StreamWriter writer = new(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true)
+            {
+                AutoFlush = true
+            };
 
-            await writer.WriteLineAsync($"{tracker.Token}\tcancel\t{requestId}".AsMemory(), CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
+            await writer.WriteLineAsync($"{tracker.Token}\tcancel\t{requestId}".AsMemory(), CancellationToken.None)
+                .ConfigureAwait(continueOnCapturedContext: false);
         }
         catch (Exception exception) when (exception is IOException or SocketException or InvalidOperationException or ObjectDisposedException)
         {
-            await Console.Error.WriteLineAsync($"Minecraft agent command cancellation was unavailable: {exception.Message}").ConfigureAwait(continueOnCapturedContext: false);
+            await Console.Error
+                .WriteLineAsync(value: $"Minecraft agent command cancellation was unavailable: {exception.Message}")
+                .ConfigureAwait(continueOnCapturedContext: false);
         }
     }
 
@@ -778,14 +577,12 @@ internal sealed partial class GameRuntime
     /// Streams one candidate to <paramref name="temporaryPath" /> and checks it against the published SHA-1.
     /// </summary>
     /// <returns><see langword="null" /> when the file matches; otherwise, why the candidate was skipped and whether trying again may help.</returns>
-    private static async Task<CandidateFailure?> TryDownloadCurseForgeCandidateAsync(
-        HttpClient httpClient,
+    private static async Task<CandidateFailure?> TryDownloadCurseForgeCandidateAsync(HttpClient httpClient,
         Uri candidate,
         string? expectedSha1,
         string apiKey,
         string temporaryPath,
-        CancellationToken cancellationToken
-    )
+        CancellationToken cancellationToken)
     {
         using HttpRequestMessage request = new(HttpMethod.Get, candidate);
 
@@ -794,37 +591,52 @@ internal sealed partial class GameRuntime
 
         try
         {
-            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false);
 
             if (!response.IsSuccessStatusCode)
-                return new CandidateFailure($"{candidate.Host} returned {(int)response.StatusCode}", IsTransientStatus(response.StatusCode));
+            {
+                return new CandidateFailure(Message: $"{candidate.Host} returned {(int)response.StatusCode}",
+                    IsTransientStatus(response.StatusCode));
+            }
 
             string actualSha1;
-            var source = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
+            var source = await response.Content
+                .ReadAsStreamAsync(cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false);
 
             await using (source.ConfigureAwait(continueOnCapturedContext: false))
             {
-                FileStream target = new(temporaryPath, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 81920, useAsync: true);
+                FileStream target = new(temporaryPath,
+                    FileMode.Create,
+                    FileAccess.Write,
+                    FileShare.None,
+                    bufferSize: 81920,
+                    useAsync: true);
 
                 await using (target.ConfigureAwait(continueOnCapturedContext: false))
                     actualSha1 = await CopyWithSha1Async(source, target, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
             }
 
             // The same edge cache usually answers again, so other content isn't worth another download.
-            return IsExpectedSha1(actualSha1, expectedSha1) ? null : new CandidateFailure($"{candidate.Host} served content that does not match SHA-1 {expectedSha1}", Transient: false);
+            return IsExpectedSha1(actualSha1, expectedSha1)
+                ? null
+                : new CandidateFailure(Message: $"{candidate.Host} served content that does not match SHA-1 {expectedSha1}", Transient: false);
         }
         catch (HttpRequestException exception)
         {
-            return new CandidateFailure($"{candidate.Host} failed: {exception.Message}", Transient: true);
+            return new CandidateFailure(Message: $"{candidate.Host} failed: {exception.Message}", Transient: true);
         }
         catch (IOException exception) when (!cancellationToken.IsCancellationRequested)
         {
             // A connection lost mid-file may work next time, while writing the file, such as to a full disk, would fail again.
-            return new CandidateFailure($"{candidate.Host} failed: {exception.Message}", IsUpstreamUnavailable(exception, cancellationToken));
+            return new CandidateFailure(Message: $"{candidate.Host} failed: {exception.Message}",
+                IsUpstreamUnavailable(exception, cancellationToken));
         }
         catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            return new CandidateFailure($"{candidate.Host} timed out: {exception.Message}", Transient: true);
+            return new CandidateFailure(Message: $"{candidate.Host} timed out: {exception.Message}", Transient: true);
         }
     }
 
@@ -839,37 +651,40 @@ internal sealed partial class GameRuntime
                 if (!line.StartsWith(value: "PPid:", StringComparison.Ordinal))
                     continue;
 
-                return int.TryParse(line.AsSpan("PPid:".Length).Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out parentProcessId);
+                return int.TryParse(line.AsSpan("PPid:".Length).Trim(),
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out parentProcessId);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine($"Process ended before its parent id could be read: {exception.Message}");
+            Console.Error.WriteLine(value: $"Process ended before its parent id could be read: {exception.Message}");
         }
 
         return false;
     }
 
-    private static void ValidateFileName(string fileName, int modId, int modFileId)
+    private static void Validate(string fileName, int modId, int modFileId)
     {
         string safeName = Path.GetFileName(fileName);
 
         bool fileNameIsSafe = safeName == fileName
-                             && !string.IsNullOrEmpty(safeName)
-                             && safeName is not "." and not ".."
-                             && !safeName.Contains(value: '/', StringComparison.Ordinal)
-                             && !safeName.Contains(value: '\\', StringComparison.Ordinal)
-                             && !safeName.Any(char.IsControl);
+            && !string.IsNullOrEmpty(safeName)
+            && safeName is not "." and not ".."
+            && !safeName.Contains(value: '/', StringComparison.Ordinal)
+            && !safeName.Contains(value: '\\', StringComparison.Ordinal)
+            && !safeName.Any(char.IsControl);
 
         if (!fileNameIsSafe)
-            throw new InvalidOperationException($"Unexpected CurseForge file name '{fileName}' for mod id '{modId}' and file id '{modFileId}'");
+            throw new InvalidOperationException(message: $"Unexpected CurseForge file name '{fileName}' for mod id '{modId}' and file id '{modFileId}'");
     }
 
-    private static void ValidatePlayer(GamePlayer player)
+    private static void Validate(GamePlayer player)
     {
         bool positionIsFinite = double.IsFinite(player.Position.XCoordinate)
-                               && double.IsFinite(player.Position.YCoordinate)
-                               && double.IsFinite(player.Position.ZCoordinate);
+            && double.IsFinite(player.Position.YCoordinate)
+            && double.IsFinite(player.Position.ZCoordinate);
 
         if (!positionIsFinite)
             throw PlayersUnavailable(message: "The Minecraft player tracker returned a non-finite player coordinate");
@@ -877,11 +692,11 @@ internal sealed partial class GameRuntime
         ValidateRotation(player.Body, player.Head);
     }
 
-    private static void ValidatePlayer(RemoteGamePlayer player)
+    private static void Validate(RemoteGamePlayer player)
     {
         bool positionIsFinite = double.IsFinite(player.Position.XCoordinate)
-                               && double.IsFinite(player.Position.YCoordinate)
-                               && double.IsFinite(player.Position.ZCoordinate);
+            && double.IsFinite(player.Position.YCoordinate)
+            && double.IsFinite(player.Position.ZCoordinate);
 
         if (!positionIsFinite)
             throw PlayersUnavailable(message: "The Minecraft player tracker returned a non-finite player coordinate");
@@ -898,9 +713,10 @@ internal sealed partial class GameRuntime
             throw PlayersUnavailable(message: "The Minecraft player tracker returned a non-finite player rotation");
     }
 
-    private static async Task WaitForKilledProcessAsync(Process process)
+    private static async Task WaitForKilledAsync(Process process)
     {
         var waitTask = process.WaitForExitAsync(CancellationToken.None);
+
         await waitTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
@@ -916,20 +732,22 @@ internal sealed partial class GameRuntime
         }
         catch (OperationCanceledException) when (timeoutSource.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
         {
-            await DescribeTimedOutProcessAsync(process, processName).ConfigureAwait(continueOnCapturedContext: false);
+            await DescribeTimedOutAsync(process, processName).ConfigureAwait(continueOnCapturedContext: false);
 
             if (killOnTimeout)
             {
-                KillProcess(process);
-                await WaitForKilledProcessAsync(process).ConfigureAwait(continueOnCapturedContext: false);
+                Kill(process);
+
+                await WaitForKilledAsync(process).ConfigureAwait(continueOnCapturedContext: false);
             }
 
-            throw new TimeoutException($"{processName} timed out after {timeout.TotalSeconds:F1} seconds");
+            throw new TimeoutException(message: $"{processName} timed out after {timeout.TotalSeconds:F1} seconds");
         }
         catch (OperationCanceledException)
         {
-            KillProcess(process);
-            await WaitForKilledProcessAsync(process).ConfigureAwait(continueOnCapturedContext: false);
+            Kill(process);
+
+            await WaitForKilledAsync(process).ConfigureAwait(continueOnCapturedContext: false);
 
             throw;
         }
@@ -942,7 +760,7 @@ internal sealed partial class GameRuntime
         while (IsProcessGroupRunning(processGroupId))
         {
             if (stopwatch.Elapsed >= timeout)
-                throw new TimeoutException($"Minecraft process group did not exit within {timeout.TotalSeconds:F1} seconds");
+                throw new TimeoutException(message: $"Minecraft process group did not exit within {timeout.TotalSeconds:F1} seconds");
 
             await Task.Delay(millisecondsDelay: 50, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
         }

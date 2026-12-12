@@ -179,7 +179,7 @@ public sealed class GameCoordinatorTests
             "vanilla" => await coordinator.StartVanillaAsync(new("1.21.1", [], 2048), CancellationToken.None),
             "neoforge" => await coordinator.StartNeoForgeAsync(new("1.21.1", [], 2048), CancellationToken.None),
             "curseforge" => await coordinator.StartCurseForgeAsync(new("test", 1, [], 2048), CancellationToken.None),
-            "forge" => await coordinator.StartModLoaderAsync(loader: "forge", new("1.20.1", LoaderVersion: null, [], 2048), CancellationToken.None),
+            "forge" => await coordinator.StartModdedAsync(loader: "forge", new("1.20.1", LoaderVersion: null, [], 2048), CancellationToken.None),
             _ => throw new ArgumentOutOfRangeException(nameof(launchType), launchType, null)
         };
 
@@ -324,7 +324,7 @@ public sealed class GameCoordinatorTests
         using var coordinator = new GameCoordinator(runtime, NullLogger<GameCoordinator>.Instance);
         await coordinator.StartAsync(CancellationToken.None);
 
-        var status = await coordinator.StartModLoaderAsync(loader: "forge", new(" 1.20.1 ", " 47.4.0 ", []), CancellationToken.None);
+        var status = await coordinator.StartModdedAsync(loader: "forge", new(" 1.20.1 ", " 47.4.0 ", []), CancellationToken.None);
 
         Assert.Equal("start-forge", status.Operation);
         Assert.Equal(("forge", "1.20.1", "47.4.0"), runtime.LastModLoaderLaunch);
@@ -340,7 +340,7 @@ public sealed class GameCoordinatorTests
         await coordinator.StartAsync(CancellationToken.None);
 
         var exception = await Assert.ThrowsAsync<GameCommandException>(
-            () => coordinator.StartModLoaderAsync(loader: "fabric", new(Version: null, "0.16.5", []), CancellationToken.None)
+            () => coordinator.StartModdedAsync(loader: "fabric", new(Version: null, "0.16.5", []), CancellationToken.None)
         );
 
         Assert.Equal(400, exception.StatusCode);
@@ -397,7 +397,7 @@ public sealed class GameCoordinatorTests
         using var coordinator = new GameCoordinator(runtime, NullLogger<GameCoordinator>.Instance);
         await coordinator.StartAsync(CancellationToken.None);
 
-        await coordinator.WriteOptionsAsync("difficulty=hard", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await coordinator.WriteAsync("difficulty=hard", CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         Assert.Equal("options", coordinator.Status.Operation);
         Assert.Equal(OperationState.Succeeded, coordinator.Status.OperationState);
 
@@ -1175,7 +1175,7 @@ public sealed class GameCoordinatorTests
             _process?.Exit(exitCode, wasOutOfMemoryKilled, crashCause, lastError);
         }
 
-        public Task WriteOptionsAsync(string options, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task WriteAsync(string options, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task<RunningGame> LaunchVanillaAsync(string version, IReadOnlyList<string> arguments, int? memoryMb, CancellationToken cancellationToken)
         {
@@ -1206,7 +1206,7 @@ public sealed class GameCoordinatorTests
             return BeginLaunch(cancellationToken);
         }
 
-        public Task<RunningGame> LaunchModLoaderAsync(
+        public Task<RunningGame> LaunchModdedAsync(
             string loader,
             string version,
             string? loaderVersion,

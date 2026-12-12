@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Net.Sockets;
@@ -22,21 +23,18 @@ internal sealed partial class GameRuntime
     /// LWJGL2, which Minecraft 1.12 and older use, doesn't set _NET_WM_PID on the game window, so the game window also counts as the
     /// game's by its id.
     /// </remarks>
-    internal static Dictionary<string, DateTimeOffset> TrackForeignWindows(
-        IReadOnlyList<VisibleWindow> windows,
+    internal static Dictionary<string, DateTimeOffset> TrackForeign(IReadOnlyList<VisibleWindow> windows,
         int? gameProcessId,
         string? gameWindowId,
         IReadOnlyDictionary<string, DateTimeOffset> firstSeen,
-        DateTimeOffset now
-    )
+        DateTimeOffset now)
     {
         // Every window would look foreign while the JVM is unknown, so nothing is tracked until it is found.
         return gameProcessId is null
             ? []
-            : windows
-            .Where(window => window.ProcessId != gameProcessId && window.Id != gameWindowId)
-            .DistinctBy(window => window.Id)
-            .ToDictionary(window => window.Id, window => firstSeen.GetValueOrDefault(window.Id, now), StringComparer.Ordinal);
+            : windows.Where(window => window.ProcessId != gameProcessId && window.Id != gameWindowId)
+                .DistinctBy(window => window.Id)
+                .ToDictionary(window => window.Id, window => firstSeen.GetValueOrDefault(window.Id, now), StringComparer.Ordinal);
     }
 
     private async Task<MinecraftWindowLease> AcquirePreparedWindowLeaseAsync(string display, CancellationToken cancellationToken)
@@ -44,6 +42,7 @@ internal sealed partial class GameRuntime
         while (!cancellationToken.IsCancellationRequested)
         {
             string windowId = await WaitForLargestWindowAsync(display, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
             MinecraftWindowLease lease = new(windowId, Interlocked.Increment(ref _nextWindowGeneration));
 
             try
@@ -59,18 +58,18 @@ internal sealed partial class GameRuntime
 
                 if (staleWindowFailure is not null)
                 {
-                    await Console.Error.WriteLineAsync($"{staleWindowFailure.Message} while preparing the window; reacquiring").ConfigureAwait(continueOnCapturedContext: false);
+                    await Console.Error
+                        .WriteLineAsync(value: $"{staleWindowFailure.Message} while preparing the window; reacquiring")
+                        .ConfigureAwait(continueOnCapturedContext: false);
 
                     continue;
                 }
 
-                throw new GameClientException(
-                    code: "client.window.prepare.failed",
+                throw new GameClientException(code: "client.window.prepare.failed",
                     operation: "window",
                     stage: "prepare",
-                    $"Preparing Minecraft window {windowId} failed: {exception.Message}",
-                    exception
-                );
+                    message: $"Preparing Minecraft window {windowId} failed: {exception.Message}",
+                    exception);
             }
         }
 
@@ -79,37 +78,37 @@ internal sealed partial class GameRuntime
 
     private async Task AttachAgentAsync(RunningGame game, CancellationToken cancellationToken)
     {
-        int javaProcessId = FindJavaProcessId(game.Process.Id) ?? throw new InvalidOperationException(message: "The running Minecraft JVM could not be found");
+        int javaProcessId = FindJavaProcessId(game.Process.Id)
+            ?? throw new InvalidOperationException(message: "The running Minecraft JVM could not be found");
+
         string agentPathAndArguments = $"{PortableMinecraftAgentPath}={CreateAgentArguments(game.Tracker)}";
 
-        var result = await RunProcessTextAsync(
-            CreateProcessStartInformation(
-                PortableMinecraftJvmAttachPath,
-                [javaProcessId.ToString(CultureInfo.InvariantCulture), "load", "instrument", "false", agentPathAndArguments]
-            ),
+        var attachment = await RunProcessTextAsync(CreateProcessStartInformation(PortableMinecraftJvmAttachPath, arguments: [javaProcessId.ToString(CultureInfo.InvariantCulture), "load", "instrument", "false", agentPathAndArguments]),
             TimeSpan.FromSeconds(seconds: 10),
-            cancellationToken
-        ).ConfigureAwait(continueOnCapturedContext: false);
+            cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
-        if (result.ExitCode is not 0)
-            throw new InvalidOperationException($"The Minecraft agent could not attach: {result.StandardError}");
+        if (attachment.ExitCode is not 0)
+            throw new InvalidOperationException(message: $"The Minecraft agent could not attach: {attachment.StandardError}");
     }
 
     private async Task<byte[]> CaptureScreenAsync(CancellationToken cancellationToken)
     {
         string display = Environment.GetEnvironmentVariable(variable: "DISPLAY") ?? DefaultDisplay;
-        string windowId = await FindLargestWindow(display, cancellationToken).ConfigureAwait(continueOnCapturedContext: false) ?? throw new InvalidOperationException(message: "no visible window found");
+
+        string windowId = await FindLargestWindow(display, cancellationToken).ConfigureAwait(continueOnCapturedContext: false)
+            ?? throw new InvalidOperationException(message: "no visible window found");
+
         await ResizeWindowToDisplayAsync(windowId, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
-        var captureResult = await RunScreenCaptureBytesAsync(
-            currentWindowId => CreateProcessStartInformation(fileName: "import", ["-window", currentWindowId, "png:-"], display),
+        var captureResult = await RunScreenCaptureBytesAsync(currentWindowId => CreateProcessStartInformation(fileName: "import",
+                arguments: ["-window", currentWindowId, "png:-"],
+                display),
             windowId,
             display,
-            cancellationToken
-        ).ConfigureAwait(continueOnCapturedContext: false);
+            cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
         return captureResult.ExitCode is not 0
-            ? throw new InvalidOperationException($"screen capture failed: {captureResult.StandardError}")
+            ? throw new InvalidOperationException(message: $"screen capture failed: {captureResult.StandardError}")
             : captureResult.StandardOutput;
     }
 
@@ -119,42 +118,42 @@ internal sealed partial class GameRuntime
 
         if (response.Status is not "ok")
         {
-            throw new GameClientException(
-                response.Stage is "connection.rejected" ? "client.connect.rejected" : "client.connect.failed",
+            throw new GameClientException(response.Stage is "connection.rejected" ? "client.connect.rejected" : "client.connect.failed",
                 operation: "connect",
                 response.Stage ?? "agent.connect",
-                response.Message ?? "The Minecraft agent returned no diagnostic"
-            );
+                response.Message ?? "The Minecraft agent returned no diagnostic");
         }
 
         if (!string.Equals(response.Value, serverAddress, StringComparison.Ordinal))
         {
-            throw new GameClientException(
-                code: "client.connect.failed",
+            throw new GameClientException(code: "client.connect.failed",
                 operation: "connect",
                 stage: "address.verify",
-                $"Minecraft agent confirmed {JsonSerializer.Serialize(response.Value)} instead of {JsonSerializer.Serialize(serverAddress)}"
-            );
+                message: $"Minecraft agent confirmed {JsonSerializer.Serialize(response.Value)} instead of {JsonSerializer.Serialize(serverAddress)}");
         }
 
-        await Console.Error.WriteLineAsync($"Minecraft agent navigated to and joined {JsonSerializer.Serialize(serverAddress)} through discovered UI actions").ConfigureAwait(continueOnCapturedContext: false);
+        await Console.Error
+            .WriteLineAsync(value: $"Minecraft agent navigated to and joined {JsonSerializer.Serialize(serverAddress)} through discovered UI actions")
+            .ConfigureAwait(continueOnCapturedContext: false);
     }
 
     private async Task<string> DescribeWindowAsync(string display, string windowId, CancellationToken cancellationToken)
     {
-        var nameResult = await RunProcessTextAsync(
-            CreateProcessStartInformation(fileName: "xdotool", ["getwindowname", windowId], display),
+        var nameResult = await RunProcessTextAsync(CreateProcessStartInformation(fileName: "xdotool",
+                arguments: ["getwindowname", windowId],
+                display),
             TimeSpan.FromMilliseconds(ExternalProcessTimeoutMilliseconds),
-            cancellationToken
-        ).ConfigureAwait(continueOnCapturedContext: false);
+            cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
-        var processResult = await RunProcessTextAsync(
-            CreateProcessStartInformation(fileName: "xdotool", ["getwindowpid", windowId], display),
+        var processResult = await RunProcessTextAsync(CreateProcessStartInformation(fileName: "xdotool",
+                arguments: ["getwindowpid", windowId],
+                display),
             TimeSpan.FromMilliseconds(ExternalProcessTimeoutMilliseconds),
-            cancellationToken
-        ).ConfigureAwait(continueOnCapturedContext: false);
+            cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
-        string processDescription = processResult.ExitCode is 0 ? $"process {processResult.StandardOutput.Trim()}" : "unknown process";
+        string processDescription = processResult.ExitCode is 0
+            ? $"process {processResult.StandardOutput.Trim()}"
+            : "unknown process";
 
         return $"window {windowId} \"{nameResult.StandardOutput.Trim()}\" owned by {processDescription}";
     }
@@ -185,21 +184,26 @@ internal sealed partial class GameRuntime
             if (process.HasExited)
                 return;
 
-            await Console.Error.WriteLineAsync(
-                $"Minecraft reported a crash but kept running for {ProcessStopTimeoutMilliseconds / 1000} seconds, stopping process group {process.Id}"
-            ).ConfigureAwait(continueOnCapturedContext: false);
+            await Console.Error
+                .WriteLineAsync(value: $"Minecraft reported a crash but kept running for {ProcessStopTimeoutMilliseconds / 1000} seconds, stopping process group {process.Id}")
+                .ConfigureAwait(continueOnCapturedContext: false);
+
             await TerminateProcessGroupAsync(process.Id, CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
         }
-        catch (Exception exception) when (exception is InvalidOperationException or TimeoutException or System.ComponentModel.Win32Exception)
+        catch (Exception exception) when (exception is InvalidOperationException or TimeoutException or Win32Exception)
         {
-            await Console.Error.WriteLineAsync($"Stopping the crashed game failed: {exception.Message}").ConfigureAwait(continueOnCapturedContext: false);
+            await Console.Error
+                .WriteLineAsync(value: $"Stopping the crashed game failed: {exception.Message}")
+                .ConfigureAwait(continueOnCapturedContext: false);
         }
     }
 
     private async Task EnsureDisplay(CancellationToken cancellationToken = default)
     {
         string display = Environment.GetEnvironmentVariable(variable: "DISPLAY") ?? DefaultDisplay;
+
         Environment.SetEnvironmentVariable(variable: "DISPLAY", display);
+
         await WaitForDisplayReadyAsync(display, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
     }
 
@@ -210,8 +214,13 @@ internal sealed partial class GameRuntime
 
         foreach (var window in await ListNamedWindowsAsync(display, cancellationToken).ConfigureAwait(continueOnCapturedContext: false))
         {
-            var geometryProcessStartInformation = CreateProcessStartInformation(fileName: "xdotool", ["getwindowgeometry", "--shell", window.Id], display);
-            var geometryResult = await RunProcessTextAsync(geometryProcessStartInformation, TimeSpan.FromMilliseconds(ExternalProcessTimeoutMilliseconds), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            var geometryProcessStartInformation = CreateProcessStartInformation(fileName: "xdotool",
+                arguments: ["getwindowgeometry", "--shell", window.Id],
+                display);
+
+            var geometryResult = await RunProcessTextAsync(geometryProcessStartInformation,
+                TimeSpan.FromMilliseconds(ExternalProcessTimeoutMilliseconds),
+                cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
             if (geometryResult.ExitCode != 0)
                 continue;
@@ -226,9 +235,9 @@ internal sealed partial class GameRuntime
                     height = heightValue;
             }
 
-            if ((long)width * height > largestArea)
+            if (long.CreateChecked(width) * height > largestArea)
             {
-                largestArea = (long)width * height;
+                largestArea = long.CreateChecked(width) * height;
                 largestWindowId = window.Id;
             }
         }
@@ -243,10 +252,15 @@ internal sealed partial class GameRuntime
 
         try
         {
-            var processStartInformation = CreateProcessStartInformation(fileName: "xdotool", ["getwindowgeometry", "--shell", lease.Id], display);
-            var result = await RunProcessTextAsync(processStartInformation, TimeSpan.FromMilliseconds(ExternalProcessTimeoutMilliseconds), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            var processStartInformation = CreateProcessStartInformation(fileName: "xdotool",
+                arguments: ["getwindowgeometry", "--shell", lease.Id],
+                display);
 
-            return result.ExitCode is 0 ? null : new(lease, exception);
+            var geometry = await RunProcessTextAsync(processStartInformation,
+                TimeSpan.FromMilliseconds(ExternalProcessTimeoutMilliseconds),
+                cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
+            return geometry.ExitCode is 0 ? null : new(lease, exception);
         }
         catch (OperationCanceledException)
         {
@@ -254,7 +268,9 @@ internal sealed partial class GameRuntime
         }
         catch (Exception probeException) when (probeException is ExternalProcessException or InvalidOperationException or TimeoutException or IOException)
         {
-            await Console.Error.WriteLineAsync($"Stale-window probe failed; preserving the original error: {probeException.Message}").ConfigureAwait(continueOnCapturedContext: false);
+            await Console.Error
+                .WriteLineAsync(value: $"Stale-window probe failed; preserving the original error: {probeException.Message}")
+                .ConfigureAwait(continueOnCapturedContext: false);
 
             return null;
         }
@@ -262,26 +278,33 @@ internal sealed partial class GameRuntime
 
     private async Task<int?> GetWindowProcessIdAsync(string display, string windowId, CancellationToken cancellationToken)
     {
-        var result = await RunProcessTextAsync(
-            CreateProcessStartInformation(fileName: "xdotool", ["getwindowpid", windowId], display),
+        var windowProcess = await RunProcessTextAsync(CreateProcessStartInformation(fileName: "xdotool",
+                arguments: ["getwindowpid", windowId],
+                display),
             TimeSpan.FromMilliseconds(ExternalProcessTimeoutMilliseconds),
-            cancellationToken
-        ).ConfigureAwait(continueOnCapturedContext: false);
+            cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
         // Windows of programs such as xmessage carry no _NET_WM_PID, so getwindowpid fails for them.
-        return result.ExitCode is not 0
+        return windowProcess.ExitCode is not 0
             ? null
-            : int.TryParse(result.StandardOutput.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int processId) ? processId : null;
+            : int.TryParse(windowProcess.StandardOutput.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out int processId)
+                ? processId
+                : null;
     }
 
     private async Task<bool> IsDisplayReadyAsync(string display, CancellationToken cancellationToken)
     {
         try
         {
-            var processStartInformation = CreateProcessStartInformation(fileName: "xdpyinfo", ["-display", display], display);
-            var result = await RunProcessTextAsync(processStartInformation, TimeSpan.FromMilliseconds(DisplayProbeTimeoutMilliseconds), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            var processStartInformation = CreateProcessStartInformation(fileName: "xdpyinfo",
+                arguments: ["-display", display],
+                display);
 
-            return result.ExitCode == 0;
+            var probe = await RunProcessTextAsync(processStartInformation,
+                TimeSpan.FromMilliseconds(DisplayProbeTimeoutMilliseconds),
+                cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
+            return probe.ExitCode == 0;
         }
         catch (TimeoutException)
         {
@@ -289,38 +312,53 @@ internal sealed partial class GameRuntime
         }
     }
 
-    private async Task<RunningGame> LaunchGameAsync(
-        string minecraftDirectory,
+    private async Task<RunningGame> LaunchGameAsync(string minecraftDirectory,
         string gameDirectory,
         string portableMinecraftVersion,
         ArmLaunchOptions? armLaunchOptions,
         IReadOnlyList<string> arguments,
         int? memoryMb,
-        CancellationToken cancellationToken
-    )
+        CancellationToken cancellationToken)
     {
         IReadOnlyList<string> agentArguments = await CreateJvmAgentArgumentsAsync(cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
         using (await _windowOperations.LockAsync(cancellationToken))
         {
             _windowSessionId = diagnostics?.CurrentSessionId;
+
             await TerminateLeftoverProcessGroupsAsync(cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
             await PrepareDisplayAndWindowAsync(cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-            await Console.Error.WriteLineAsync($"Launching Minecraft with PortableMC version: {portableMinecraftVersion}").ConfigureAwait(continueOnCapturedContext: false);
+
+            await Console.Error
+                .WriteLineAsync(value: $"Launching Minecraft with PortableMC version: {portableMinecraftVersion}")
+                .ConfigureAwait(continueOnCapturedContext: false);
+
             var tracker = CreateTrackerConnection(FindUsername(arguments));
-            await (diagnostics?.RegisterSecretAsync(tracker.Token, cancellationToken) ?? Task.CompletedTask).ConfigureAwait(continueOnCapturedContext: false);
-            await (diagnostics?.RegisterSecretAsync(EncodeAgentArgument(tracker.Token), cancellationToken) ?? Task.CompletedTask).ConfigureAwait(continueOnCapturedContext: false);
+
+            await (diagnostics?.HideAsync(tracker.Token, cancellationToken) ?? Task.CompletedTask).ConfigureAwait(continueOnCapturedContext: false);
+            await (diagnostics?.HideAsync(EncodeAgentArgument(tracker.Token), cancellationToken) ?? Task.CompletedTask).ConfigureAwait(continueOnCapturedContext: false);
 
             string?[] launchArguments = memoryMb is { } value
-                ? [.. arguments.Append(CreateMaximumHeapArgument(value)).Append($"--jvm-arg=-javaagent:{PortableMinecraftAgentPath}={CreateAgentArguments(tracker)}").Concat(agentArguments).Cast<string?>()]
-                : [.. arguments.Append($"--jvm-arg=-javaagent:{PortableMinecraftAgentPath}={CreateAgentArguments(tracker)}").Concat(agentArguments).Cast<string?>()];
+                ? [.. arguments.Append(CreateMaximumHeapArgument(value))
+                    .Append(element: $"--jvm-arg=-javaagent:{PortableMinecraftAgentPath}={CreateAgentArguments(tracker)}")
+                    .Concat(agentArguments)
+                    .Cast<string?>()]
+                : [.. arguments.Append(element: $"--jvm-arg=-javaagent:{PortableMinecraftAgentPath}={CreateAgentArguments(tracker)}")
+                    .Concat(agentArguments)
+                    .Cast<string?>()];
 
             long? initialOutOfMemoryKillCount = CgroupMemory.ReadOutOfMemoryKillCount();
             Process process;
 
             try
             {
-                process = LaunchPortableMinecraftClient(minecraftDirectory, gameDirectory, portableMinecraftVersion, armLaunchOptions, launchArguments, cancellationToken);
+                process = LaunchPortableMinecraftClient(minecraftDirectory,
+                    gameDirectory,
+                    portableMinecraftVersion,
+                    armLaunchOptions,
+                    launchArguments,
+                    cancellationToken);
+
                 _launchedProcessGroups[process.Id] = portableMinecraftVersion;
             }
             catch
@@ -335,8 +373,7 @@ internal sealed partial class GameRuntime
 
             try
             {
-                runningGame = new RunningGame(
-                    process,
+                runningGame = new RunningGame(process,
                     memoryMb,
                     initialOutOfMemoryKillCount,
                     DrainOutputAsync(process.Id),
@@ -345,14 +382,16 @@ internal sealed partial class GameRuntime
                     portableMinecraftVersion,
                     DateTimeOffset.UtcNow,
                     tracker,
-                    gameDirectory
-                );
+                    gameDirectory);
+
                 var managedProcess = runningGame.Process;
 
                 // A game that stopped printing before it opened its window hangs, and would keep the start waiting forever.
                 using CancellationTokenSource windowCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, outputSilenceToken);
 
-                var windowTask = WaitForPreparedLargestWindowAsync(Environment.GetEnvironmentVariable(variable: "DISPLAY") ?? DefaultDisplay, windowCancellationTokenSource.Token);
+                var windowTask = WaitForPreparedLargestWindowAsync(Environment.GetEnvironmentVariable(variable: "DISPLAY") ?? DefaultDisplay,
+                    windowCancellationTokenSource.Token);
+
                 var processExitTask = managedProcess.WaitForExitAsync(CancellationToken.None);
 
                 if (await Task.WhenAny(windowTask, processExitTask).ConfigureAwait(continueOnCapturedContext: false) == processExitTask)
@@ -360,7 +399,10 @@ internal sealed partial class GameRuntime
                     await windowCancellationTokenSource.CancelAsync().ConfigureAwait(continueOnCapturedContext: false);
                     await ((Task)windowTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
-                    throw new GameProcessExitException(managedProcess.WasOutOfMemoryKilled, memoryMb, managedProcess.CrashCause, managedProcess.LastError);
+                    throw new GameProcessExitException(managedProcess.WasOutOfMemoryKilled,
+                        memoryMb,
+                        managedProcess.CrashCause,
+                        managedProcess.LastError);
                 }
 
                 try
@@ -369,25 +411,27 @@ internal sealed partial class GameRuntime
                 }
                 catch (OperationCanceledException exception) when (outputSilenceToken.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                 {
-                    throw new GameClientException(
-                        code: "client.process.unresponsive",
+                    throw new GameClientException(code: "client.process.unresponsive",
                         operation: "process",
                         stage: "launch",
-                        $"Minecraft stopped responding: it printed nothing for {OutputSilenceLimit.TotalMinutes:0} minutes and opened no window",
-                        exception
-                    );
+                        message: $"Minecraft stopped responding: it printed nothing for {OutputSilenceLimit.TotalMinutes:0} minutes and opened no window",
+                        exception);
                 }
 
-                var result = runningGame;
+                var launchedGame = runningGame;
+
                 runningGame = null;
 
-                return result;
+                return launchedGame;
             }
             catch
             {
-                KillProcess(process);
-                await WaitForKilledProcessAsync(process).ConfigureAwait(continueOnCapturedContext: false);
-                await ManagedProcess.WaitForOutputAsync(DrainOutputAsync(process.Id), ManagedProcess.DefaultOutputGracePeriod, CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
+                Kill(process);
+
+                await WaitForKilledAsync(process).ConfigureAwait(continueOnCapturedContext: false);
+
+                await ManagedProcess.WaitForAsync(DrainOutputAsync(process.Id), ManagedProcess.DefaultOutputGracePeriod, CancellationToken.None)
+                    .ConfigureAwait(continueOnCapturedContext: false);
 
                 if (_outputWarnings.TryRemove(process.Id, out var abandonedWarnings))
                     GC.KeepAlive(abandonedWarnings);
@@ -409,92 +453,38 @@ internal sealed partial class GameRuntime
         }
     }
 
-    private async Task<RunningGame> LaunchPortableAsync(
-        string portableMinecraftVersion,
-        string? minecraftVersion,
-        IReadOnlyList<string> arguments,
-        int? memoryMb,
-        CancellationToken cancellationToken
-    )
-    {
-        string minecraftDirectory = GetGameDirectory();
-
-        var armLaunchOptions = await PrepareMinecraftAsync(
-            () => PrepareArmLaunchOptionsAsync(minecraftDirectory, minecraftVersion ?? GetMinecraftVersionFromPortableVersion(portableMinecraftVersion), cancellationToken),
-            cancellationToken
-        ).ConfigureAwait(continueOnCapturedContext: false);
-
-        string installedVersion = await PreparePortableMinecraftClientAsync(minecraftDirectory, portableMinecraftVersion, armLaunchOptions, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-
-        // The installed build starts as is, so a mod loader build released after the dry run can't replace it.
-        return await LaunchGameAsync(minecraftDirectory, minecraftDirectory, $"mojang:{installedVersion}", armLaunchOptions, arguments, memoryMb, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-    }
-
-    private Process LaunchPortableMinecraftClient(
-        string directory,
-        string gameDirectory,
-        string version,
-        ArmLaunchOptions? armLaunchOptions,
-        string?[]? portableMinecraftArguments = null,
-        CancellationToken cancellationToken = default
-    )
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        portableMinecraftArguments ??= [];
-        string[] requestedPortableMinecraftArguments = [.. portableMinecraftArguments.OfType<string>()];
-
-        var process = StartGameProcess(
-            processStartInformation =>
-            {
-                processStartInformation.ArgumentList.Add(item: "--main-dir");
-                processStartInformation.ArgumentList.Add(directory);
-                processStartInformation.ArgumentList.Add(item: "start");
-                processStartInformation.ArgumentList.Add(version);
-
-                // The game runs there, and shares the versions, libraries and assets of the main directory.
-                if (gameDirectory != directory)
-                {
-                    processStartInformation.ArgumentList.Add(item: "--mc-dir");
-                    processStartInformation.ArgumentList.Add(gameDirectory);
-                }
-
-                if (!HasPortableMinecraftArgument(requestedPortableMinecraftArguments, argumentName: "--resolution"))
-                {
-                    processStartInformation.ArgumentList.Add(item: "--resolution");
-                    processStartInformation.ArgumentList.Add(DisplayScreenResolution);
-                }
-
-                foreach (string argument in CreateArmPortableMinecraftArguments(armLaunchOptions, requestedPortableMinecraftArguments, isLaunch: true))
-                    processStartInformation.ArgumentList.Add(argument);
-
-                foreach (string? argument in requestedPortableMinecraftArguments)
-                    processStartInformation.ArgumentList.Add(argument);
-            },
-            gameDirectory
-        );
-
-        return process;
-    }
-
     /// <summary>Lists visible windows that have a name, leaving out the launcher splash.</summary>
     private async Task<List<VisibleWindow>> ListNamedWindowsAsync(string display, CancellationToken cancellationToken)
     {
-        var searchProcessStartInformation = CreateProcessStartInformation(fileName: "xdotool", ["search", "--onlyvisible", "--name", ".*"], display);
-        var searchResult = await RunProcessTextAsync(searchProcessStartInformation, TimeSpan.FromMilliseconds(ExternalProcessTimeoutMilliseconds), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+        var searchProcessStartInformation = CreateProcessStartInformation(fileName: "xdotool",
+            arguments: ["search", "--onlyvisible", "--name", ".*"],
+            display);
+
+        var searchResult = await RunProcessTextAsync(searchProcessStartInformation,
+            TimeSpan.FromMilliseconds(ExternalProcessTimeoutMilliseconds),
+            cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
         List<VisibleWindow> windows = [];
 
         if (searchResult.ExitCode != 0)
             return windows;
 
-        foreach (string candidateWindowId in searchResult.StandardOutput.Split(separator: '\n', StringSplitOptions.RemoveEmptyEntries))
+        foreach (string candidateWindowId in searchResult.StandardOutput
+            .Split(separator: '\n', StringSplitOptions.RemoveEmptyEntries))
         {
             string trimmedCandidateId = candidateWindowId.Trim();
-            var nameProcessStartInformation = CreateProcessStartInformation(fileName: "xdotool", ["getwindowname", trimmedCandidateId], display);
-            var nameResult = await RunProcessTextAsync(nameProcessStartInformation, TimeSpan.FromMilliseconds(ExternalProcessTimeoutMilliseconds), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
+            var nameProcessStartInformation = CreateProcessStartInformation(fileName: "xdotool",
+                arguments: ["getwindowname", trimmedCandidateId],
+                display);
+
+            var nameResult = await RunProcessTextAsync(nameProcessStartInformation,
+                TimeSpan.FromMilliseconds(ExternalProcessTimeoutMilliseconds),
+                cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
             bool windowNameAccepted = nameResult.ExitCode is 0
-                                     && !string.IsNullOrWhiteSpace(nameResult.StandardOutput)
-                                     && nameResult.StandardOutput.Trim() != LauncherSplashWindowTitle;
+                && !string.IsNullOrWhiteSpace(nameResult.StandardOutput)
+                && nameResult.StandardOutput.Trim() != LauncherSplashWindowTitle;
 
             if (windowNameAccepted)
                 windows.Add(new VisibleWindow(trimmedCandidateId, nameResult.StandardOutput.Trim()));
@@ -510,7 +500,6 @@ internal sealed partial class GameRuntime
 
         string display = Environment.GetEnvironmentVariable(variable: "DISPLAY") ?? DefaultDisplay;
         var deadline = DateTimeOffset.UtcNow.AddSeconds(seconds: 10);
-
         string? remainingWindowId = null;
 
         while (DateTimeOffset.UtcNow < deadline)
@@ -523,38 +512,11 @@ internal sealed partial class GameRuntime
             await Task.Delay(millisecondsDelay: 100, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
         }
 
-        string remainingWindow = remainingWindowId is null ? "unknown window" : await DescribeWindowAsync(display, remainingWindowId, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+        string remainingWindow = remainingWindowId is null
+            ? "unknown window"
+            : await DescribeWindowAsync(display, remainingWindowId, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
-        throw new TimeoutException($"A previous Minecraft window did not close before the next launch: {remainingWindow}");
-    }
-
-    /// <returns>The id of the installed version.</returns>
-    private async Task<string> PreparePortableMinecraftClientAsync(
-        string minecraftDirectory,
-        string portableMinecraftVersion,
-        ArmLaunchOptions? armLaunchOptions,
-        CancellationToken cancellationToken
-    )
-    {
-        string optionsPath = Path.Combine(minecraftDirectory, path2: "options.txt");
-        GC.KeepAlive(Directory.CreateDirectory(Path.Combine(minecraftDirectory, path2: "mods")));
-
-        if (!File.Exists(optionsPath) || new FileInfo(optionsPath).Length == 0)
-            File.Copy(PortableMinecraftOptionsPath, optionsPath, overwrite: true);
-
-        var installation = await RunPortableMinecraftDryRunAsync(minecraftDirectory, portableMinecraftVersion, armLaunchOptions, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-
-        await RunPreparationScriptsAsync(
-            PortableMinecraftPreparationDirectory,
-            minecraftDirectory,
-            portableMinecraftVersion,
-            installation.MinecraftVersion,
-            cancellationToken
-        ).ConfigureAwait(continueOnCapturedContext: false);
-
-        await ApplyPatchDefinitionsAsync(minecraftDirectory, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-
-        return installation.Version;
+        throw new TimeoutException(message: $"A previous Minecraft window did not close before the next launch: {remainingWindow}");
     }
 
     private async Task ResizeWindowToDisplayAsync(string windowId, CancellationToken cancellationToken = default)
@@ -566,75 +528,25 @@ internal sealed partial class GameRuntime
     private async Task RunOrThrow(CancellationToken cancellationToken, params string[] command)
     {
         var processStartInformation = CreateProcessStartInformation(command[0], command[1..]);
-        var result = await RunProcessTextAsync(processStartInformation, TimeSpan.FromMilliseconds(ExternalProcessTimeoutMilliseconds), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
-        if (result.ExitCode is not 0)
-            throw new ExternalProcessException(command[0], command[1..], result.ExitCode, result.StandardOutput, result.StandardError);
-    }
+        var commandRun = await RunProcessTextAsync(processStartInformation,
+            TimeSpan.FromMilliseconds(ExternalProcessTimeoutMilliseconds),
+            cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
-    /// <summary>
-    /// Downloads and installs Minecraft and its mod loader without starting them, retrying through the dry-run script, so the launch itself
-    /// downloads nothing that could fail.
-    /// </summary>
-    /// <returns>What PortableMC installed, which starts as the same build without resolving the version again.</returns>
-    private async Task<PortableMinecraftInstallation> RunPortableMinecraftDryRunAsync(
-        string minecraftDirectory,
-        string portableMinecraftVersion,
-        ArmLaunchOptions? armLaunchOptions,
-        CancellationToken cancellationToken
-    )
-    {
-        List<string> portableMinecraftArguments = [portableMinecraftVersion, "--demo", "--main-dir", minecraftDirectory, "--output", "machine"];
-
-        portableMinecraftArguments.AddRange(CreateArmPortableMinecraftArguments(armLaunchOptions, [], isLaunch: false));
-
-        ProcessTextResult preparationResult;
-
-        try
+        if (commandRun.ExitCode is not 0)
         {
-            preparationResult = await RunProcessTextAsync(
-                CreateProcessStartInformation(PortableMinecraftDryRunPath, portableMinecraftArguments),
-                TimeSpan.FromMinutes(minutes: 5),
-                cancellationToken
-            ).ConfigureAwait(continueOnCapturedContext: false);
+            throw new ExternalProcessException(command[0],
+                command[1..],
+                commandRun.ExitCode,
+                commandRun.StandardOutput,
+                commandRun.StandardError);
         }
-        catch (TimeoutException exception)
-        {
-            throw MinecraftPreparationFailure($"Minecraft {portableMinecraftVersion} could not be prepared within 5 minutes", exception);
-        }
-
-        if (!string.IsNullOrWhiteSpace(preparationResult.StandardError))
-            await Console.Error.WriteAsync(preparationResult.StandardError).ConfigureAwait(continueOnCapturedContext: false);
-
-        List<string[]> outputFields = [.. preparationResult.StandardOutput
-            .Split(separator: '\n', StringSplitOptions.RemoveEmptyEntries)
-            .Select(static line => line.TrimEnd(trimChar: '\r').Split(separator: '\t'))];
-
-        if (preparationResult.ExitCode != 0)
-        {
-            // PortableMC reports what went wrong on its machine-readable output, while the script only counts the attempts on its errors.
-            string[] errors =
-            [
-                .. outputFields
-                    .Where(static fields => fields[0].Contains(value: "error", StringComparison.Ordinal))
-                    .Select(static fields => string.Join(separator: ' ', fields))
-                    .Distinct()
-                    .TakeLast(count: 3)
-            ];
-
-            string reason = errors.Length is 0 ? preparationResult.StandardError.Trim() : string.Join(separator: "; ", errors);
-
-            throw MinecraftPreparationFailure($"Minecraft {portableMinecraftVersion} could not be prepared (exit code {preparationResult.ExitCode}): {reason}");
-        }
-
-        return ParseLoadedHierarchy(outputFields)
-               ?? throw MinecraftPreparationFailure($"Minecraft {portableMinecraftVersion} was prepared without reporting its version");
     }
 
     private async Task<ProcessTextResult> RunProcessTextAsync(ProcessStartInfo processStartInformation, TimeSpan timeout, CancellationToken cancellationToken)
     {
         using var process = Process.Start(processStartInformation)
-                            ?? throw new InvalidOperationException($"failed to start {processStartInformation.FileName}");
+            ?? throw new InvalidOperationException(message: $"failed to start {processStartInformation.FileName}");
 
         var standardOutputTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
         var standardErrorTask = process.StandardError.ReadToEndAsync(cancellationToken);
@@ -645,8 +557,8 @@ internal sealed partial class GameRuntime
         }
         catch
         {
-            await IgnoreTaskAsync(standardOutputTask).ConfigureAwait(continueOnCapturedContext: false);
-            await IgnoreTaskAsync(standardErrorTask).ConfigureAwait(continueOnCapturedContext: false);
+            await IgnoreFailureAsync(standardOutputTask).ConfigureAwait(continueOnCapturedContext: false);
+            await IgnoreFailureAsync(standardErrorTask).ConfigureAwait(continueOnCapturedContext: false);
 
             if (diagnostics?.CurrentSessionId is { } failedSession)
             {
@@ -656,27 +568,29 @@ internal sealed partial class GameRuntime
                 {
                     if (standardOutputTask.IsCompletedSuccessfully)
                     {
-                        await diagnostics.WriteOutputAsync(
-                            failedSession,
-                            stream: "preparation",
-                            await standardOutputTask.ConfigureAwait(continueOnCapturedContext: false),
-                            diagnosticTimeout.Token
-                        ).ConfigureAwait(continueOnCapturedContext: false);
+                        await diagnostics
+                            .WriteOutputAsync(failedSession,
+                                stream: "preparation",
+                                await standardOutputTask.ConfigureAwait(continueOnCapturedContext: false),
+                                diagnosticTimeout.Token)
+                            .ConfigureAwait(continueOnCapturedContext: false);
                     }
 
                     if (standardErrorTask.IsCompletedSuccessfully)
                     {
-                        await diagnostics.WriteOutputAsync(
-                            failedSession,
-                            stream: "preparation",
-                            await standardErrorTask.ConfigureAwait(continueOnCapturedContext: false),
-                            diagnosticTimeout.Token
-                        ).ConfigureAwait(continueOnCapturedContext: false);
+                        await diagnostics
+                            .WriteOutputAsync(failedSession,
+                                stream: "preparation",
+                                await standardErrorTask.ConfigureAwait(continueOnCapturedContext: false),
+                                diagnosticTimeout.Token)
+                            .ConfigureAwait(continueOnCapturedContext: false);
                     }
                 }
                 catch (OperationCanceledException) when (diagnosticTimeout.IsCancellationRequested)
                 {
-                    await Console.Error.WriteLineAsync(value: "Timed out collecting preparation output").ConfigureAwait(continueOnCapturedContext: false);
+                    await Console.Error
+                        .WriteLineAsync(value: "Timed out collecting preparation output")
+                        .ConfigureAwait(continueOnCapturedContext: false);
                 }
             }
 
@@ -688,29 +602,35 @@ internal sealed partial class GameRuntime
 
         if (diagnostics?.CurrentSessionId is { } sessionId)
         {
-            await diagnostics.WriteOutputAsync(sessionId, stream: "preparation", standardOutput, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-            await diagnostics.WriteOutputAsync(sessionId, stream: "preparation", standardError, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            await diagnostics.WriteOutputAsync(sessionId, stream: "preparation", standardOutput, cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false);
+
+            await diagnostics.WriteOutputAsync(sessionId, stream: "preparation", standardError, cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false);
         }
 
         return new ProcessTextResult(process.ExitCode, standardOutput, standardError);
     }
 
-    private async Task<ProcessBytesResult> RunScreenCaptureBytesAsync(
-        Func<string, ProcessStartInfo> createProcessStartInformation,
+    private async Task<ProcessBytesResult> RunScreenCaptureBytesAsync(Func<string, ProcessStartInfo> createProcessStartInformation,
         string windowId,
         string display,
-        CancellationToken cancellationToken
-    )
+        CancellationToken cancellationToken)
     {
         for (int attempt = 1; attempt <= ScreenCaptureMaximumAttempts; attempt++)
         {
             try
             {
-                return await RunProcessBytesAsync(createProcessStartInformation(windowId), TimeSpan.FromMilliseconds(ScreenCaptureTimeoutMilliseconds), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+                return await RunProcessBytesAsync(createProcessStartInformation(windowId),
+                    TimeSpan.FromMilliseconds(ScreenCaptureTimeoutMilliseconds),
+                    cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
             }
             catch (TimeoutException exception) when (attempt < ScreenCaptureMaximumAttempts)
             {
-                await Console.Error.WriteLineAsync($"{exception.Message}; reacquiring the Minecraft window before screen capture attempt {attempt + 1}").ConfigureAwait(continueOnCapturedContext: false);
+                await Console.Error
+                    .WriteLineAsync(value: $"{exception.Message}; reacquiring the Minecraft window before screen capture attempt {attempt + 1}")
+                    .ConfigureAwait(continueOnCapturedContext: false);
+
                 windowId = await WaitForPreparedLargestWindowAsync(display, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
             }
         }
@@ -726,13 +646,18 @@ internal sealed partial class GameRuntime
         if (!File.Exists(game.Tracker.DescriptorPath))
             throw new InvalidOperationException(message: "The Minecraft agent is not ready");
 
-        string descriptor = await File.ReadAllTextAsync(game.Tracker.DescriptorPath, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+        string descriptor = await File.ReadAllTextAsync(game.Tracker.DescriptorPath, cancellationToken)
+            .ConfigureAwait(continueOnCapturedContext: false);
 
         if (!int.TryParse(descriptor, NumberStyles.None, CultureInfo.InvariantCulture, out int port) || port is < 1 or > 65535)
             throw new InvalidOperationException(message: "The Minecraft agent published an invalid endpoint");
 
         string requestId = Guid.NewGuid().ToString(format: "N", CultureInfo.InvariantCulture);
-        string encodedValue = Convert.ToBase64String(Encoding.UTF8.GetBytes(value)).TrimEnd(trimChar: '=').Replace(oldChar: '+', newChar: '-').Replace(oldChar: '/', newChar: '_');
+
+        string encodedValue = Convert.ToBase64String(Encoding.UTF8.GetBytes(value))
+            .TrimEnd(trimChar: '=')
+            .Replace(oldChar: '+', newChar: '-')
+            .Replace(oldChar: '/', newChar: '_');
 
         try
         {
@@ -740,18 +665,24 @@ internal sealed partial class GameRuntime
 
             using var stream = client.GetStream();
 
-            using StreamWriter writer = new(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true) { AutoFlush = true };
+            using StreamWriter writer = new(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false), leaveOpen: true)
+            {
+                AutoFlush = true
+            };
 
             using StreamReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
 
-            await writer.WriteLineAsync($"{game.Tracker.Token}\t{command}\t{requestId}\t{encodedValue}".AsMemory(), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            await writer.WriteLineAsync($"{game.Tracker.Token}\t{command}\t{requestId}\t{encodedValue}".AsMemory(), cancellationToken)
+                .ConfigureAwait(continueOnCapturedContext: false);
 
             using CancellationTokenSource responseCancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
             var responseTask = reader.ReadLineAsync(responseCancellationTokenSource.Token).AsTask();
             var blockingWindowTask = WaitForBlockingWindowAsync(game, responseCancellationTokenSource.Token);
 
-            var firstCompletedTask = await Task.WhenAny((Task)responseTask, blockingWindowTask).ConfigureAwait(continueOnCapturedContext: false);
+            var firstCompletedTask = await Task.WhenAny((Task)responseTask, blockingWindowTask)
+                .ConfigureAwait(continueOnCapturedContext: false);
+
             bool windowBlocked = firstCompletedTask == blockingWindowTask && blockingWindowTask.IsCompletedSuccessfully;
 
             await responseCancellationTokenSource.CancelAsync().ConfigureAwait(continueOnCapturedContext: false);
@@ -762,14 +693,12 @@ internal sealed partial class GameRuntime
                 await ((Task)responseTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 await TryCancelAgentCommandAsync(game.Tracker, port, requestId).ConfigureAwait(continueOnCapturedContext: false);
 
-                return new TrackerResponse(
-                    Status: "error",
+                return new TrackerResponse(Status: "error",
                     Stage: "window.blocked",
                     await blockingWindowTask.ConfigureAwait(continueOnCapturedContext: false),
                     Value: null,
                     Local: null,
-                    Remote: null
-                );
+                    Remote: null);
             }
 
             string? responseJson = await responseTask.ConfigureAwait(continueOnCapturedContext: false);
@@ -777,7 +706,7 @@ internal sealed partial class GameRuntime
             return string.IsNullOrWhiteSpace(responseJson)
                 ? throw new InvalidOperationException(message: "The Minecraft agent returned an empty response")
                 : JsonSerializer.Deserialize<TrackerResponse>(responseJson, TrackerJsonOptions)
-                   ?? throw new InvalidOperationException(message: "The Minecraft agent returned a malformed response");
+                    ?? throw new InvalidOperationException(message: "The Minecraft agent returned a malformed response");
         }
         catch (OperationCanceledException)
         {
@@ -792,41 +721,44 @@ internal sealed partial class GameRuntime
         var response = await SendAgentCommandAsync(game, command: "chat", message, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
         if (response.Status is "disconnected")
-            throw new GameCommandException(StatusCodes.Status409Conflict, response.Message ?? "The game is not connected to a server");
+        {
+            throw new GameCommandException(StatusCodes.Status409Conflict,
+                response.Message ?? "The game is not connected to a server");
+        }
 
         if (response.Status is not "ok")
         {
-            throw new GameClientException(
-                code: "client.chat.failed",
+            throw new GameClientException(code: "client.chat.failed",
                 operation: "send-chat",
                 response.Stage ?? "agent.chat",
-                response.Message ?? "The Minecraft agent returned no diagnostic"
-            );
+                response.Message ?? "The Minecraft agent returned no diagnostic");
         }
 
         if (!string.Equals(response.Value, message, StringComparison.Ordinal))
         {
-            throw new GameClientException(
-                code: "client.chat.failed",
+            throw new GameClientException(code: "client.chat.failed",
                 operation: "send-chat",
                 stage: "chat.verify",
-                $"Minecraft agent confirmed {JsonSerializer.Serialize(response.Value)} instead of {JsonSerializer.Serialize(message)}"
-            );
+                message: $"Minecraft agent confirmed {JsonSerializer.Serialize(response.Value)} instead of {JsonSerializer.Serialize(message)}");
         }
 
-        await Console.Error.WriteLineAsync($"Minecraft agent submitted the exact chat input through Minecraft's UI handler: {JsonSerializer.Serialize(message)}").ConfigureAwait(continueOnCapturedContext: false);
+        await Console.Error
+            .WriteLineAsync(value: $"Minecraft agent submitted the exact chat input through Minecraft's UI handler: {JsonSerializer.Serialize(message)}")
+            .ConfigureAwait(continueOnCapturedContext: false);
     }
 
     private async Task SignalProcessGroupAsync(int processGroupId, string signal, CancellationToken cancellationToken)
     {
-        var result = await RunProcessTextAsync(
-            CreateProcessStartInformation(fileName: "kill", [$"-{signal}", "--", $"-{processGroupId}"]),
+        var kill = await RunProcessTextAsync(CreateProcessStartInformation(fileName: "kill", arguments: [$"-{signal}", "--", $"-{processGroupId}"]),
             TimeSpan.FromSeconds(seconds: 5),
-            cancellationToken
-        ).ConfigureAwait(continueOnCapturedContext: false);
+            cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
-        if (result.ExitCode is not 0 && IsProcessGroupRunning(processGroupId))
-            await Console.Error.WriteLineAsync($"kill -{signal} for process group {processGroupId} failed: {result.StandardError.Trim()}").ConfigureAwait(continueOnCapturedContext: false);
+        if (kill.ExitCode is not 0 && IsProcessGroupRunning(processGroupId))
+        {
+            await Console.Error
+                .WriteLineAsync(value: $"kill -{signal} for process group {processGroupId} failed: {kill.StandardError.Trim()}")
+                .ConfigureAwait(continueOnCapturedContext: false);
+        }
     }
 
     private Process StartGameProcess(Action<ProcessStartInfo> configure, string gameDirectory)
@@ -842,11 +774,17 @@ internal sealed partial class GameRuntime
         configure(processStartInformation);
 
         var process = Process.Start(processStartInformation)
-                      ?? throw new InvalidOperationException(message: "Failed to start the PortableMC process group");
+            ?? throw new InvalidOperationException(message: "Failed to start the PortableMC process group");
 
         var sessionId = diagnostics?.CurrentSessionId;
-        Channel<string> warnings = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
+
+        Channel<string> warnings = Channel.CreateUnbounded<string>(new UnboundedChannelOptions
+        {
+            SingleReader = true
+        });
+
         GameErrorLog errors = new();
+
         _outputWarnings[process.Id] = warnings.Reader;
         _outputErrors[process.Id] = errors;
         _outputTasks[process.Id] = PumpGameOutputAsync(process, gameDirectory, sessionId, warnings.Writer, errors);
@@ -879,7 +817,10 @@ internal sealed partial class GameRuntime
         {
             if (IsProcessGroupRunning(processGroupId))
             {
-                await Console.Error.WriteLineAsync($"Stopping processes the previous {portableMinecraftVersion} game left in process group {processGroupId}").ConfigureAwait(continueOnCapturedContext: false);
+                await Console.Error
+                    .WriteLineAsync(value: $"Stopping processes the previous {portableMinecraftVersion} game left in process group {processGroupId}")
+                    .ConfigureAwait(continueOnCapturedContext: false);
+
                 await TerminateProcessGroupAsync(processGroupId, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
             }
 
@@ -894,12 +835,17 @@ internal sealed partial class GameRuntime
 
         try
         {
-            await WaitForProcessGroupExitAsync(processGroupId, TimeSpan.FromMilliseconds(ProcessStopTimeoutMilliseconds), cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+            await WaitForProcessGroupExitAsync(processGroupId,
+                TimeSpan.FromMilliseconds(ProcessStopTimeoutMilliseconds),
+                cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
         }
         catch (TimeoutException)
         {
             await SignalProcessGroupAsync(processGroupId, signal: "KILL", CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
-            await WaitForProcessGroupExitAsync(processGroupId, TimeSpan.FromMilliseconds(ProcessStopTimeoutMilliseconds), CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
+
+            await WaitForProcessGroupExitAsync(processGroupId,
+                TimeSpan.FromMilliseconds(ProcessStopTimeoutMilliseconds),
+                CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
         }
     }
 
@@ -917,20 +863,27 @@ internal sealed partial class GameRuntime
         while (blockingWindowId is null)
         {
             await Task.Delay(BlockingWindowPollMilliseconds, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
             List<VisibleWindow> windows = [];
 
             foreach (var window in await ListNamedWindowsAsync(display, cancellationToken).ConfigureAwait(continueOnCapturedContext: false))
             {
-                windows.Add(
-                    window with { ProcessId = await GetWindowProcessIdAsync(display, window.Id, cancellationToken).ConfigureAwait(continueOnCapturedContext: false) }
-                );
+                windows.Add(window with
+                {
+                    ProcessId = await GetWindowProcessIdAsync(display, window.Id, cancellationToken).ConfigureAwait(continueOnCapturedContext: false)
+                });
             }
 
             // The game window is the largest one, as for screenshots, because dialogs are smaller than the display-sized game window.
             string? gameWindowId = await FindLargestWindow(display, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
             var now = DateTimeOffset.UtcNow;
-            foreignWindows = TrackForeignWindows(windows, FindJavaProcessId(game.Process.Id), gameWindowId, foreignWindows, now);
-            blockingWindowId = foreignWindows.Where(window => now - window.Value >= timeout).Select(window => window.Key).FirstOrDefault();
+
+            foreignWindows = TrackForeign(windows, FindJavaProcessId(game.Process.Id), gameWindowId, foreignWindows, now);
+
+            blockingWindowId = foreignWindows.Where(window => now - window.Value >= timeout)
+                .Select(window => window.Key)
+                .FirstOrDefault();
         }
 
         return $"A window from another process is blocking Minecraft: {await DescribeWindowAsync(display, blockingWindowId, cancellationToken).ConfigureAwait(continueOnCapturedContext: false)}";
@@ -948,7 +901,7 @@ internal sealed partial class GameRuntime
             await Task.Delay(millisecondsDelay: 100, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
         }
 
-        throw new TimeoutException($"Display {display} did not become ready within 10 seconds");
+        throw new TimeoutException(message: $"Display {display} did not become ready within 10 seconds");
     }
 
     private async Task<string> WaitForLargestWindowAsync(string display, CancellationToken cancellationToken)
@@ -971,12 +924,12 @@ internal sealed partial class GameRuntime
 
     private async Task<string> WaitForPreparedLargestWindowAsync(string display, CancellationToken cancellationToken)
     {
-        return (await AcquirePreparedWindowLeaseAsync(display, cancellationToken).ConfigureAwait(continueOnCapturedContext: false)).Id;
+        MinecraftWindowLease lease = await AcquirePreparedWindowLeaseAsync(display, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
+        return lease.Id;
     }
 
     internal sealed record VisibleWindow(string Id, string Name, int? ProcessId = null);
-
-
 
     private record ProcessBytesResult(int ExitCode, byte[] StandardOutput, string StandardError);
 

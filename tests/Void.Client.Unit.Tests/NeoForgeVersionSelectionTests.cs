@@ -32,7 +32,7 @@ public sealed class NeoForgeVersionSelectionTests
     [InlineData("21.0.0-alpha.1.21.pre1", false)]
     public void DetectsStableNeoForgeVersions(string neoForgeVersion, bool expectedStable)
     {
-        Assert.Equal(expectedStable, GameRuntime.IsStableNeoForgeVersion(neoForgeVersion));
+        Assert.Equal(expectedStable, GameRuntime.IsStable(neoForgeVersion));
     }
 
     [Fact]

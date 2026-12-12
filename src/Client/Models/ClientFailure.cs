@@ -8,6 +8,11 @@ internal sealed record ClientFailure(string Code, string Operation, string Stage
     {
         return exception is GameClientException clientException
             ? clientException.Failure
-            : new(code, operation, stage, exception.Message, exception.GetType().FullName ?? exception.GetType().Name, exception.ToString());
+            : new(code,
+                operation,
+                stage,
+                exception.Message,
+                exception.GetType().FullName ?? exception.GetType().Name,
+                exception.ToString());
     }
 }

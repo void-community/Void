@@ -21,27 +21,23 @@ internal interface IGameRuntime
     Task<RunningGame> LaunchCurseForgeAsync(string slug, int fileId, IReadOnlyList<string> arguments, int? memoryMb, CancellationToken cancellationToken);
 
     /// <summary>Launches a Minecraft version with Forge, Fabric, Quilt or LegacyFabric, at the loader's newest stable build when none is given.</summary>
-    Task<RunningGame> LaunchModLoaderAsync(
-        string loader,
+    Task<RunningGame> LaunchModdedAsync(string loader,
         string version,
         string? loaderVersion,
         IReadOnlyList<string> arguments,
         int? memoryMb,
-        CancellationToken cancellationToken
-    );
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Launches NeoForge: an exact build when one is given, otherwise the newest stable build for a Minecraft version, or for the newest
     /// release that has one.
     /// </summary>
-    Task<RunningGame> LaunchNeoForgeAsync(
-        string version,
+    Task<RunningGame> LaunchNeoForgeAsync(string version,
         string? loaderVersion,
         string? maximumMinecraftVersion,
         IReadOnlyList<string> arguments,
         int? memoryMb,
-        CancellationToken cancellationToken
-    );
+        CancellationToken cancellationToken);
 
     Task<RunningGame> LaunchVanillaAsync(string version, IReadOnlyList<string> arguments, int? memoryMb, CancellationToken cancellationToken);
 
@@ -61,5 +57,5 @@ internal interface IGameRuntime
 
     Task<StopMode> StopAsync(RunningGame? game, CancellationToken cancellationToken);
 
-    Task WriteOptionsAsync(string options, CancellationToken cancellationToken);
+    Task WriteAsync(string options, CancellationToken cancellationToken);
 }
