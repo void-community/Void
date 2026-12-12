@@ -61,29 +61,6 @@ public class ArgumentParserDefinitions
             })),
     ];
 
-    /// <summary>
-    /// Definitions for the string parsers of 26.4 and later, where each kind of string is a parser of its own.
-    /// </summary>
-    /// <remarks>They carry no runtime argument type, so <see cref="StringArgumentType" /> stays associated with <c>brigadier:string</c>.</remarks>
-    public static readonly ArgumentParserDefinition[] StringArgumentParserDefinitions =
-    [
-        ArgumentParserDefinition.From(FixedStringArgumentSerializer.Word,
-            new ArgumentSerializerMapping("minecraft:word", new()
-            {
-                [ProtocolVersion.MINECRAFT_26_4] = 62
-            })),
-        ArgumentParserDefinition.From(FixedStringArgumentSerializer.QuotedString,
-            new ArgumentSerializerMapping("minecraft:quoted_string", new()
-            {
-                [ProtocolVersion.MINECRAFT_26_4] = 42
-            })),
-        ArgumentParserDefinition.From(FixedStringArgumentSerializer.GreedyString,
-            new ArgumentSerializerMapping("minecraft:greedy_string", new()
-            {
-                [ProtocolVersion.MINECRAFT_26_4] = 20
-            })),
-    ];
-
     #endregion
     #region Minecraft
 
@@ -119,6 +96,24 @@ public class ArgumentParserDefinitions
                 [ProtocolVersion.MINECRAFT_1_20_3] = 41,
                 [ProtocolVersion.MINECRAFT_1_19_3] = 40,
                 [ProtocolVersion.MINECRAFT_1_19] = 42
+            })),
+
+        // Since 26.4 each kind of string is a parser of its own. They carry no runtime argument type, so StringArgumentType stays associated
+        // with brigadier:string.
+        ArgumentParserDefinition.From(FixedStringArgumentSerializer.Word,
+            new ArgumentSerializerMapping("minecraft:word", new()
+            {
+                [ProtocolVersion.MINECRAFT_26_4] = 62
+            })),
+        ArgumentParserDefinition.From(FixedStringArgumentSerializer.QuotedString,
+            new ArgumentSerializerMapping("minecraft:quoted_string", new()
+            {
+                [ProtocolVersion.MINECRAFT_26_4] = 42
+            })),
+        ArgumentParserDefinition.From(FixedStringArgumentSerializer.GreedyString,
+            new ArgumentSerializerMapping("minecraft:greedy_string", new()
+            {
+                [ProtocolVersion.MINECRAFT_26_4] = 20
             })),
 
         #endregion

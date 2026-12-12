@@ -31,19 +31,14 @@ public class ArgumentSerializerRegistry
 
         foreach (var definition in ArgumentParserDefinitions.MinecraftArgumentParserDefinitions)
             Register(definition.Mapping, definition.ArgumentType, definition.Serializer);
-
-        foreach (var definition in ArgumentParserDefinitions.StringArgumentParserDefinitions)
-        {
-            Register(definition.Mapping, definition.ArgumentType, definition.Serializer);
-
-            if (definition.Serializer is FixedStringArgumentSerializer fixedStringArgumentSerializer)
-                StringTypeToMapping[fixedStringArgumentSerializer.Type] = definition.Mapping;
-        }
     }
 
     private static void Register(ArgumentSerializerMapping mapping, Type? argumentType, IArgumentSerializer serializer)
     {
         MappingToSerializer[mapping] = serializer;
+
+        if (serializer is FixedStringArgumentSerializer fixedStringArgumentSerializer)
+            StringTypeToMapping[fixedStringArgumentSerializer.Type] = mapping;
 
         if (argumentType is null)
             return;
