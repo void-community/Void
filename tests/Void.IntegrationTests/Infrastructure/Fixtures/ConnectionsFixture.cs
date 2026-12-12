@@ -1,8 +1,11 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+using Void.IntegrationTests.Infrastructure.Exceptions;
 using Void.IntegrationTests.Infrastructure.Harness;
 using Void.IntegrationTests.Infrastructure.Harness.Sides;
 using Void.Minecraft.Network;
@@ -17,6 +20,9 @@ namespace Void.IntegrationTests.Infrastructure.Fixtures;
 /// </summary>
 public abstract class ConnectionsFixture(ProtocolVersion protocolVersion) : IAsyncLifetime
 {
+    private static readonly ConcurrentDictionary<string, bool> AnnotatedSkipReasons = new();
+
+    private (string Reason, bool Warn)? _skip;
     private VoidProxy? _voidProxy;
     private DateTime _voidLogWindowStartedAt;
     private ReusableGame? _game1;
@@ -44,9 +50,11 @@ public abstract class ConnectionsFixture(ProtocolVersion protocolVersion) : IAsy
     /// <summary>The game a test with a second player plays.</summary>
     public ReusableGame Game2 => _game2 ?? throw new InvalidOperationException($"{nameof(Game2)} is not available.");
 
-    /// <summary>Skips the test when there is no game for the protocol version to play.</summary>
-    public virtual void SkipIfUnavailable()
+    /// <summary>Skips the test when there is no game for the protocol version to play, or its servers stopped while they started.</summary>
+    public void SkipIfUnavailable()
     {
+        if (_skip is { } skip)
+            Skip(skip.Reason, skip.Warn);
     }
 
     public async ValueTask InitializeAsync()
@@ -93,5 +101,44 @@ public abstract class ConnectionsFixture(ProtocolVersion protocolVersion) : IAsy
 
     protected abstract Task StartServersAsync();
 
+    /// <summary>Leaves the tests to skip, with a warning on the run when the reason is one that needs a look or passes with time.</summary>
+    protected void SkipTests(string reason, bool warn)
+    {
+        _skip = (reason, warn);
+    }
+
+    /// <summary>
+    /// Leaves the tests to skip with a warning, because a server stopped by itself while it started. Nothing of the proxy has run by then, so
+    /// the cause is the server's own, such as a loader build that crashes, and the tests run again once it is fixed.
+    /// </summary>
+    protected void SkipTestsAfterServerStopped(IntegrationTestException failure)
+    {
+        // The whole failure holds the server's last output, and its first line says which server stopped.
+        Console.WriteLine($"[Void.IntegrationTests] {failure.Message}");
+        SkipTests($"{failure.Message.Split('\n')[0]}; these tests run once it starts", warn: true);
+    }
+
     protected abstract Task DisposeServersAsync();
+
+    /// <summary>Skips a test whose game isn't released yet with a warning, and one whose game will never exist without one.</summary>
+    [DoesNotReturn]
+    private static void Skip(string reason, bool warn)
+    {
+        if (warn)
+        {
+            TestContext.Current.AddWarning(reason);
+
+            // GitHub Actions shows each distinct reason once on the run, rather than only in the test output: among the run's annotations,
+            // which it keeps only so many of, and in the job's summary on the run's page.
+            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is "true" && AnnotatedSkipReasons.TryAdd(reason, true))
+            {
+                Console.WriteLine($"::warning title=Integration tests skipped::{reason.Replace("%", "%25").Replace("\r", "%0D").Replace("\n", "%0A")}");
+
+                if (Environment.GetEnvironmentVariable("GITHUB_STEP_SUMMARY") is { Length: > 0 } summaryPath)
+                    File.AppendAllText(summaryPath, $"> [!WARNING]\n> **Integration tests skipped:** {reason}\n\n");
+            }
+        }
+
+        Assert.Skip(reason);
+    }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using DotNet.Testcontainers.Containers;
 using Void.IntegrationTests.Infrastructure.Exceptions;
 using Void.IntegrationTests.Infrastructure.Harness;
 using Void.IntegrationTests.Infrastructure.Harness.Sides;
@@ -29,20 +30,27 @@ public abstract class PaperConnectionsFixture(ProtocolVersion protocolVersion) :
     {
         var releases = ProtocolVersion.Releases.OrderDescending().ToArray();
 
-        foreach (var release in releases)
+        try
         {
-            try
+            foreach (var release in releases)
             {
-                await StartServersAsync(release, vanilla: false);
-                return;
+                try
+                {
+                    await StartServersAsync(release, vanilla: false);
+                    return;
+                }
+                catch (IntegrationTestException exception) when (exception.Message.Contains(PaperServer.MissingBuildMessage, StringComparison.Ordinal) || exception.Message.Contains(PaperServer.UnusableBuildMessage, StringComparison.Ordinal))
+                {
+                    Console.WriteLine($"[Void.IntegrationTests] Paper has no build for Minecraft {release} that starts");
+                }
             }
-            catch (IntegrationTestException exception) when (exception.Message.Contains(PaperServer.MissingBuildMessage, StringComparison.Ordinal) || exception.Message.Contains(PaperServer.UnusableBuildMessage, StringComparison.Ordinal))
-            {
-                Console.WriteLine($"[Void.IntegrationTests] Paper has no build for Minecraft {release} that starts");
-            }
-        }
 
-        await StartServersAsync(releases[0], vanilla: true);
+            await StartServersAsync(releases[0], vanilla: true);
+        }
+        catch (IntegrationTestException exception) when (exception.InnerException is ContainerNotRunningException)
+        {
+            SkipTestsAfterServerStopped(exception);
+        }
     }
 
     private async Task StartServersAsync(ReleaseVersion release, bool vanilla)

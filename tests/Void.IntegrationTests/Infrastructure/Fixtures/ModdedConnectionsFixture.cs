@@ -1,7 +1,5 @@
 using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -37,8 +35,6 @@ public abstract class ModdedConnectionsFixture(ModLoader loader, ProtocolVersion
     // Loaders and mods catch up with a Minecraft release within months, so one older than this that they have no build for was passed over.
     private static readonly TimeSpan CatchUpPeriod = TimeSpan.FromDays(183);
 
-    private static readonly ConcurrentDictionary<string, bool> AnnotatedSkipReasons = new();
-
     // The image rejects a release its loader has no build for, or a mod has no build for, before the server starts.
     private const string ModMissingMessage = "Invalid parameter provided for 'modrinth' command";
     private readonly string _loaderMissingMessage = $"Invalid parameter provided for 'install-{loader.ToString().ToLowerInvariant()}' command";
@@ -46,19 +42,12 @@ public abstract class ModdedConnectionsFixture(ModLoader loader, ProtocolVersion
     // The image picks a loader's newest stable build, so a NeoForge release with only betas is played on its newest beta, as for Minecraft 1.21.6.
     private readonly string?[] _loaderVersions = loader is ModLoader.NeoForge ? [null, "beta"] : [null];
 
-    private (string Reason, bool Warn)? _skip;
     private MinecraftServer[]? _servers;
     private GameSetup? _setup;
 
     public override bool IsAvailable => _servers is not null;
     public override IReadOnlyList<MinecraftServer> Servers => _servers ?? throw new InvalidOperationException($"{nameof(Servers)} are not started.");
     public override GameSetup? Setup => _setup ?? throw new InvalidOperationException($"{nameof(Servers)} are not started.");
-
-    public override void SkipIfUnavailable()
-    {
-        if (_skip is { } skip)
-            Skip(skip.Reason, skip.Warn);
-    }
 
     protected override async Task StartServersAsync()
     {
@@ -76,43 +65,32 @@ public abstract class ModdedConnectionsFixture(ModLoader loader, ProtocolVersion
             loaderReleased |= outcome is StartOutcome.ContentModsMissing;
         }
 
-        // A mod that crashed its server needs a look, unlike one that has no build for the version.
+        // A server that stopped with every mod is the loader's or the mods' to fix, unlike one that has no build for the version.
         if (failures.Count > 0)
-            throw new IntegrationTestException($"No {loader} server for Minecraft {ProtocolVersion} started with any content mod. First failure: {failures[0].Message}", new AggregateException(failures));
+        {
+            SkipTestsAfterServerStopped(failures[0]);
+            return;
+        }
 
         var releaseAge = DateTimeOffset.UtcNow - await MojangVersionCatalog.FindReleaseTimeAsync(releases[0], Timeouts.SetupTimeoutToken);
         var notReleasedYet = releaseAge < CatchUpPeriod;
         var projects = string.Join(", ", ContentModProjects);
 
-        _skip = (loaderReleased, notReleasedYet) switch
+        var (reason, warn) = (loaderReleased, notReleasedYet) switch
         {
             (false, true) => ($"{loader} has not released a build for Minecraft {ProtocolVersion} yet; these tests run once it does", true),
             (false, false) => ($"{loader} never released a build for Minecraft {ProtocolVersion}", false),
             (true, true) => ($"No content mod ({projects}) has released a {loader} build for Minecraft {ProtocolVersion} yet; these tests run once one does", true),
             (true, false) => ($"No content mod ({projects}) has a {loader} build for Minecraft {ProtocolVersion}", false)
         };
+
+        SkipTests(reason, warn);
     }
 
     protected override async Task DisposeServersAsync()
     {
         if (_servers is { } servers)
             await Task.WhenAll(servers.Select(server => server.DisposeAsync().AsTask()));
-    }
-
-    /// <summary>Skips a test whose game isn't released yet with a warning, and one whose game will never exist without one.</summary>
-    [DoesNotReturn]
-    private static void Skip(string reason, bool warn)
-    {
-        if (warn)
-        {
-            TestContext.Current.AddWarning(reason);
-
-            // GitHub Actions shows each distinct reason once on the run, rather than only in the test output.
-            if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") is "true" && AnnotatedSkipReasons.TryAdd(reason, true))
-                Console.WriteLine($"::warning title=Integration tests skipped::{reason.Replace("%", "%25").Replace("\r", "%0D").Replace("\n", "%0A")}");
-        }
-
-        Assert.Skip(reason);
     }
 
     private async Task<StartOutcome> TryStartAsync(ReleaseVersion release, List<IntegrationTestException> failures)
