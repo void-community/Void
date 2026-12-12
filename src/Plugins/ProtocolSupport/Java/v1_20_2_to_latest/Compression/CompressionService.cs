@@ -19,14 +19,14 @@ public class CompressionService(ILogger<CompressionService> logger) : AbstractCo
 {
     // Since 26.4 the compression packet only names the threshold, and a channel is compressed once Login Success, which says whether to,
     // has been acknowledged on it.
-    private static readonly ConditionalWeakTable<INetworkChannel, StrongBox<int>> PendingThresholds = [];
+    private readonly ConditionalWeakTable<INetworkChannel, StrongBox<int>> _pendingThresholds = [];
 
     /// <summary>
     /// Tells whether a 26.4 or later channel was given a compression threshold that it has yet to start compressing with.
     /// </summary>
-    public static bool IsCompressionPending(INetworkChannel channel)
+    public bool IsCompressionPending(INetworkChannel channel)
     {
-        return PendingThresholds.TryGetValue(channel, out _);
+        return _pendingThresholds.TryGetValue(channel, out _);
     }
 
     [Subscribe]
@@ -38,7 +38,7 @@ public class CompressionService(ILogger<CompressionService> logger) : AbstractCo
         switch (@event.Message)
         {
             case LoginSuccessPacket loginSuccess when !loginSuccess.Options.HasFlag(ConnectionOptions.Compression):
-                PendingThresholds.Remove(@event.Link.ServerChannel);
+                _pendingThresholds.Remove(@event.Link.ServerChannel);
                 break;
             case LoginAcknowledgedPacket:
                 ApplyPendingCompression(@event.Link, Side.Client);
@@ -55,7 +55,7 @@ public class CompressionService(ILogger<CompressionService> logger) : AbstractCo
         switch (@event.Message)
         {
             case LoginSuccessPacket loginSuccess when !loginSuccess.Options.HasFlag(ConnectionOptions.Compression):
-                PendingThresholds.Remove(@event.Link.PlayerChannel);
+                _pendingThresholds.Remove(@event.Link.PlayerChannel);
                 break;
             case LoginAcknowledgedPacket:
                 ApplyPendingCompression(@event.Link, Side.Server);
@@ -71,7 +71,7 @@ public class CompressionService(ILogger<CompressionService> logger) : AbstractCo
             return;
         }
 
-        PendingThresholds.AddOrUpdate(side is Side.Server ? link.ServerChannel : link.PlayerChannel, new StrongBox<int>(threshold));
+        _pendingThresholds.AddOrUpdate(side is Side.Server ? link.ServerChannel : link.PlayerChannel, new StrongBox<int>(threshold));
     }
 
     protected override bool IsCompressionPacket(INetworkMessage message, out int threshold)
@@ -90,10 +90,10 @@ public class CompressionService(ILogger<CompressionService> logger) : AbstractCo
     {
         var channel = side is Side.Server ? link.ServerChannel : link.PlayerChannel;
 
-        if (!PendingThresholds.TryGetValue(channel, out var threshold))
+        if (!_pendingThresholds.TryGetValue(channel, out var threshold))
             return;
 
-        PendingThresholds.Remove(channel);
+        _pendingThresholds.Remove(channel);
         base.SetCompression(link, side, threshold.Value);
     }
 }
