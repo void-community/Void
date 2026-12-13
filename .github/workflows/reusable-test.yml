@@ -167,7 +167,7 @@ jobs:
           assignments_file="$assignment_dir/assignments.tsv"
           trap 'rm -rf "$assignment_dir"' EXIT
 
-          dotnet test tests/Void.IntegrationTests --configuration Release --list-tests --no-ansi --no-progress \
+          dotnet test tests/Void.EndToEnd.Tests --configuration Release --list-tests --no-ansi --no-progress \
             | tee "$discovery_output_file"
 
           awk '
@@ -328,7 +328,7 @@ jobs:
 
       - name: Run integration shard
         if: ${{ matrix.test-kind == 'integration' && env.HAS_INTEGRATION_TESTS == 'true' }}
-        run: dotnet test tests/Void.IntegrationTests --configuration Release --filter "$TEST_FILTER" --output Detailed
+        run: dotnet test tests/Void.EndToEnd.Tests --configuration Release --filter "$TEST_FILTER" --output Detailed
 
       - name: Skip empty integration shard
         if: ${{ matrix.test-kind == 'integration' && env.HAS_INTEGRATION_TESTS != 'true' }}
@@ -350,4 +350,4 @@ jobs:
 
       - name: Run unit tests
         if: ${{ matrix.test-kind == 'unit' }}
-        run: dotnet test tests/Void.UnitTests --verbosity normal
+        run: dotnet test tests/Void.Unit.Tests --verbosity normal

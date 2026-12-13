@@ -31,9 +31,9 @@
     <Project Path="src/Playground/Void.Playground.csproj" />
   </Folder>
   <Folder Name="/Tests/">
-    <Project Path="tests/Void.Client.UnitTests/Void.Client.UnitTests.csproj" />
-    <Project Path="tests/Void.UnitTests/Void.UnitTests.csproj" />
-    <Project Path="tests/Void.IntegrationTests/Void.IntegrationTests.csproj" />
-    <Project Path="tests/Void.IntegrationTests.Generators/Void.IntegrationTests.Generators.csproj" />
+    <Project Path="tests/Void.Client.Unit.Tests/Void.Client.Unit.Tests.csproj" />
+    <Project Path="tests/Void.Unit.Tests/Void.Unit.Tests.csproj" />
+    <Project Path="tests/Void.EndToEnd.Tests/Void.EndToEnd.Tests.csproj" />
+    <Project Path="tests/Void.EndToEnd.Tests.Generators/Void.EndToEnd.Tests.Generators.csproj" />
   </Folder>
 </Solution>
