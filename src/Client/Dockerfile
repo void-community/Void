@@ -1,5 +1,5 @@
 # Builder stage: compile portablemc from source
-FROM rust:1.100-slim-trixie@sha256:b8045c47a5ba54672e6385f68219693b246593369c73d6c77396e464aae9c128 AS builder
+FROM rust:1.100-slim-trixie@sha256:89b4a44d47a603663709ed1186c82b649bd61b0a6ad9607004b97975f8185599 AS builder
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     pkg-config \
