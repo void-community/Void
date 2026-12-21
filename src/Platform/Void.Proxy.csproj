@@ -48,7 +48,7 @@
 		<PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.2.8" ExcludeAssets="build;buildTransitive" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
 		<PackageReference Include="NuGet.PackageManagement" Version="8.0.1" />
-		<PackageReference Include="Samboy063.Tomlet" Version="6.2.0" />
+		<PackageReference Include="Samboy063.Tomlet" Version="7.0.0" />
 		<PackageReference Include="Serilog.Extensions.Hosting" Version="11.0.1" />
 		<PackageReference Include="Serilog.Sinks.Console" Version="6.1.2" />
 		<PackageReference Include="Serilog.Sinks.TextWriter" Version="3.0.0" />
