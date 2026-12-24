@@ -88,6 +88,10 @@
 			<ReferenceOutputAssembly>false</ReferenceOutputAssembly>
 			<CopyToOutputDirectory>false</CopyToOutputDirectory>
 		</ProjectReference>
+		<ProjectReference Include="..\Plugins\ModsSupport\Fabric\Void.Proxy.Plugins.ModsSupport.Fabric.csproj">
+			<ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+			<CopyToOutputDirectory>false</CopyToOutputDirectory>
+		</ProjectReference>
 		<ProjectReference Include="..\Plugins\ModsSupport\Forge\Void.Proxy.Plugins.ModsSupport.Forge.csproj">
 			<ReferenceOutputAssembly>false</ReferenceOutputAssembly>
 			<CopyToOutputDirectory>false</CopyToOutputDirectory>
@@ -144,6 +148,10 @@
 		
 		<EmbeddedResource Include="..\Plugins\ModsSupport\CrossStitch\bin\$(Configuration)\$(TargetFramework)\Void.Proxy.Plugins.ModsSupport.CrossStitch.dll">
 			<Link>Embedded\Void.Proxy.Plugins.ModsSupport.CrossStitch.dll</Link>
+			<LogicalName>%(Filename)%(Extension)</LogicalName>
+		</EmbeddedResource>
+		<EmbeddedResource Include="..\Plugins\ModsSupport\Fabric\bin\$(Configuration)\$(TargetFramework)\Void.Proxy.Plugins.ModsSupport.Fabric.dll">
+			<Link>Embedded\Void.Proxy.Plugins.ModsSupport.Fabric.dll</Link>
 			<LogicalName>%(Filename)%(Extension)</LogicalName>
 		</EmbeddedResource>
 		<EmbeddedResource Include="..\Plugins\ModsSupport\Forge\bin\$(Configuration)\$(TargetFramework)\Void.Proxy.Plugins.ModsSupport.Forge.dll">
