@@ -137,7 +137,7 @@ public abstract record NbtTag
     /// <param name="result">The parsed tag.</param>
     /// <param name="readName">Whether the root tag includes a name field.</param>
     /// <param name="formatOptions">The byte-order and integer-encoding options.</param>
-    /// <returns>The stream position after the parsed tag.</returns>
+    /// <returns>The number of bytes the parsed tag takes at the start of <paramref name="data"/>.</returns>
     /// <exception cref="ArgumentException"><paramref name="data"/> is not backed by an accessible array.</exception>
     public static long Parse(ReadOnlyMemory<byte> data, out NbtTag result, bool readName = true, NbtFormatOptions formatOptions = NbtFormatOptions.Java)
     {
@@ -150,7 +150,7 @@ public abstract record NbtTag
     /// <param name="result">The parsed tag.</param>
     /// <param name="readName">Whether the root tag includes a name field.</param>
     /// <param name="formatOptions">The byte-order and integer-encoding options.</param>
-    /// <returns>The stream position after the parsed tag.</returns>
+    /// <returns>The number of bytes the parsed tag takes at the start of <paramref name="data"/>.</returns>
     /// <exception cref="ArgumentException"><paramref name="data"/> is not backed by an accessible array.</exception>
     /// <exception cref="InvalidCastException">The parsed tag is not assignable to <typeparamref name="T"/>.</exception>
     public static long Parse<T>(ReadOnlyMemory<byte> data, out T result, bool readName = true, NbtFormatOptions formatOptions = NbtFormatOptions.Java) where T : NbtTag
@@ -158,7 +158,7 @@ public abstract record NbtTag
         if (!MemoryMarshal.TryGetArray(data, out var segment) || segment.Array is null)
             throw new ArgumentException("Cannot get array segment from data", nameof(data));
 
-        using var stream = new MemoryStream(segment.Array);
+        using var stream = new MemoryStream(segment.Array, segment.Offset, segment.Count);
         var reader = new NbtReader(stream, (FormatOptions)formatOptions);
         var tag = (T)reader.ReadTag(readName);
 
@@ -199,7 +199,7 @@ public abstract record NbtTag<T> : NbtTag where T : NbtTag
     /// <param name="result">The parsed tag.</param>
     /// <param name="readName">Whether the root tag includes a name field.</param>
     /// <param name="formatOptions">The byte-order and integer-encoding options.</param>
-    /// <returns>The stream position after the parsed tag.</returns>
+    /// <returns>The number of bytes the parsed tag takes at the start of <paramref name="data"/>.</returns>
     public static long Parse(ReadOnlyMemory<byte> data, out T result, bool readName = true, NbtFormatOptions formatOptions = NbtFormatOptions.Java)
     {
         return Parse<T>(data, out result, readName, formatOptions);
