@@ -490,7 +490,8 @@ public class ArgumentParserDefinitions
                 [ProtocolVersion.MINECRAFT_26_4] = 21,
                 [ProtocolVersion.MINECRAFT_1_21_6] = 51,
                 [ProtocolVersion.MINECRAFT_1_21_5] = 50,
-                [ProtocolVersion.MINECRAFT_1_20_3] = 49,
+                [ProtocolVersion.MINECRAFT_1_20_5] = 49,
+                [ProtocolVersion.MINECRAFT_1_20_3] = 48,
                 [ProtocolVersion.MINECRAFT_1_19_4] = 47
             })),
         ArgumentParserDefinition.From(new ArgumentSerializerMapping("minecraft:uuid",
@@ -501,7 +502,7 @@ public class ArgumentParserDefinitions
                 [ProtocolVersion.MINECRAFT_1_21_6] = 56,
                 [ProtocolVersion.MINECRAFT_1_21_5] = 54,
                 [ProtocolVersion.MINECRAFT_1_20_5] = 53,
-                [ProtocolVersion.MINECRAFT_1_20_3] = 48,
+                [ProtocolVersion.MINECRAFT_1_20_3] = 49,
                 [ProtocolVersion.MINECRAFT_1_19_4] = 48,
                 [ProtocolVersion.MINECRAFT_1_19] = 47
             })),
