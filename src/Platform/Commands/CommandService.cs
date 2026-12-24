@@ -19,7 +19,7 @@ using StringReader = Void.Minecraft.Commands.Brigadier.StringReader;
 
 namespace Void.Proxy.Commands;
 
-public class CommandService(ILogger<ICommandService> logger, IEventService events) : ICommandService, IEventListener
+public class CommandService(ILogger<ICommandService> logger, IEventService events, IHostApplicationLifetime hostApplicationLifetime) : ICommandService, IEventListener
 {
     private readonly CommandDispatcher _dispatcher = new();
 
@@ -61,6 +61,11 @@ public class CommandService(ILogger<ICommandService> logger, IEventService event
                 catch (StreamException)
                 {
                     // Ignore
+                }
+                catch (OperationCanceledException exception) when (hostApplicationLifetime.ApplicationStopping.IsCancellationRequested)
+                {
+                    // Such as a move to another server
+                    logger.LogDebug(exception, "Command {Command} from {Source} was canceled because the proxy stops", command, source);
                 }
                 catch (Exception exception)
                 {

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using DryIoc;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Commands.Brigadier;
@@ -13,6 +14,7 @@ using Void.Proxy.Api.Commands;
 using Void.Proxy.Commands;
 using Void.Proxy.Events;
 using Xunit;
+using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
 
 namespace Void.Unit.Tests.Commands;
 
@@ -27,7 +29,7 @@ public class CommandServiceTests
         const int executions = 2_000;
 
         var logger = new CapturingLogger();
-        var commands = new CommandService(logger, new EventService(NullLogger<EventService>.Instance, new Container()));
+        var commands = new CommandService(logger, new EventService(NullLogger<EventService>.Instance, new Container()), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
         var executed = 0;
         var allExecuted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -54,12 +56,29 @@ public class CommandServiceTests
         Assert.Empty(logger.Critical);
     }
 
+    [Theory]
+    [InlineData(true, true, LogLevel.Debug)] // Such as a move to another server, which the stopping proxy cancels
+    [InlineData(true, false, LogLevel.Critical)] // Such as a web request that timed out
+    [InlineData(false, true, LogLevel.Critical)]
+    public async Task CommandThatTheStoppingProxyCancelsIsNotLoggedAsAFailure(bool isCanceled, bool isStopping, LogLevel level)
+    {
+        Exception exception = isCanceled ? new OperationCanceledException() : new InvalidOperationException();
+        var logger = new CapturingLogger();
+        var lifetime = StandIn.Create<IHostApplicationLifetime>((method, _) => method.Name is "get_ApplicationStopping" ? new CancellationToken(isStopping) : null);
+        var commands = new CommandService(logger, new EventService(NullLogger<EventService>.Instance, new Container()), lifetime);
+
+        commands.Register(builder => builder.Literal("fail").Executes(_ => throw exception));
+        await commands.ExecuteAsync(new CommandSource(), "fail", TestContext.Current.CancellationToken);
+
+        Assert.Equal(level, await logger.FirstLevel.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+    }
+
     [Fact]
     public async Task CopiesCommandsWhilePluginsRegisterAndRemoveThem()
     {
         // When a player joins a server, the proxy's commands are copied into the server's. At the same time, plugins that load or unload
         // change the proxy's commands.
-        var commands = new CommandService(NullLogger<ICommandService>.Instance, new EventService(NullLogger<EventService>.Instance, new Container()));
+        var commands = new CommandService(NullLogger<ICommandService>.Instance, new EventService(NullLogger<EventService>.Instance, new Container()), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
         var source = new CommandSource();
         using var changing = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
@@ -101,6 +120,8 @@ public class CommandServiceTests
     {
         public ConcurrentQueue<string> Critical { get; } = new();
 
+        public TaskCompletionSource<LogLevel> FirstLevel { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
         public bool IsEnabled(LogLevel logLevel) => true;
@@ -109,6 +130,8 @@ public class CommandServiceTests
         {
             if (logLevel is LogLevel.Critical)
                 Critical.Enqueue(formatter(state, exception));
+
+            FirstLevel.TrySetResult(logLevel);
         }
     }
 }
