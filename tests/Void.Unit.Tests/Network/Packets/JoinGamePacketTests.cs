@@ -182,7 +182,7 @@ public class JoinGamePacketTests
         static byte PreviousGamemodeByte(JoinGamePacket packet, ProtocolVersion protocolVersion) => Encode(packet, protocolVersion)[4 + 1 + 1 + 3 + 3 + 1 + 1 + 8 + 1];
     }
 
-    private static JoinGamePacket CreatePacket(ProtocolVersion protocolVersion)
+    internal static JoinGamePacket CreatePacket(ProtocolVersion protocolVersion)
     {
         var hasRegistry = protocolVersion >= ProtocolVersion.MINECRAFT_1_16 && protocolVersion < ProtocolVersion.MINECRAFT_1_20_2;
         var hasDimensionData = protocolVersion >= ProtocolVersion.MINECRAFT_1_16_2 && protocolVersion < ProtocolVersion.MINECRAFT_1_19;

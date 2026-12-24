@@ -296,6 +296,23 @@ public static class PacketIdDefinitions
         new(0x16, ProtocolVersion.MINECRAFT_26_1)
     ];
 
+    /// <summary>Mappings for the serverbound play pong packet.</summary>
+    public static readonly MinecraftPacketIdMapping[] ServerboundPlayPong =
+    [
+        new(0x1D, ProtocolVersion.MINECRAFT_1_17),
+        new(0x1F, ProtocolVersion.MINECRAFT_1_19),
+        new(0x20, ProtocolVersion.MINECRAFT_1_19_1),
+        new(0x1F, ProtocolVersion.MINECRAFT_1_19_3),
+        new(0x20, ProtocolVersion.MINECRAFT_1_19_4),
+        new(0x23, ProtocolVersion.MINECRAFT_1_20_2),
+        new(0x24, ProtocolVersion.MINECRAFT_1_20_3),
+        new(0x27, ProtocolVersion.MINECRAFT_1_20_5),
+        new(0x29, ProtocolVersion.MINECRAFT_1_21_2),
+        new(0x2B, ProtocolVersion.MINECRAFT_1_21_4),
+        new(0x2C, ProtocolVersion.MINECRAFT_1_21_6),
+        new(0x2D, ProtocolVersion.MINECRAFT_26_1)
+    ];
+
     /// <summary>Mappings for the serverbound command-suggestions request packet.</summary>
     public static readonly MinecraftPacketIdMapping[] ServerboundCommandSuggestionsRequest =
     [
