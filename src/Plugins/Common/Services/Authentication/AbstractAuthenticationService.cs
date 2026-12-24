@@ -340,15 +340,15 @@ public abstract class AbstractAuthenticationService(IEventService events, IPlaye
 
     /// <summary>
     /// Waits for the Join Game of the server the player joins, forwarding what the server sends the player before it. Forge before 1.13
-    /// handshakes with Plugin Message packets after Login Success, and sends Join Game only once the player has answered them, so the player's
-    /// Plugin Messages reach the server meanwhile.
+    /// handshakes with Plugin Message packets after Login Success, and Quilt syncs its registries with those and Ping packets. Both send Join
+    /// Game only once the player has answered them, so the player's Plugin Messages and Pongs reach the server meanwhile.
     /// </summary>
     /// <returns>The server's Join Game, or <see langword="null" /> when the server disconnected the player instead, which kicks the player with the server's reason.</returns>
     protected async ValueTask<JoinGamePacket?> ReceiveJoinGameAsync(ILink link, CancellationToken cancellationToken)
     {
         using var relayCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var serverPlaying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var relay = RelayPlayerPluginMessagesAsync(link, serverPlaying.Task, relayCancellation, cancellationToken);
+        var relay = RelayPlayerAnswersAsync(link, serverPlaying.Task, relayCancellation, cancellationToken);
 
         IMinecraftClientboundPacket? packet;
 
@@ -397,9 +397,10 @@ public abstract class AbstractAuthenticationService(IEventService events, IPlaye
         }
     }
 
-    private async Task RelayPlayerPluginMessagesAsync(ILink link, Task serverPlaying, CancellationTokenSource relayCancellation, CancellationToken cancellationToken)
+    private async Task RelayPlayerAnswersAsync(ILink link, Task serverPlaying, CancellationTokenSource relayCancellation, CancellationToken cancellationToken)
     {
         var pluginMessageId = PacketIdDefinitions.ServerboundPlayPluginMessage.Last(mapping => mapping.ProtocolVersion <= link.Player.ProtocolVersion).Id;
+        var pongId = PacketIdDefinitions.ServerboundPlayPong.LastOrDefault(mapping => mapping.ProtocolVersion <= link.Player.ProtocolVersion)?.Id;
 
         try
         {
@@ -407,9 +408,9 @@ public abstract class AbstractAuthenticationService(IEventService events, IPlaye
             {
                 using (message)
                 {
-                    // Anything the player sends before the server starts talking, and anything but plugin messages before Join Game, belongs
-                    // to the world it is leaving, such as messages of its mods while it switches servers
-                    if (!serverPlaying.IsCompleted || message is not IMinecraftBinaryMessage { Id: var id } pluginMessage || id != pluginMessageId)
+                    // Anything the player sends before the server starts talking, and anything but plugin messages and pongs before Join Game,
+                    // belongs to the world it is leaving, such as messages of its mods while it switches servers
+                    if (!serverPlaying.IsCompleted || message is not IMinecraftBinaryMessage { Id: var id } answer || (id != pluginMessageId && id != pongId))
                     {
                         link.Player.Logger.LogTrace("Dropping {Message} that player {Player} sent before joining {Server}", message, link.Player, link.Server);
                         continue;
@@ -418,7 +419,7 @@ public abstract class AbstractAuthenticationService(IEventService events, IPlaye
                     if (await events.ThrowWithResultAsync(new MessageReceivedEvent(Side.Client, Side.Client, Side.Proxy, Direction.Serverbound, message, link, link.Player), cancellationToken))
                         continue;
 
-                    await link.SendPacketAsync(Side.Server, pluginMessage, cancellationToken);
+                    await link.SendPacketAsync(Side.Server, answer, cancellationToken);
                 }
             }
         }

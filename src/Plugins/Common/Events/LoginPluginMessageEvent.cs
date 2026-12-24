@@ -17,7 +17,9 @@ public record LoginPluginMessageEvent(IPlayer Player, ILink Link, string Channel
     public bool Successful { get; set; }
 
     /// <summary>
-    /// Gets or sets a value indicating whether the response should be sent.
+    /// Gets or sets a value indicating whether the response should be sent. Unless a plugin handles the request, the server is told that it
+    /// wasn't understood, as a client without the mod for it answers. A plugin that answers the request itself, or leaves it unanswered on
+    /// purpose, must set this to <see langword="false" />, and the proxy then sends no response.
     /// </summary>
-    public bool Result { get; set; }
+    public bool Result { get; set; } = true;
 }
