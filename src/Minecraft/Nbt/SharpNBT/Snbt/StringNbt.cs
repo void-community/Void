@@ -187,12 +187,16 @@ public static class StringNbt
 
     private static Tag ParseTag(string? name, ref Scanner scanner)
     {
-        return scanner.Current switch
-        {
-            '{' => ParseCompound(name, ref scanner),
-            '[' => ParseArray(name, ref scanner),
-            _ => ParseLiteral(name, ref scanner)
-        };
+        if (scanner.Current is not ('{' or '['))
+            return ParseLiteral(name, ref scanner);
+
+        if (++scanner.Depth > TagReader.MaximumDepth)
+            scanner.SyntaxError($"Tags are nested deeper than {TagReader.MaximumDepth} levels.");
+
+        var tag = scanner.Current is '{' ? ParseCompound(name, ref scanner) : ParseArray(name, ref scanner);
+        scanner.Depth--;
+
+        return tag;
     }
 
     private static Tag ParseLiteral(string? name, ref Scanner scanner)
