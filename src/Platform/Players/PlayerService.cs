@@ -114,7 +114,15 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
         if (!All.Contains(player))
             return;
 
-        var channel = await player.GetChannelAsync(cancellationToken);
+        // A player without a channel hasn't sent anything yet, such as a port scanner, and may never do. It can't be told why it is kicked, and
+        // waiting for it would keep the proxy from stopping.
+        if (player.Context.Channel is not { } channel)
+        {
+            player.Client.Close();
+            await DisconnectAsync(player, cancellationToken);
+            return;
+        }
+
         channel.TryPause();
 
         // Another kick of this player may already be running. Then that kick, not this one, clears the mark when it is done.

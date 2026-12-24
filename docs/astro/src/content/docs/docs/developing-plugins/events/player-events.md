@@ -22,6 +22,7 @@ class PlayerDisconnectedEvent(IPlayer Player) : IScopedEvent;
 ```
 
 [**PlayerKickEvent**](/reference/Void.Proxy.Api.Events.Player.PlayerKickEvent) triggers protocol plugins to send the `Disconnect` packet to the client.
+Players that haven't sent anything yet, such as port scanners, are disconnected without this event.
 Property `Result` tells whether the packet was sent successfully.
 Do not change the `Result` property of this event until you are very sure what you are doing.
 ```csharp

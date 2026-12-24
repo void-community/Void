@@ -42,7 +42,7 @@ public interface IPlayerService
     public ValueTask UpgradeAsync(IPlayer player, IPlayer upgradedPlayer, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Kicks a player with an optional message.
+    /// Kicks a player with an optional message. A player that hasn't sent anything yet is disconnected without it.
     /// </summary>
     /// <param name="player">The player to kick.</param>
     /// <param name="text">The optional kick message.</param>
@@ -50,7 +50,7 @@ public interface IPlayerService
     public ValueTask KickPlayerAsync(IPlayer player, string? text = null, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Kicks a player using a <see cref="PlayerKickEvent" /> instance.
+    /// Kicks a player using a <see cref="PlayerKickEvent" /> instance. The event isn't raised for a player that hasn't sent anything yet, which is disconnected at once.
     /// </summary>
     /// <param name="player">The player to kick.</param>
     /// <param name="playerKickEvent">The event describing the kick.</param>
