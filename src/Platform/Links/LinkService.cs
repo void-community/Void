@@ -41,7 +41,10 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
         logger.LogTrace("Looking for a server for {Player} player", player);
 
         var firstConnection = player.Context.Channel is null;
-        _ = await player.GetChannelBuilderAsync(cancellationToken);
+
+        // Only the channel builder that read the player's handshake can build its channel, and the player can get another builder when a
+        // protocol plugin loads or unloads, so the channel is built right away.
+        var channelBuilder = await player.GetChannelBuilderAsync(cancellationToken);
 
         // After searching for player channel builder, player might be upgraded to another implementation, unwrap proxy again
         player = player.Unwrap();
@@ -50,6 +53,8 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
 
         if (!firstConnection)
             return await ConnectAnyAsync(player, ignoredServers, anonymous, cancellationToken);
+
+        await player.BuildChannelAsync(channelBuilder, cancellationToken);
 
         var playerConnectedEvent = new PlayerConnectedEvent(player);
         anonymous = await events.ThrowWithResultAsync(playerConnectedEvent, cancellationToken);
