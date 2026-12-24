@@ -4,6 +4,7 @@ using System.Linq;
 using Void.Minecraft.Buffers;
 using Void.Minecraft.Nbt.Tags;
 using Void.Minecraft.Network;
+using Void.Minecraft.Network.Definitions;
 using Void.Minecraft.World;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 using Xunit;
@@ -25,6 +26,22 @@ public class JoinGamePacketTests
 
         Assert.False(buffer.HasData);
         Assert.Equal(written, Encode(read, protocolVersion));
+    }
+
+    /// <summary>The IDs in the packet reports of the official servers.</summary>
+    public static TheoryData<int, int> PacketIds => new()
+    {
+        { ProtocolVersion.MINECRAFT_1_21.Value, 0x2B },
+        { ProtocolVersion.MINECRAFT_1_21_2.Value, 0x2C },
+        { ProtocolVersion.MINECRAFT_1_21_4.Value, 0x2C },
+        { ProtocolVersion.MINECRAFT_1_21_5.Value, 0x2B }
+    };
+
+    [Theory]
+    [MemberData(nameof(PacketIds))]
+    public void HasTheIdTheServerSendsItWith(int protocol, int id)
+    {
+        Assert.Equal(id, PacketIdDefinitions.ClientboundJoinGame.Last(mapping => mapping.ProtocolVersion <= ProtocolVersion.Get(protocol)).Id);
     }
 
     [Fact]
