@@ -158,7 +158,7 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
 
         try
         {
-            @event.Result = await KickPlayerAsync(@event.Player, reason, cancellationToken);
+            @event.Result |= await KickPlayerAsync(@event.Player, reason, cancellationToken);
         }
         catch (StreamException)
         {
