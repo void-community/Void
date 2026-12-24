@@ -1,4 +1,6 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using System.Diagnostics.CodeAnalysis;
+using Microsoft.Extensions.Logging;
+using Microsoft.IO;
 using Void.Minecraft.Buffers;
 using Void.Minecraft.Events;
 using Void.Minecraft.Network;
@@ -7,6 +9,7 @@ using Void.Minecraft.Network.Messages.Binary;
 using Void.Minecraft.Network.Messages.Packets;
 using Void.Minecraft.Network.Registries.PacketId;
 using Void.Minecraft.Network.Registries.PacketId.Extensions;
+using Void.Minecraft.Network.Registries.PacketId.Mappings;
 using Void.Minecraft.Network.Registries.Transformations;
 using Void.Minecraft.Network.Registries.Transformations.Mappings;
 using Void.Minecraft.Network.Streams.Packet;
@@ -137,8 +140,8 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
         {
             var packets = @event.Message switch
             {
-                IMinecraftBinaryMessage binaryMessage => DecodeBinaryMessage(@event.Link, operation, registries, transformations, binaryMessage),
-                IMinecraftPacket minecraftPacket => DecodeMinecraftPacket(@event.Link, @event.Player, operation, registries, transformations, minecraftPacket),
+                IMinecraftBinaryMessage binaryMessage => DecodeBinaryMessage(@event.Link, @event.Direction, operation, registries, transformations, binaryMessage),
+                IMinecraftPacket minecraftPacket => DecodeMinecraftPacket(@event.Link, @event.Player, @event.Direction, operation, registries, transformations, minecraftPacket),
                 _ => null
             };
 
@@ -154,11 +157,13 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
                 {
                     await events.ThrowAsync(packetEvent, cancellationToken);
                 }
-                finally
+                catch (Exception exception)
                 {
-                    if (packetEvent.Result)
-                        @event.Cancel();
+                    logger.LogError(exception, "Error handling {Direction} {Type}", @event.Direction, packet);
                 }
+
+                if (packetEvent.Result)
+                    @event.Cancel();
             }
         }
         catch (Exception exception)
@@ -198,8 +203,8 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
         {
             var packets = @event.Message switch
             {
-                IMinecraftBinaryMessage binaryMessage => DecodeBinaryMessage(@event.Link, operation, registries, transformations, binaryMessage),
-                IMinecraftPacket minecraftPacket => DecodeMinecraftPacket(@event.Link, @event.Player, operation, registries, transformations, minecraftPacket),
+                IMinecraftBinaryMessage binaryMessage => DecodeBinaryMessage(@event.Link, @event.Direction, operation, registries, transformations, binaryMessage),
+                IMinecraftPacket minecraftPacket => DecodeMinecraftPacket(@event.Link, @event.Player, @event.Direction, operation, registries, transformations, minecraftPacket),
                 _ => null
             };
 
@@ -207,7 +212,16 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
                 return;
 
             foreach (var packet in packets)
-                await events.ThrowAsync(new MessageSentEvent(@event.Origin, @event.From, @event.To, @event.Direction, packet, @event.Link, @event.Player), cancellationToken);
+            {
+                try
+                {
+                    await events.ThrowAsync(@event with { Message = packet }, cancellationToken);
+                }
+                catch (Exception exception)
+                {
+                    logger.LogError(exception, "Error handling {Direction} {Type}", @event.Direction, packet);
+                }
+            }
         }
         catch (Exception exception)
         {
@@ -237,7 +251,7 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
         });
     }
 
-    protected static IEnumerable<IMinecraftPacket> DecodeBinaryMessage(ILink link, Operation operation, IMinecraftPacketIdPluginsRegistry registries, IMinecraftPacketTransformationsPluginsRegistry transformationsMappings, IMinecraftBinaryMessage binaryMessage)
+    protected IEnumerable<IMinecraftPacket> DecodeBinaryMessage(ILink link, Direction direction, Operation operation, IMinecraftPacketIdPluginsRegistry registries, IMinecraftPacketTransformationsPluginsRegistry transformationsMappings, IMinecraftBinaryMessage binaryMessage)
     {
         if (!link.Player.IsMinecraft)
             yield break;
@@ -263,31 +277,13 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
             binaryMessage.Stream.Position = position;
 
             stream.Position = 0;
-            var buffer = new MinecraftBuffer(stream);
-            var wrapper = new MinecraftBinaryPacketWrapper(new MinecraftBinaryPacket(binaryMessage.Id, stream));
 
-            if (registries.TryGetTransformations(transformationsMappings, type, TransformationType.Upgrade, out var transformations))
-            {
-                foreach (var transformation in transformations)
-                {
-                    transformation(wrapper);
-                    wrapper.Reset();
-                    stream.Position = 0;
-                }
-            }
-
-            wrapper.WriteProcessedValues(ref buffer);
-
-            stream.SetLength(stream.Position);
-            stream.Position = 0;
-
-            var packet = decoder(ref buffer, link.Player.ProtocolVersion);
-
-            yield return packet;
+            if (TryDecode(stream, direction, binaryMessage.Id, type, decoder, registries, transformationsMappings, link.Player.ProtocolVersion, out var packet))
+                yield return packet;
         }
     }
 
-    protected static IEnumerable<IMinecraftPacket> DecodeMinecraftPacket(ILink? link, IPlayer player, Operation operation, IMinecraftPacketIdPluginsRegistry registries, IMinecraftPacketTransformationsPluginsRegistry transformationsMappings, IMinecraftPacket minecraftPacket)
+    protected IEnumerable<IMinecraftPacket> DecodeMinecraftPacket(ILink? link, IPlayer player, Direction direction, Operation operation, IMinecraftPacketIdPluginsRegistry registries, IMinecraftPacketTransformationsPluginsRegistry transformationsMappings, IMinecraftPacket minecraftPacket)
     {
         if (!player.IsMinecraft)
             yield break;
@@ -316,10 +312,22 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
 
             using var stream = RecyclableStream.RecyclableMemoryStreamManager.GetStream();
             var buffer = new MinecraftBuffer(stream);
-            var wrapper = new MinecraftBinaryPacketWrapper(new MinecraftBinaryPacket(id, stream));
 
             minecraftPacket.Encode(ref buffer, player.ProtocolVersion);
             stream.Position = 0;
+
+            if (TryDecode(stream, direction, id, type, decoder, registries, transformationsMappings, player.ProtocolVersion, out var packet))
+                yield return packet;
+        }
+    }
+
+    // A plugin that can't decode its copy of a message doesn't keep the message from the plugins that read it next
+    private bool TryDecode(RecyclableMemoryStream stream, Direction direction, int id, Type type, MinecraftPacketDecoder<IMinecraftPacket> decoder, IMinecraftPacketIdPluginsRegistry registries, IMinecraftPacketTransformationsPluginsRegistry transformationsMappings, ProtocolVersion protocolVersion, [NotNullWhen(true)] out IMinecraftPacket? packet)
+    {
+        try
+        {
+            var buffer = new MinecraftBuffer(stream);
+            var wrapper = new MinecraftBinaryPacketWrapper(new MinecraftBinaryPacket(id, stream));
 
             if (registries.TryGetTransformations(transformationsMappings, type, TransformationType.Upgrade, out var transformations))
             {
@@ -336,10 +344,14 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
             stream.SetLength(stream.Position);
             stream.Position = 0;
 
-            var packet = decoder(ref buffer, player.ProtocolVersion);
-
-            stream.Position = 0;
-            yield return packet;
+            packet = decoder(ref buffer, protocolVersion);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Error decoding {Direction} {Type}", direction, type);
+            packet = null;
+            return false;
         }
     }
 
