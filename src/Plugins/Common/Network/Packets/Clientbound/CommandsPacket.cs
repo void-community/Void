@@ -184,32 +184,13 @@ public class CommandsPacket : IMinecraftClientboundPacket<CommandsPacket>
 
     private static RootCommandNode Build(ProtocolCommandNode[] nodes, int rootIndex)
     {
-        var queue = new Queue<ProtocolCommandNode>(nodes);
+        // Nodes name each other in any order, and can even be below themselves, so all of them are built before any are linked.
+        var commandNodes = Array.ConvertAll(nodes, node => node.Build());
 
-        while (queue.Count > 0)
-        {
-            var builtAnyNode = false;
-            var unbuiltProtocolCommandNodes = new List<ProtocolCommandNode>(queue.Count);
+        for (var index = 0; index < nodes.Length; index++)
+            nodes[index].Link(commandNodes[index], commandNodes);
 
-            while (queue.TryDequeue(out var protocolCommandNode))
-            {
-                if (protocolCommandNode.TryBuild(nodes))
-                {
-                    builtAnyNode = true;
-                    continue;
-                }
-
-                unbuiltProtocolCommandNodes.Add(protocolCommandNode);
-            }
-
-            if (!builtAnyNode)
-                throw new InvalidOperationException($"Broken command node graph detected; unable to build any more nodes, {unbuiltProtocolCommandNodes.Count} is left unbuilt.");
-
-            foreach (var node in unbuiltProtocolCommandNodes)
-                queue.Enqueue(node);
-        }
-
-        return nodes[rootIndex].Built as RootCommandNode ?? throw new InvalidDataException("Root node is not a instance of root command node!");
+        return commandNodes[rootIndex] as RootCommandNode ?? throw new InvalidDataException("Root node is not a instance of root command node!");
     }
 
     /// <summary>Numbers nodes in the order a breadth-first walk first meets them, children first and then the redirect, as servers do.</summary>
@@ -455,75 +436,43 @@ public class CommandsPacket : IMinecraftClientboundPacket<CommandsPacket>
 
     private record ProtocolCommandNode(int Index, ProtocolCommandNodeType Type, ProtocolCommandNodeFlags Flags, ReadOnlyMemory<int> Children, int RedirectTo, ArgumentBuilder? ArgumentBuilder = null)
     {
-        private bool _validated;
-
-        public CommandNode? Built { get; private set; }
-
-        public bool TryBuild(ProtocolCommandNode[] nodes)
+        public CommandNode Build()
         {
-            if (!_validated)
-                Validate(nodes);
+            if (Type is ProtocolCommandNodeType.Root)
+                return new RootCommandNode();
 
-            if (Built is null)
-            {
-                if (Type is ProtocolCommandNodeType.Root)
-                {
-                    Built = new RootCommandNode();
-                }
-                else
-                {
-                    if (ArgumentBuilder is null)
-                        throw new InvalidOperationException($"{Type} node has no argument builder.");
+            if (ArgumentBuilder is null)
+                throw new InvalidOperationException($"{Type} node has no argument builder.");
 
-                    if (RedirectTo is not -1)
-                    {
-                        var redirect = nodes[RedirectTo];
+            if (Flags.HasFlag(ProtocolCommandNodeFlags.IsExecutable))
+                ArgumentBuilder.Executes(ExecuteNothing);
 
-                        if (redirect.Built is not null)
-                            ArgumentBuilder.Redirect(redirect.Built);
-                        else
-                            return false; // Target node is not yet built
-                    }
+            if (Flags.HasFlag(ProtocolCommandNodeFlags.IsRestricted))
+                ArgumentBuilder.Requires(RequireNothing);
 
-                    if (Flags.HasFlag(ProtocolCommandNodeFlags.IsExecutable))
-                        ArgumentBuilder.Executes(ExecuteNothing);
-
-                    if (Flags.HasFlag(ProtocolCommandNodeFlags.IsRestricted))
-                        ArgumentBuilder.Requires(RequireNothing);
-
-                    Built = ArgumentBuilder.Build();
-                }
-            }
-
-            var childrenIndices = Children.Span;
-
-            foreach (var childIndex in childrenIndices)
-            {
-                var childCommandNode = nodes[childIndex].Built;
-
-                if (childCommandNode is null)
-                    return false; // The child node is not yet built
-
-                if (childCommandNode is RootCommandNode)
-                    throw new InvalidOperationException("A root command node cannot be a child of another node.");
-
-                Built.AddChild(childCommandNode);
-            }
-
-            return true;
+            return ArgumentBuilder.Build();
         }
 
-        private void Validate(ProtocolCommandNode[] nodes)
+        public void Link(CommandNode commandNode, CommandNode[] commandNodes)
+        {
+            Validate(commandNodes);
+
+            if (RedirectTo is not -1)
+                commandNode.RedirectTarget = commandNodes[RedirectTo];
+
+            // Some servers, such as Minestom, send several children of the same name, which AddChild would merge.
+            commandNode.Children = Array.ConvertAll(Children.ToArray(), childIndex => commandNodes[childIndex]);
+        }
+
+        private void Validate(CommandNode[] commandNodes)
         {
             foreach (var child in Children.Span)
-                if (child < 0 || child >= nodes.Length)
+                if (child < 0 || child >= commandNodes.Length)
                     throw new InvalidOperationException($"Node points to non-existent index {child}.");
 
             if (RedirectTo is not -1)
-                if (RedirectTo < 0 || RedirectTo >= nodes.Length)
+                if (RedirectTo < 0 || RedirectTo >= commandNodes.Length)
                     throw new InvalidOperationException($"Redirect node points to non-existent index {RedirectTo}.");
-
-            _validated = true;
         }
     }
 }
