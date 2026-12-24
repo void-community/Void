@@ -136,10 +136,7 @@ public class MinecraftPacketMessageStream : RecyclableStream, IMinecraftPacketMe
         var stream = RecyclableMemoryStreamManager.GetStream();
 
         var packetLength = manualStream.ReadVarInt();
-        var packetBuffer = stream.GetSpan(packetLength);
-
-        manualStream.ReadExactly(packetBuffer[..packetLength]);
-        stream.Advance(packetLength);
+        manualStream.ReadExactly(stream, packetLength);
 
         return DecodePacket(stream);
     }
@@ -149,10 +146,7 @@ public class MinecraftPacketMessageStream : RecyclableStream, IMinecraftPacketMe
         var stream = RecyclableMemoryStreamManager.GetStream();
 
         var packetLength = await manualStream.ReadVarIntAsync(cancellationToken);
-        var packetBuffer = stream.GetMemory(packetLength);
-
-        await manualStream.ReadExactlyAsync(packetBuffer[..packetLength], cancellationToken);
-        stream.Advance(packetLength);
+        await manualStream.ReadExactlyAsync(stream, packetLength, cancellationToken);
 
         return DecodePacket(stream);
     }
