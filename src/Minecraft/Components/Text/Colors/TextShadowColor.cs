@@ -45,8 +45,8 @@ public record TextShadowColor(byte Alpha, byte Red, byte Green, byte Blue)
     public static implicit operator TextShadowColor(int value) => new((byte)(value >> 24), (byte)((value >> 16) & 0xFF), (byte)((value >> 8) & 0xFF), (byte)(value & 0xFF));
     /// <summary>Converts the channel bytes to normalized floating-point components.</summary>
     /// <param name="color">The shadow color.</param>
-    /// <returns>An array containing the implementation's alpha, red, green, and blue component calculations.</returns>
-    public static implicit operator float[](TextShadowColor color) => [(color.Alpha >> 24 & 0xFF) / 255f, (color.Red >> 16 & 0xFF) / 255f, (color.Green >> 8 & 0xFF) / 255f, (color.Blue & 0xFF) / 255f];
+    /// <returns>Alpha, red, green, and blue components from 0 to 1, in that order.</returns>
+    public static implicit operator float[](TextShadowColor color) => [color.Alpha / 255f, color.Red / 255f, color.Green / 255f, color.Blue / 255f];
     /// <summary>Creates a shadow color from normalized floating-point components.</summary>
     /// <param name="components">Alpha, red, green, and blue components in that order.</param>
     /// <returns>The color produced by multiplying each component by 255 and converting it to a byte.</returns>
