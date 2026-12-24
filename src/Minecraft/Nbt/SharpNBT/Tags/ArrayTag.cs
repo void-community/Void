@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Numerics;
 using System.Text;
 
@@ -93,7 +94,7 @@ public abstract class ArrayTag<T> : Tag, IReadOnlyList<T> where T : unmanaged, I
         {
             if (i > 0)
                 sb.Append(',');
-            sb.Append(array[i]);
+            sb.Append(CultureInfo.InvariantCulture, $"{(array[i] is byte value ? unchecked((sbyte)value) : array[i])}");
             if (suffix != null)
                 sb.Append(suffix.Value);
         }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text;
 using Void.Minecraft.Nbt.SharpNBT.Tags;
 
@@ -241,9 +242,9 @@ public static class StringNbt
         switch (suffix)
         {
             case 'B':
-                if (int.TryParse(value[..^1], NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out var u8))
+                if (sbyte.TryParse(value[..^1], NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out var i8))
                 {
-                    tag = new ByteTag(name, u8);
+                    tag = new ByteTag(name, i8);
                     return true;
                 }
                 break;
@@ -293,10 +294,11 @@ public static class StringNbt
 
         // This is an array of integral values
         var prefix = scanner.Current;
-        scanner.Position += 2;
+        scanner.Position++;
+        scanner.MoveNext(true, true);
         return prefix switch
         {
-            'B' => new ByteArrayTag(name, ParseArrayValues<byte>(ref scanner)),
+            'B' => new ByteArrayTag(name, MemoryMarshal.AsBytes<sbyte>(ParseArrayValues<sbyte>(ref scanner))),
             'I' => new IntArrayTag(name, ParseArrayValues<int>(ref scanner)),
             'L' => new LongArrayTag(name, ParseArrayValues<long>(ref scanner)),
             _ => throw scanner.SyntaxError($"Invalid type specifier. Expected 'B', 'I', or 'L', got '{prefix}'.")
@@ -310,6 +312,9 @@ public static class StringNbt
         {
             var child = ParseTag(null, ref scanner);
             list.Add(child);
+
+            if (child.Type != list[0].Type)
+                scanner.SyntaxError($"Expected {list[0].Type} like the first tag of the list, got {child.Type}.");
 
             scanner.MoveNext(true, true);
 
@@ -334,7 +339,7 @@ public static class StringNbt
         return new ListTag(name, childType, list);
     }
 
-    private static T[] ParseArrayValues<T>(ref Scanner scanner) where T : INumber<T>, IParsable<T>
+    private static T[] ParseArrayValues<T>(ref Scanner scanner) where T : struct, INumber<T>
     {
         // Early-out for []
         if (scanner.Current == ']')
@@ -348,22 +353,25 @@ public static class StringNbt
             var c = char.ToLowerInvariant(scanner.Current);
             if (c == ']')
                 break;
-            if (char.IsNumber(c) || c == ',')
+            if (char.IsNumber(c) || c is ',' or '-' or '+')
                 continue;
             if (c is not ('b' or 'l'))
                 scanner.SyntaxError($"Invalid character '{c}' in integer array.");
         }
 
         var span = scanner.Source.Slice(start, scanner.Position - start);
-        var strings = new string(span).Split(SplitSeparators, SplitOpts);
+        var strings = new string(span).Split(',', SplitOpts);
 
         var values = new T[strings.Length];
         for (var i = 0; i < values.Length; i++)
-            values[i] = T.Parse(strings[i], NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+        {
+            if (!T.TryParse(strings[i].TrimEnd(Suffixes), NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out values[i]))
+                scanner.SyntaxError($"Expected a number of type {typeof(T).Name}, got '{strings[i]}'.");
+        }
 
         return values;
     }
 
     private const StringSplitOptions SplitOpts = StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries;
-    private static readonly char[] SplitSeparators = new[] { ',', 'b', 'B', 'l', 'L' };
+    private static readonly char[] Suffixes = ['b', 'B', 'l', 'L'];
 }
