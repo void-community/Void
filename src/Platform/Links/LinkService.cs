@@ -28,7 +28,7 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
 
     public async ValueTask<ConnectionResult> ConnectAsync(IPlayer player, IServer server, CancellationToken cancellationToken = default)
     {
-        return await ConnectOrKickAsync(player, server, anonymous: false, cancellationToken);
+        return await ConnectOrKickAsync(player, server, firstConnection: player.Server is null, anonymous: false, cancellationToken);
     }
 
     public async ValueTask<ConnectionResult> ConnectAnywhereAsync(IPlayer player, CancellationToken cancellationToken = default)
@@ -61,9 +61,12 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
 
         var selectedServer = await events.ThrowWithResultAsync(new PlayerSearchServerEvent(player.Unwrap(), playerConnectedEvent.ConnectedWith), cancellationToken);
 
+        // A plugin may already have connected the player while it handled these events
+        firstConnection = player.Server is null;
+
         return selectedServer is null
             ? await ConnectAnyAsync(player, ignoredServers, anonymous, cancellationToken)
-            : await ConnectCoreAsync(player, selectedServer, anonymous, cancellationToken);
+            : await ConnectCoreAsync(player, selectedServer, firstConnection, anonymous, cancellationToken);
 
         async ValueTask<ConnectionResult> ConnectAnyAsync(IPlayer player, IEnumerable<IServer> ignoredServers, bool anonymous, CancellationToken cancellationToken)
         {
@@ -80,7 +83,7 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
             {
                 try
                 {
-                    var result = await ConnectCoreAsync(player, server, anonymous, cancellationToken);
+                    var result = await ConnectCoreAsync(player, server, firstConnection, anonymous, cancellationToken);
 
                     if (result is ConnectionResult.Connected)
                         return ConnectionResult.Connected;
@@ -96,7 +99,7 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
                 }
             }
 
-            return await ConnectOrKickAsync(player, lastServer, anonymous, cancellationToken);
+            return await ConnectOrKickAsync(player, lastServer, firstConnection, anonymous, cancellationToken);
         }
     }
 
@@ -145,7 +148,7 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
         logger.LogTrace("Stopped forwarding {Link} traffic", @event.Link);
     }
 
-    private async ValueTask<ConnectionResult> ConnectOrKickAsync(IPlayer player, IServer server, bool anonymous = false, CancellationToken cancellationToken = default)
+    private async ValueTask<ConnectionResult> ConnectOrKickAsync(IPlayer player, IServer server, bool firstConnection, bool anonymous, CancellationToken cancellationToken = default)
     {
         var previousServer = player.Server;
         var result = await ConnectOrFailAsync(server);
@@ -175,7 +178,7 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
         {
             try
             {
-                return await ConnectCoreAsync(player, server, anonymous, cancellationToken);
+                return await ConnectCoreAsync(player, server, firstConnection, anonymous, cancellationToken);
             }
             catch (StreamException exception) when (player.Context.Channel is { IsAlive: true })
             {
@@ -186,20 +189,20 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
         }
     }
 
-    private async ValueTask<ConnectionResult> ConnectCoreAsync(IPlayer player, IServer server, bool anonymous = false, CancellationToken cancellationToken = default)
+    private async ValueTask<ConnectionResult> ConnectCoreAsync(IPlayer player, IServer server, bool firstConnection, bool anonymous, CancellationToken cancellationToken = default)
     {
         var playerChannel = await player.GetChannelAsync(cancellationToken);
 
         try
         {
-            return await ConnectCoreAsync(playerChannel, player, server, firstConnection: player.Server is null, anonymous, cancellationToken);
+            return await ConnectCoreAsync(playerChannel, player, server, firstConnection, anonymous, cancellationToken);
         }
         catch (StreamClosedException) when (playerChannel.IsAlive)
         {
             // A server can close the connection of a player that joins it for a reason that passes, such as a race of its own, so it gets one
             // more try before the player goes to another server
             logger.LogInformation("Server {Server} closed the connection of {Player} player while it joined, so it joins once more", server, player);
-            return await ConnectCoreAsync(playerChannel, player, server, firstConnection: player.Server is null, anonymous, cancellationToken);
+            return await ConnectCoreAsync(playerChannel, player, server, firstConnection, anonymous, cancellationToken);
         }
     }
 
