@@ -227,6 +227,27 @@ public class CommandTreeTests
         }
     }
 
+    /// <summary>The IDs in the registry reports of the official servers.</summary>
+    public static TheoryData<int, byte, string> HeightmapAndUuidIds => new()
+    {
+        { ProtocolVersion.MINECRAFT_1_20_2.Value, 47, "minecraft:heightmap" },
+        { ProtocolVersion.MINECRAFT_1_20_2.Value, 48, "minecraft:uuid" },
+        { ProtocolVersion.MINECRAFT_1_20_3.Value, 48, "minecraft:heightmap" },
+        { ProtocolVersion.MINECRAFT_1_20_3.Value, 49, "minecraft:uuid" },
+        { ProtocolVersion.MINECRAFT_1_20_5.Value, 49, "minecraft:heightmap" },
+        { ProtocolVersion.MINECRAFT_1_20_5.Value, 53, "minecraft:uuid" }
+    };
+
+    [Theory]
+    [MemberData(nameof(HeightmapAndUuidIds))]
+    public void NamesArgumentTypesAsTheServersNumberThem(int protocol, byte id, string identifier)
+    {
+        var buffer = new BufferSpan([id]);
+
+        Assert.True(ArgumentSerializerRegistry.TryDecodeParserMapping(ref buffer, ProtocolVersion.Get(protocol), out var mapping));
+        Assert.Equal(identifier, mapping.Identifier);
+    }
+
     [Fact]
     public void AddsCommandsToTheVanilla26_4Tree()
     {
