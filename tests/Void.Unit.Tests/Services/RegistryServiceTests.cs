@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net.Sockets;
 using System.Threading.Tasks;
 using DryIoc;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Buffers;
 using Void.Minecraft.Network;
@@ -10,6 +12,8 @@ using Void.Minecraft.Network.Channels.Extensions;
 using Void.Minecraft.Network.Messages.Packets;
 using Void.Minecraft.Network.Registries.PacketId.Extensions;
 using Void.Minecraft.Network.Registries.PacketId.Mappings;
+using Void.Minecraft.Network.Registries.Transformations.Mappings;
+using Void.Minecraft.Network.Registries.Transformations.Properties;
 using Void.Minecraft.Players;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Network;
@@ -17,6 +21,7 @@ using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Network;
 using Void.Proxy.Api.Network.Channels;
+using Void.Proxy.Api.Network.Messages;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
 using Void.Proxy.Api.Plugins;
@@ -34,6 +39,7 @@ namespace Void.Unit.Tests.Services;
 public class RegistryServiceTests
 {
     private const int PacketId = 0x42;
+    private static readonly byte[] Message = [1, 2, 3];
 
     [Theory]
     [InlineData(null, false)]
@@ -66,9 +72,65 @@ public class RegistryServiceTests
         Assert.True(listener.WasCanceledForSecondPlugin);
     }
 
-    /// <summary>Receives a message that two plugins read, each as its own packet.</summary>
-    /// <returns>Whether the message is canceled.</returns>
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(true, true, true)]
+    public async Task GivesAMessageToTheNextPluginWhenOneFails(bool isProtocolPacket, bool isSent, bool cannotDecode)
+    {
+        var listener = new FailingListener();
+        var errors = 0;
+
+        if (cannotDecode)
+            await ReceiveAsync<UndecodablePacket>(listener, isSent, isProtocolPacket, () => errors++);
+        else
+            await ReceiveAsync<FirstPacket>(listener, isSent, isProtocolPacket, () => errors++);
+
+        Assert.Equal(Message, listener.ReadBySecondPlugin);
+        Assert.Equal(1, errors);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task GivesAPluginTheMessageAsItsTransformationChangesIt(bool isProtocolPacket, bool isShortened)
+    {
+        var listener = new FailingListener();
+        await ReceiveAsync<FirstPacket>(listener, isProtocolPacket: isProtocolPacket, transformation: isShortened ? KeepFirstByte : AddByte);
+
+        Assert.Equal(isShortened ? [1] : [9, 1, 2, 3], listener.ReadBySecondPlugin);
+
+        static void KeepFirstByte(IMinecraftBinaryPacketWrapper wrapper)
+        {
+            wrapper.Passthrough<ByteProperty>();
+            wrapper.Read<ByteProperty>();
+            wrapper.Read<ByteProperty>();
+        }
+
+        static void AddByte(IMinecraftBinaryPacketWrapper wrapper)
+        {
+            wrapper.Write(ByteProperty.FromPrimitive(9));
+            wrapper.Passthrough<ByteProperty>();
+            wrapper.Passthrough<ByteProperty>();
+            wrapper.Passthrough<ByteProperty>();
+        }
+    }
+
     private static async Task<bool> ReceiveAsync(CancelingListener listener)
+    {
+        return await ReceiveAsync<FirstPacket>(listener);
+    }
+
+    /// <summary>Receives a message that two plugins read, each as its own packet. The protocol may know the message as well.</summary>
+    /// <returns>Whether the message is canceled.</returns>
+    private static async Task<bool> ReceiveAsync<TFirstPacket>(IEventListener listener, bool isSent = false, bool isProtocolPacket = false, Action? onError = null, MinecraftPacketTransformation? transformation = null) where TFirstPacket : Packet<TFirstPacket>, new()
     {
         using var client = new TcpClient();
         var player = new MinecraftPlayer(client, StandIn.Create<IPlayerContext>((_, _) => null), remoteEndPoint: "127.0.0.1:50000", DateTimeOffset.UtcNow, ProtocolVersion.MINECRAFT_1_21);
@@ -86,21 +148,43 @@ public class RegistryServiceTests
         var link = StandIn.Create<ILink>((method, _) => method.Name switch
         {
             "get_Player" => player,
-            "get_ServerChannel" => serverChannel,
+            "get_ServerChannel" or "get_PlayerChannel" => serverChannel,
             _ => null
         });
 
         serverChannel.MinecraftRegistries.Setup(new FirstPlugin(), player.ProtocolVersion);
         var plugins = serverChannel.MinecraftRegistries.PacketIdPlugins;
-        plugins.Get(Operation.Read, new FirstPlugin()).RegisterPacket<FirstPacket>(player.ProtocolVersion, new MinecraftPacketIdMapping(PacketId, ProtocolVersion.MINECRAFT_1_21));
-        plugins.Get(Operation.Read, new SecondPlugin()).RegisterPacket<SecondPacket>(player.ProtocolVersion, new MinecraftPacketIdMapping(PacketId, ProtocolVersion.MINECRAFT_1_21));
+        var secondPlugin = new SecondPlugin();
+        var operation = isSent ? Operation.Write : Operation.Read;
+        plugins.Get(operation, new FirstPlugin()).RegisterPacket<TFirstPacket>(player.ProtocolVersion, new MinecraftPacketIdMapping(PacketId, ProtocolVersion.MINECRAFT_1_21));
+        plugins.Get(operation, secondPlugin).RegisterPacket<SecondPacket>(player.ProtocolVersion, new MinecraftPacketIdMapping(PacketId, ProtocolVersion.MINECRAFT_1_21));
+
+        if (transformation is not null)
+            serverChannel.MinecraftRegistries.PacketTransformationsPlugins.Get(secondPlugin).Add(new Dictionary<IEnumerable<MinecraftPacketTransformationMapping>, Type> { { [new(ProtocolVersion.MINECRAFT_1_21, ProtocolVersion.MINECRAFT_1_21_2, transformation)], typeof(SecondPacket) } }, player.ProtocolVersion);
+
+        if (isProtocolPacket)
+            serverChannel.MinecraftRegistries.PacketIdSystem.ReplacePackets(Operation.Read, new Dictionary<MinecraftPacketIdMapping[], Type> { { [new(PacketId, ProtocolVersion.MINECRAFT_1_21)], typeof(ProtocolPacket) } });
+
+        var logger = StandIn.Create<ILogger<AbstractRegistryService>>((method, _) =>
+        {
+            if (method.Name is nameof(ILogger.Log))
+                onError?.Invoke();
+
+            return null;
+        });
 
         var services = new Container();
         var events = new EventService(NullLogger<EventService>.Instance, services);
         services.RegisterInstance<IDependencyService>(new DependencyService(NullLogger<DependencyService>.Instance, services));
-        events.RegisterListeners(listener, new RegistryService(events));
+        events.RegisterListeners(listener, new RegistryService(logger, events));
 
-        var message = new MinecraftBinaryPacket(PacketId, new MemoryStream([1, 2, 3]));
+        INetworkMessage message = isProtocolPacket ? new ProtocolPacket { Data = Message } : new MinecraftBinaryPacket(PacketId, new MemoryStream(Message));
+
+        if (isSent)
+        {
+            await events.ThrowAsync(new MessageSentEvent(Side.Server, Side.Proxy, Side.Client, Direction.Clientbound, message, link, player), TestContext.Current.CancellationToken);
+            return false;
+        }
 
         return await events.ThrowWithResultAsync(new MessageReceivedEvent(Side.Server, Side.Server, Side.Proxy, Direction.Clientbound, message, link, player), TestContext.Current.CancellationToken);
     }
@@ -136,16 +220,52 @@ public class RegistryServiceTests
         }
     }
 
+    /// <summary>Fails for the first plugin's copy of a message.</summary>
+    private class FailingListener : IEventListener
+    {
+        public byte[]? ReadBySecondPlugin { get; private set; }
+
+        [Subscribe]
+        public async ValueTask OnMessageReceived(MessageReceivedEvent @event)
+        {
+            await ReadAsync(@event.Message);
+        }
+
+        [Subscribe]
+        public async ValueTask OnMessageSent(MessageSentEvent @event)
+        {
+            await ReadAsync(@event.Message);
+        }
+
+        private async Task ReadAsync(INetworkMessage message)
+        {
+            await Task.Yield();
+
+            if (message is FirstPacket)
+                throw new IOException("The plugin couldn't handle the message.");
+
+            if (message is SecondPacket secondPacket)
+                ReadBySecondPlugin = secondPacket.Data;
+        }
+    }
+
     private abstract class Packet<TPacket> : IMinecraftPacket<TPacket> where TPacket : Packet<TPacket>, new()
     {
+        public byte[] Data { get; init; } = [];
+
         public void Encode(ref MinecraftBuffer buffer, ProtocolVersion protocolVersion)
         {
+            buffer.Write(Data);
         }
 
         public static TPacket Decode(ref MinecraftBuffer buffer, ProtocolVersion protocolVersion)
         {
-            buffer.ReadToEnd();
-            return new TPacket();
+            var firstByte = buffer.ReadUnsignedByte();
+
+            if (typeof(TPacket) == typeof(UndecodablePacket))
+                throw new InvalidDataException("The plugin couldn't read the message.");
+
+            return new TPacket { Data = [firstByte, .. buffer.ReadToEnd()] };
         }
 
         public void Dispose()
@@ -158,6 +278,10 @@ public class RegistryServiceTests
 
     private class SecondPacket : Packet<SecondPacket>;
 
+    private class UndecodablePacket : Packet<UndecodablePacket>;
+
+    private class ProtocolPacket : Packet<ProtocolPacket>;
+
     private class FirstPlugin : IPlugin
     {
         public string Name => nameof(FirstPlugin);
@@ -168,7 +292,7 @@ public class RegistryServiceTests
         public string Name => nameof(SecondPlugin);
     }
 
-    private class RegistryService(IEventService events) : AbstractRegistryService(NullLogger<AbstractRegistryService>.Instance, new FirstPlugin(), StandIn.Create<IPlayerService>((_, _) => null), StandIn.Create<ILinkService>((_, _) => null), events)
+    private class RegistryService(ILogger<AbstractRegistryService> logger, IEventService events) : AbstractRegistryService(logger, new FirstPlugin(), StandIn.Create<IPlayerService>((_, _) => null), StandIn.Create<ILinkService>((_, _) => null), events)
     {
         protected override bool IsSupportedVersion(ProtocolVersion version)
         {
