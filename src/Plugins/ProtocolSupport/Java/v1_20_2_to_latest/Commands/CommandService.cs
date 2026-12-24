@@ -36,6 +36,10 @@ public class CommandService(ILogger<CommandService> logger, IEventService events
     [Subscribe]
     public async ValueTask OnMessageReceived(MessageReceivedEvent @event, CancellationToken cancellationToken)
     {
+        // Another plugin canceled the command, or already handled it.
+        if (@event.Result)
+            return;
+
         switch (@event.Message)
         {
             case ChatCommandPacket chatCommand:
