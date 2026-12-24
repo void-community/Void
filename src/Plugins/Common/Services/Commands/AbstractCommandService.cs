@@ -107,9 +107,14 @@ public abstract class AbstractCommandService(ILogger logger, IEventService event
         return cancelled;
     }
 
-    [Subscribe]
+    // Runs last, so that a plugin can cancel the proxy's own commands without a special order
+    [Subscribe(PostOrder.Last)]
     public async ValueTask OnChatCommand(ChatCommandEvent @event, CancellationToken cancellationToken)
     {
+        // Another plugin canceled the command, or already handled it.
+        if (@event.Result)
+            return;
+
         if (!@event.Player.IsMinecraft)
             return;
 
