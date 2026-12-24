@@ -31,6 +31,7 @@ Project directories:
 - `src/Plugins/ProtocolSupport/Java/v1_20_2_to_latest` — Java protocol support for 1.20.2 through latest.
 - `src/Plugins/Watchdog` — HTTP health monitoring plugin.
 - `src/Terminal` — terminal UI for the proxy console.
+- `tests/Void.Client.Unit.Tests` — unit test suite of the portable Minecraft client.
 - `tests/Void.EndToEnd.Tests` — end-to-end test suite.
 - `tests/Void.EndToEnd.Tests.Generators` — source generators for end-to-end tests.
 - `tests/Void.Unit.Tests` — unit test suite.
@@ -54,6 +55,7 @@ Follow the existing C# style rules:
 
 - Commit only hunks with actual code changes. Preserve existing whitespace and never reformat untouched lines.
 - Run `dotnet test --project tests/Void.Unit.Tests/` to ensure unit tests pass whenever C# source files (`*.cs`) are modified. Skip this step if no C# files change.
+- Run `dotnet test --project tests/Void.Client.Unit.Tests/` too when files in `src/Client` are modified.
 - Do not run end-to-end tests (`tests/Void.EndToEnd.Tests/`) unless explicitly asked to do so.
 - Be patient with long-running tests and avoid aborting them early; some may take several minutes to complete.
 - After changing source code, run `dotnet build` from the repository root.
