@@ -196,7 +196,7 @@ public static class ReadMinecraftBufferExtensions
     /// <param name="buffer">A reference to the buffer from which the NBT tag is read.</param>
     /// <param name="readName">
     /// When <see langword="true"/>, reads the tag's name prefix from the binary stream (a type byte followed
-    /// by a two-byte-length-prefixed UTF-8 name string). When <see langword="false"/>, only the type byte and
+    /// by a two-byte-length-prefixed modified UTF-8 name string). When <see langword="false"/>, only the type byte and
     /// payload are read, which is appropriate for tags embedded inside a List where names are omitted.
     /// Defaults to <see langword="true"/>.
     /// </param>

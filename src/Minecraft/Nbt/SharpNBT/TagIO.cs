@@ -45,6 +45,7 @@ public abstract class TagIO : IDisposable
     protected TagIO(Stream stream, FormatOptions options)
     {
         BaseStream = stream ?? throw new ArgumentNullException(nameof(stream));
+        FormatOptions = options;
 
         if (options.HasFlag(FormatOptions.BigEndian))
             SwapEndian = BitConverter.IsLittleEndian;
