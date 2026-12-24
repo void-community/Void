@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -146,6 +147,92 @@ public class CommandTreeTests
         byte[] tree = [0x02, 0x01, 0x00, 0x04, (byte)'h', (byte)'e', (byte)'l', (byte)'p', 0x00, 0x01, 0x00, 0x01];
 
         Assert.Null(CommandsPacket.Splice(tree, new RootCommandNode(), ProtocolVersion.MINECRAFT_1_21));
+    }
+
+    [Fact]
+    public void KeepsChildrenOfTheSameNameApart()
+    {
+        // As Minestom sends a command that takes either an integer or a word called target, with its root last.
+        byte[] tree = [0x04, 0x02, 0x00, 6, .. "target"u8, 0x03, 0x00, 0x02, 0x00, 6, .. "target"u8, 0x05, 0x00, 0x01, 0x02, 0x00, 0x01, 4, .. "give"u8, 0x00, 0x01, 0x02, 0x03];
+        var root = Decode(tree, ProtocolVersion.MINECRAFT_1_21).RootNode;
+
+        Assert.NotNull(root);
+        var give = root.GetChild("give");
+        var arguments = give.Children.Cast<ArgumentCommandNode>().ToArray();
+
+        Assert.Equal(["target", "target"], arguments.Select(argument => argument.Name));
+        Assert.IsType<IntegerArgumentType>(arguments[0].Type);
+        Assert.IsType<StringArgumentType>(arguments[1].Type);
+
+        Assert.Same(arguments[0], give.GetChild("target"));
+        Assert.True(give.RemoveChild("target"));
+        Assert.Empty(give.Children);
+    }
+
+    [Fact]
+    public void KeepsARestrictedChildThatIsNamedTwice()
+    {
+        byte[] tree = [0x02, 0x00, 0x02, 0x01, 0x01, 0x21, 0x00, 2, .. "op"u8, 0x00];
+
+        Assert.Equal(tree, Encode(Decode(tree, ProtocolVersion.MINECRAFT_1_21), ProtocolVersion.MINECRAFT_1_21));
+    }
+
+    [Fact]
+    public void KeepsATreeWithItsRootAsAChildAsSent()
+    {
+        byte[] tree = [0x02, 0x00, 0x01, 0x01, 0x01, 0x01, 0x00, 1, .. "a"u8, 0x00];
+        var packet = Decode(tree, ProtocolVersion.MINECRAFT_1_21);
+
+        Assert.Null(packet.RootNode);
+        Assert.Equal(tree, packet.FallbackNode.ToArray());
+    }
+
+    [Fact]
+    public async Task ReadsTreesWithNodesBelowThemselves()
+    {
+        await AssertReadAsync(WriteTree(rootChildren: [0], ("a", [0])));
+        await AssertReadAsync(WriteTree(rootChildren: [0], ("a", [0, 0])));
+        await AssertReadAsync(WriteTree(rootChildren: [0, 1], ("a", [0]), ("a", [1])));
+    }
+
+    [Fact]
+    public async Task ReadsTreesWithManyWaysDown()
+    {
+        // Two copies of 40 levels with two nodes each, which both hold the two of the next level: 160 nodes, but 2^40 ways down.
+        var nodes = new List<(string Name, int[] Children)>();
+
+        foreach (var level in Enumerable.Range(0, 40).Concat(Enumerable.Range(0, 40)))
+        {
+            int[] nextLevel = level is 0 ? [] : [nodes.Count - 2, nodes.Count - 1];
+            nodes.AddRange([("a", nextLevel), ("b", nextLevel)]);
+        }
+
+        await AssertReadAsync(WriteTree(rootChildren: [78, 79, 158, 159], [.. nodes]));
+    }
+
+    [Fact]
+    public async Task ReadsTreesWithManyRedirectsInARow()
+    {
+        const int count = 60_000;
+        using var stream = new MemoryStream();
+        var buffer = new MinecraftBuffer(stream);
+
+        // The root, and literals that each redirect to the next one.
+        buffer.WriteVarInt(count + 1);
+        buffer.Write([0x00, 0x01, 0x01]);
+
+        for (var index = 1; index <= count; index++)
+        {
+            buffer.Write([(byte)(index < count ? 0x09 : 0x01), 0x00]);
+
+            if (index < count)
+                buffer.WriteVarInt(index + 1);
+
+            buffer.WriteString("a");
+        }
+
+        buffer.WriteVarInt(0);
+        await AssertReadAsync(stream.ToArray());
     }
 
     [Fact]
@@ -447,5 +534,51 @@ public class CommandTreeTests
         var buffer = new MinecraftBuffer(output.AsSpan());
         packet.Encode(ref buffer, protocolVersion);
         return output[..(int)buffer.Position];
+    }
+
+    /// <summary>Reads a tree that no usual server sends, which must neither end the proxy nor keep it busy.</summary>
+    private static async Task AssertReadAsync(byte[] tree)
+    {
+        var packet = await Task.Run(() => Decode(tree, ProtocolVersion.MINECRAFT_1_21)).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        Assert.Null(packet.FallbackReason);
+        Assert.NotNull(packet.RootNode);
+
+        // The nodes are numbered anew when they are written, but none is lost.
+        Assert.Equal(ReadNodeCount(tree), ReadNodeCount(Encode(packet, ProtocolVersion.MINECRAFT_1_21)));
+
+        static int ReadNodeCount(byte[] tree)
+        {
+            var buffer = new MinecraftBuffer(new ReadOnlySpan<byte>(tree));
+            return buffer.ReadVarInt();
+        }
+    }
+
+    /// <summary>Writes literal nodes numbered from 0, and the root after them.</summary>
+    private static byte[] WriteTree(int[] rootChildren, params (string Name, int[] Children)[] nodes)
+    {
+        using var stream = new MemoryStream();
+        var buffer = new MinecraftBuffer(stream);
+        buffer.WriteVarInt(nodes.Length + 1);
+
+        foreach (var (name, children) in nodes)
+        {
+            WriteNode(ref buffer, CommandsPacket.ProtocolCommandNodeType.Literal, children);
+            buffer.WriteString(name);
+        }
+
+        WriteNode(ref buffer, CommandsPacket.ProtocolCommandNodeType.Root, rootChildren);
+        buffer.WriteVarInt(nodes.Length);
+
+        return stream.ToArray();
+
+        static void WriteNode(ref MinecraftBuffer buffer, CommandsPacket.ProtocolCommandNodeType type, int[] children)
+        {
+            buffer.WriteUnsignedByte((byte)type);
+            buffer.WriteVarInt(children.Length);
+
+            foreach (var child in children)
+                buffer.WriteVarInt(child);
+        }
     }
 }
