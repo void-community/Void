@@ -148,10 +148,10 @@ public class HandshakeService(IPlayerContext context) : IEventListener
 
         if (@event is { Channel: LoginWrapperMessage.WrapperChannel })
         {
-            var (channel, id, index) = LoginWrapperMessage.Read(@event.Data);
+            var message = LoginWrapperMessage.Read(@event.Data);
 
             // Forge and NeoForge register their mod data message without a response, so clients never answer it
-            var ignored = channel is handshakeChannel && id is 5;
+            var ignored = message.Channel is handshakeChannel && message.Id is 5;
 
             if (ignored)
                 @event.Result = false;
@@ -161,11 +161,11 @@ public class HandshakeService(IPlayerContext context) : IEventListener
                 if (ignored)
                     return;
 
-                if (!mods.FmlHandshakeResponses.TryGetValue(id, out var response))
-                    throw new InvalidOperationException($"No cached FML handshake response found for player {@event.Player} with request id {id}.");
+                if (!mods.FmlHandshakeResponses.TryGetValue(message.Id, out var response))
+                    throw new InvalidOperationException($"No cached FML handshake response found for player {@event.Player} with request id {message.Id}.");
 
                 // The cached answer repeats the index of the request it answered, while NeoForge matches it to this request by its own
-                @event.Response = index is { } requestIndex ? LoginWrapperMessage.WithIndex(response, requestIndex) : response;
+                @event.Response = message.Index is { } requestIndex ? LoginWrapperMessage.WithIndex(response, requestIndex) : response;
                 @event.Successful = true;
                 @event.Result = true;
                 return;
@@ -192,7 +192,7 @@ public class HandshakeService(IPlayerContext context) : IEventListener
                 @event.Successful = moddedLoginPluginResponsePacket.Successful;
                 @event.Result = true;
 
-                mods.FmlHandshakeResponses[id] = moddedLoginPluginResponsePacket.Data;
+                mods.FmlHandshakeResponses[message.Id] = moddedLoginPluginResponsePacket.Data;
             }
         }
     }
@@ -259,6 +259,11 @@ public class HandshakeService(IPlayerContext context) : IEventListener
                         _ => throw new InvalidOperationException($"Invalid side changed phase: {@event.Side}")
                     },
                     PacketIdDefinitions.ClientboundPlayPluginMessage);
+                break;
+
+            // Servers sync their registries during configuration.
+            case { Phase: Phase.Configuration, Side: Side.Server }:
+                @event.Player.RegisterPacket<PluginMessagePacket>(@event.Channel, Operation.Read, PacketIdDefinitions.ClientboundConfigurationPluginMessage);
                 break;
         }
     }

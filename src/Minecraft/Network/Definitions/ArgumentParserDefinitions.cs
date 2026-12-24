@@ -26,31 +26,31 @@ public class ArgumentParserDefinitions
         ArgumentParserDefinition.From<BoolArgumentType>(BoolArgumentSerializer.Instance,
             new ArgumentSerializerMapping("brigadier:bool", new()
             {
-                [ProtocolVersion.MINECRAFT_26_4] = 4,
+                [ProtocolVersion.MINECRAFT_26_4] = -1,
                 [ProtocolVersion.MINECRAFT_1_19] = 0
             })),
         ArgumentParserDefinition.From<FloatArgumentType>(FloatArgumentSerializer.Instance,
             new ArgumentSerializerMapping("brigadier:float", new()
             {
-                [ProtocolVersion.MINECRAFT_26_4] = 15,
+                [ProtocolVersion.MINECRAFT_26_4] = -1,
                 [ProtocolVersion.MINECRAFT_1_19] = 1
             })),
         ArgumentParserDefinition.From<DoubleArgumentType>(DoubleArgumentSerializer.Instance,
             new ArgumentSerializerMapping("brigadier:double", new()
             {
-                [ProtocolVersion.MINECRAFT_26_4] = 11,
+                [ProtocolVersion.MINECRAFT_26_4] = -1,
                 [ProtocolVersion.MINECRAFT_1_19] = 2
             })),
         ArgumentParserDefinition.From<IntegerArgumentType>(IntegerArgumentSerializer.Instance,
             new ArgumentSerializerMapping("brigadier:integer", new()
             {
-                [ProtocolVersion.MINECRAFT_26_4] = 24,
+                [ProtocolVersion.MINECRAFT_26_4] = -1,
                 [ProtocolVersion.MINECRAFT_1_19] = 3
             })),
         ArgumentParserDefinition.From<LongArgumentType>(LongArgumentSerializer.Instance,
             new ArgumentSerializerMapping("brigadier:long", new()
             {
-                [ProtocolVersion.MINECRAFT_26_4] = 29,
+                [ProtocolVersion.MINECRAFT_26_4] = -1,
                 [ProtocolVersion.MINECRAFT_1_19] = 4
             })),
         ArgumentParserDefinition.From<StringArgumentType>(StringArgumentSerializer.Instance,
@@ -118,6 +118,33 @@ public class ArgumentParserDefinitions
 
         #endregion
         #region Typed with non-empty serializers
+
+        // Since 26.4 the parsers of Brigadier are in the minecraft namespace.
+        ArgumentParserDefinition.From<BoolArgumentType>(BoolArgumentSerializer.Instance,
+            new ArgumentSerializerMapping("minecraft:bool", new()
+            {
+                [ProtocolVersion.MINECRAFT_26_4] = 4
+            })),
+        ArgumentParserDefinition.From<FloatArgumentType>(FloatArgumentSerializer.Instance,
+            new ArgumentSerializerMapping("minecraft:float", new()
+            {
+                [ProtocolVersion.MINECRAFT_26_4] = 15
+            })),
+        ArgumentParserDefinition.From<DoubleArgumentType>(DoubleArgumentSerializer.Instance,
+            new ArgumentSerializerMapping("minecraft:double", new()
+            {
+                [ProtocolVersion.MINECRAFT_26_4] = 11
+            })),
+        ArgumentParserDefinition.From<IntegerArgumentType>(IntegerArgumentSerializer.Instance,
+            new ArgumentSerializerMapping("minecraft:integer", new()
+            {
+                [ProtocolVersion.MINECRAFT_26_4] = 24
+            })),
+        ArgumentParserDefinition.From<LongArgumentType>(LongArgumentSerializer.Instance,
+            new ArgumentSerializerMapping("minecraft:long", new()
+            {
+                [ProtocolVersion.MINECRAFT_26_4] = 29
+            })),
 
         ArgumentParserDefinition.From<ResourceOrTagArgumentType>(ResourceOrTagArgumentType.Serializer.Instance,
             new ArgumentSerializerMapping("minecraft:resource_or_tag",
