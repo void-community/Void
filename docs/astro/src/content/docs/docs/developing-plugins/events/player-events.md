@@ -23,7 +23,8 @@ class PlayerDisconnectedEvent(IPlayer Player) : IScopedEvent;
 
 [**PlayerKickEvent**](/reference/Void.Proxy.Api.Events.Player.PlayerKickEvent) triggers protocol plugins to send the `Disconnect` packet to the client.
 Property `Result` tells whether the packet was sent successfully.
-Do not change the `Result` property of this event until you are very sure what you are doing.
+A plugin that tells the player the reason itself sets `Result` to `true`. The proxy then gives the player up to `KickTimeout` milliseconds to leave, 10 seconds by default.
+The proxy still sends its own `Disconnect` packet when the player can read one. To change only the reason, set `Text`, or `Reason` of a `MinecraftPlayerKickEvent`.
 ```csharp
 class PlayerKickEvent(IPlayer Player, string? Text = null) : IScopedEventWithResult<bool>;
 ```
