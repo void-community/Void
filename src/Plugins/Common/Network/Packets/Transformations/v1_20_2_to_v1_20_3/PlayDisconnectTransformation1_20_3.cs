@@ -1,4 +1,5 @@
-﻿using Void.Minecraft.Nbt.Serializers.Json;
+﻿using Void.Minecraft.Components.Text.Serializers;
+using Void.Minecraft.Nbt.Serializers.Json;
 using Void.Minecraft.Network.Registries.Transformations.Mappings;
 using Void.Minecraft.Network.Registries.Transformations.Properties;
 
@@ -17,7 +18,7 @@ public record PlayDisconnectTransformation1_20_3 : BaseTransformation1_20_3
     public override void Downgrade(IMinecraftBinaryPacketWrapper wrapper)
     {
         var namedNbtProperty = wrapper.Read<NbtProperty>();
-        var componentJson = NbtJsonSerializer.Serialize(namedNbtProperty.AsNbtTag);
+        var componentJson = ComponentJsonSerializer.Serialize(namedNbtProperty.AsNbtTag);
 
         wrapper.Write(StringProperty.FromJsonNode(componentJson));
     }
