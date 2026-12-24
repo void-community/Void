@@ -5,6 +5,7 @@ using Void.Proxy.Api.Events.Channels;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Network;
 using Void.Proxy.Api.Network.Channels;
+using Void.Proxy.Api.Network.Exceptions;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Servers;
 using Void.Proxy.Plugins.Common.Network.Streams.Network;
@@ -74,24 +75,19 @@ public class SimpleMinecraftChannelBuilderService(ILogger<SimpleMinecraftChannel
 
     private static async ValueTask<Memory<byte>> ReadHandshakeAsync(IPlayer player, CancellationToken cancellationToken)
     {
-        var stream = player.Client.GetStream();
         var buffer = new byte[MaxHandshakeSize];
-
-        int length;
 
         try
         {
-            length = await stream.ReadAsync(buffer, cancellationToken);
+            // Gives up on a client that sends nothing, as the game sends its handshake as soon as it is connected
+            var stream = new SimpleNetworkStream(player.Client.GetStream());
+            return buffer.AsMemory(0, await stream.ReadAsync(buffer, cancellationToken));
         }
-        catch (Exception exception) when (exception is IOException or SocketException)
+        catch (InvalidOperationException)
         {
-            throw new EndOfStreamException($"Failed to read handshake data from {player}.", exception);
+            // A client that is already closed has no stream
+            throw new StreamClosedException();
         }
-
-        if (length <= 0)
-            throw new EndOfStreamException($"No handshake data is read data from {player}.");
-
-        return buffer.AsMemory(0, length);
     }
 
     public async ValueTask<INetworkChannel> BuildPlayerChannelAsync(IPlayer player, CancellationToken cancellationToken = default)

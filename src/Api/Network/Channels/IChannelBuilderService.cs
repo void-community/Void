@@ -1,4 +1,5 @@
-﻿using Void.Proxy.Api.Players;
+﻿using Void.Proxy.Api.Network.Exceptions;
+using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Servers;
 
 namespace Void.Proxy.Api.Network.Channels;
@@ -20,7 +21,8 @@ public interface IChannelBuilderService
     /// <param name="player">The player whose protocol and builder are being discovered.</param>
     /// <param name="cancellationToken">A token used to cancel initial network I/O and event processing.</param>
     /// <returns>A task that completes when discovery has selected either a listener-provided builder or a fallback.</returns>
-    /// <exception cref="EndOfStreamException">The built-in implementation cannot read initial handshake data from the player connection.</exception>
+    /// <exception cref="StreamTimeoutException">The player sent no initial data in time.</exception>
+    /// <exception cref="StreamClosedException">The player connection closed before it sent any initial data.</exception>
     public ValueTask SearchChannelBuilderAsync(IPlayer player, CancellationToken cancellationToken = default);
 
     /// <summary>
