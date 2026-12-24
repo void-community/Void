@@ -110,10 +110,7 @@ public class SharpZipLibCompressionMessageStream : RecyclableStream, ICompleteMe
             var stream = RecyclableMemoryStreamManager.GetStream();
 
             var length = packetLength - 1;
-            var buffer = stream.GetSpan(length);
-
-            manualStream.ReadExactly(buffer[..length]);
-            stream.Advance(length);
+            manualStream.ReadExactly(stream, length);
 
             return new CompleteBinaryMessage(stream);
         }
@@ -122,10 +119,7 @@ public class SharpZipLibCompressionMessageStream : RecyclableStream, ICompleteMe
             var stream = RecyclableMemoryStreamManager.GetStream();
 
             var length = packetLength - MinecraftBuffer.GetVarIntSize(dataLength);
-            var buffer = stream.GetSpan(length);
-
-            manualStream.ReadExactly(buffer[..length]);
-            stream.Advance(length);
+            manualStream.ReadExactly(stream, length);
 
             var dataHolder = Decompress(stream);
 
@@ -146,10 +140,7 @@ public class SharpZipLibCompressionMessageStream : RecyclableStream, ICompleteMe
             var stream = RecyclableMemoryStreamManager.GetStream();
 
             var length = packetLength - 1;
-            var buffer = stream.GetMemory(length);
-
-            await manualStream.ReadExactlyAsync(buffer[..length], cancellationToken);
-            stream.Advance(length);
+            await manualStream.ReadExactlyAsync(stream, length, cancellationToken);
 
             return new CompleteBinaryMessage(stream);
         }
@@ -158,10 +149,7 @@ public class SharpZipLibCompressionMessageStream : RecyclableStream, ICompleteMe
             var stream = RecyclableMemoryStreamManager.GetStream();
 
             var length = packetLength - MinecraftBuffer.GetVarIntSize(dataLength);
-            var buffer = stream.GetMemory(length);
-
-            await manualStream.ReadExactlyAsync(buffer[..length], cancellationToken);
-            stream.Advance(length);
+            await manualStream.ReadExactlyAsync(stream, length, cancellationToken);
 
             var dataHolder = Decompress(stream);
 
