@@ -30,6 +30,7 @@
 	  <ProjectReference Include="..\..\src\Plugins\ModsSupport\CrossStitch\Void.Proxy.Plugins.ModsSupport.CrossStitch.csproj" />
 	  <ProjectReference Include="..\..\src\Plugins\ModsSupport\Forge\Void.Proxy.Plugins.ModsSupport.Forge.csproj" />
 	  <ProjectReference Include="..\..\src\Plugins\ModsSupport\SlowJoin\Void.Proxy.Plugins.ModsSupport.SlowJoin.csproj" />
+	  <ProjectReference Include="..\..\src\Plugins\ProtocolSupport\Java\v1_13_to_1_20_1\Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.csproj" />
 	  <ProjectReference Include="..\..\src\Platform\Void.Proxy.csproj" />
 	</ItemGroup>
 </Project>
