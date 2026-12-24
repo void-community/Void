@@ -98,6 +98,30 @@ public class PlayerServiceDisconnectTests
     }
 
     [Fact]
+    public async Task KickedPlayerThatSentNothingYetIsDisconnectedAtOnce()
+    {
+        var test = await Proxy.JoinAsync(hasChannel: false);
+
+        await test.Service.KickPlayerAsync(test.Player, "Proxy is shutting down", TestContext.Current.CancellationToken);
+
+        Assert.Same(test.Player, Assert.Single(test.Disconnections).Player);
+        Assert.Empty(test.Kicks);
+        Assert.Empty(test.Service.All);
+        Assert.Null(test.Client.Client);
+    }
+
+    [Fact]
+    public async Task KickedPlayerWhoseConnectionClosedStillRaisesTheKick()
+    {
+        var test = await Proxy.JoinAsync(channelAlive: false);
+
+        await test.Service.KickPlayerAsync(test.Player, "Proxy is shutting down", TestContext.Current.CancellationToken);
+
+        Assert.Single(test.Kicks);
+        Assert.Same(test.Player, Assert.Single(test.Disconnections).Player);
+    }
+
+    [Fact]
     public async Task ShutdownStillCancelsTheMove()
     {
         var test = await Proxy.JoinAsync();
