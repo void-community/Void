@@ -7,6 +7,8 @@ namespace Void.Proxy.Plugins.Common.Network.Streams.Network;
 
 public class SimpleNetworkStream(NetworkStream baseStream, TimeSpan writeTimeout, TimeSpan readTimeout) : INetworkStream
 {
+    internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(15);
+
     private Memory<byte> _nextBuffer = Memory<byte>.Empty;
     private bool _isClosed;
 
@@ -17,7 +19,7 @@ public class SimpleNetworkStream(NetworkStream baseStream, TimeSpan writeTimeout
     public bool CanWrite => BaseStream.CanWrite;
     public bool IsAlive => IsAliveComplex();
 
-    public SimpleNetworkStream(NetworkStream baseStream) : this(baseStream, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15))
+    public SimpleNetworkStream(NetworkStream baseStream) : this(baseStream, DefaultTimeout, DefaultTimeout)
     {
         // Intentionally left blank
     }

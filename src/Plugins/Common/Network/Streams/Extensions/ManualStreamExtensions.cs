@@ -1,10 +1,55 @@
 ﻿using System.Buffers;
+using System.Diagnostics;
+using Microsoft.IO;
+using Void.Proxy.Api.Network;
+using Void.Proxy.Api.Network.Exceptions;
 using Void.Proxy.Api.Network.Streams.Manual;
+using Void.Proxy.Plugins.Common.Network.Streams.Network;
 
 namespace Void.Proxy.Plugins.Common.Network.Streams.Extensions;
 
 public static class ManualStreamExtensions
 {
+    private const int MaxChunkLength = 64 * 1024;
+
+    // The other side only announces the length, so memory is reserved for one chunk at a time, as the data arrives.
+    public static void ReadExactly(this IManualStream stream, RecyclableMemoryStream destination, int length)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(Math.Min(length, MaxChunkLength));
+
+        while (length > 0)
+        {
+            var chunk = buffer.AsSpan(0, Math.Min(length, buffer.Length));
+
+            stream.ReadExactly(chunk);
+            destination.Write(chunk);
+            length -= chunk.Length;
+        }
+
+        ArrayPool<byte>.Shared.Return(buffer);
+    }
+
+    public static async ValueTask ReadExactlyAsync(this IManualStream stream, RecyclableMemoryStream destination, int length, CancellationToken cancellationToken = default)
+    {
+        var timestamp = Stopwatch.GetTimestamp();
+        var buffer = ArrayPool<byte>.Shared.Rent(Math.Min(length, MaxChunkLength));
+
+        while (length > 0)
+        {
+            // The network stream waits as long for one chunk, so a message takes at most twice as long
+            if (Stopwatch.GetElapsedTime(timestamp) > SimpleNetworkStream.DefaultTimeout)
+                throw new StreamTimeoutException(Operation.Read);
+
+            var chunk = buffer.AsMemory(0, Math.Min(length, buffer.Length));
+
+            await stream.ReadExactlyAsync(chunk, cancellationToken);
+            destination.Write(chunk.Span);
+            length -= chunk.Length;
+        }
+
+        ArrayPool<byte>.Shared.Return(buffer);
+    }
+
     public static int ReadVarInt(this IManualStream stream)
     {
         var numRead = 0;
