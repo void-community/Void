@@ -22,13 +22,26 @@ public record AvailableCommandsEvent(ILink Link, IPlayer Player, RootCommandNode
     /// <see cref="UnknownArgumentType"/>, which reach the player as the server sent them, while the commands themselves can be changed, added
     /// to, or removed like any other.
     /// </summary>
-    public IReadOnlyList<CommandNode> CommandsWithUnknownArguments => [.. Node.Children.Where(command => HasUnknownArgument(command, new HashSet<CommandNode>(ReferenceEqualityComparer.Instance)))];
+    public IReadOnlyList<CommandNode> CommandsWithUnknownArguments => [.. Node.Children.Where(HasUnknownArgument)];
 
-    private static bool HasUnknownArgument(CommandNode node, HashSet<CommandNode> visited)
+    private static bool HasUnknownArgument(CommandNode command)
     {
-        if (!visited.Add(node))
-            return false;
+        // A server can send a tree deep enough to overflow the stack, so no method may call itself for each level.
+        var visited = new HashSet<CommandNode>(ReferenceEqualityComparer.Instance);
+        var queue = new Queue<CommandNode>([command]);
 
-        return node is ArgumentCommandNode { Type: UnknownArgumentType } || node.Children.Any(child => HasUnknownArgument(child, visited));
+        while (queue.TryDequeue(out var node))
+        {
+            if (!visited.Add(node))
+                continue;
+
+            if (node is ArgumentCommandNode { Type: UnknownArgumentType })
+                return true;
+
+            foreach (var child in node.Children)
+                queue.Enqueue(child);
+        }
+
+        return false;
     }
 }
