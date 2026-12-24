@@ -231,7 +231,7 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
             logger.LogWarning("Failed to connect {Player} player to a {Server} server: {ExceptionMessage}", unwrappedPlayer, server, exception.Message);
             return ConnectionResult.NotConnected;
         }
-        catch (Exception exception)
+        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogWarning(exception, "Player {Player} cannot connect to a {Server} server", unwrappedPlayer, server);
             return ConnectionResult.NotConnected;
@@ -286,6 +286,11 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
         }
         catch (StreamException)
         {
+            throw;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The proxy is stopping, and tells the player so when it kicks it
             throw;
         }
         catch (Exception exception)
