@@ -8,7 +8,8 @@ namespace Void.Proxy.Plugins.ModsSupport.Forge;
 /// <param name="Channel">The channel the message is for, such as <c>fml:handshake</c>.</param>
 /// <param name="Id">The message's id on its channel.</param>
 /// <param name="Index">The request's index that NeoForge for Minecraft 1.20.2 repeats at the start of its payloads, or <see langword="null"/> for any other payload.</param>
-public record LoginWrapperMessage(string Channel, int Id, int? Index)
+/// <param name="Data">The message's data after its id.</param>
+public record LoginWrapperMessage(string Channel, int Id, int? Index, ReadOnlyMemory<byte> Data)
 {
     public const string WrapperChannel = "fml:loginwrapper";
 
@@ -25,12 +26,12 @@ public record LoginWrapperMessage(string Channel, int Id, int? Index)
         var channel = buffer.ReadString();
         var length = buffer.ReadVarInt();
         var id = buffer.ReadVarInt();
-        buffer.Read(length - id.VarIntSize());
+        var data = buffer.Read(length - id.VarIntSize()).ToArray();
 
         if (buffer.Remaining > 0)
             throw new InvalidDataException($"Extra data remaining after parsing {WrapperChannel} message.");
 
-        return new LoginWrapperMessage(channel, id, index);
+        return new LoginWrapperMessage(channel, id, index, data);
     }
 
     /// <summary>Gives a payload that repeats a request's index the index of another request, as NeoForge matches answers to requests by it.</summary>

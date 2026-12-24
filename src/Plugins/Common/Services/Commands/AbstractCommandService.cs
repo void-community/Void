@@ -1,7 +1,10 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
+using Void.Minecraft.Commands.Brigadier.Registry;
 using Void.Minecraft.Commands.Brigadier.Tree.Nodes;
 using Void.Minecraft.Components.Text;
 using Void.Minecraft.Components.Text.Properties.Content;
+using Void.Minecraft.Events;
 using Void.Minecraft.Events.Chat;
 using Void.Minecraft.Network;
 using Void.Minecraft.Players.Extensions;
@@ -9,10 +12,12 @@ using Void.Proxy.Api.Commands;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Commands;
 using Void.Proxy.Api.Events.Network;
+using Void.Proxy.Api.Events.Player;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Network;
 using Void.Proxy.Api.Players;
+using Void.Proxy.Plugins.Common.Events;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
 
@@ -20,6 +25,29 @@ namespace Void.Proxy.Plugins.Common.Services.Commands;
 
 public abstract class AbstractCommandService(ILogger logger, IEventService events, ICommandService commands) : IPluginCommonService
 {
+    // The IDs that the server of each player synced.
+    private readonly ConcurrentDictionary<IPlayer, ArgumentTypeIds> _argumentTypeIds = [];
+
+    [Subscribe]
+    public void OnArgumentTypeIdsSynced(ArgumentTypeIdsSyncedEvent @event)
+    {
+        _argumentTypeIds[@event.Player] = @event.ArgumentTypeIds;
+    }
+
+    [Subscribe]
+    public void OnPhaseChanged(PhaseChangedEvent @event)
+    {
+        // The next server has IDs of its own.
+        if (@event is { Side: Side.Server, Phase: Phase.Handshake })
+            _argumentTypeIds.TryRemove(@event.Player, out _);
+    }
+
+    [Subscribe]
+    public void OnPlayerDisconnected(PlayerDisconnectedEvent @event)
+    {
+        _argumentTypeIds.TryRemove(@event.Player, out _);
+    }
+
     [Subscribe]
     public async ValueTask OnCommandsMessageReceived(MessageReceivedEvent @event, CancellationToken cancellationToken)
     {
@@ -32,7 +60,7 @@ public abstract class AbstractCommandService(ILogger logger, IEventService event
         switch (@event.Message)
         {
             case CommandsPacket packet:
-                var serializer = new CommandTreeSerializer(@event.Player.ProtocolVersion);
+                var serializer = new CommandTreeSerializer(@event.Player.ProtocolVersion, _argumentTypeIds.GetValueOrDefault(@event.Player));
                 RootCommandNode rootNode;
 
                 try
