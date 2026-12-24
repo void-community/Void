@@ -79,33 +79,7 @@ Follow the existing C# style rules:
 - Append a [gitmoji](https://gitmoji.dev/specification) after the commit scope, e.g., `feat(api): ✨ added new endpoint`.
 - Use past tense for commit subjects when the change represents a completed action, e.g., `fixed bug` rather than `fix bug`.
 - Pull request titles should follow the same Conventional Commits format.
-- Pull request descriptions must use the following template:
-
-  ```
-  ## Summary
-  One-sentence problem and outcome.
-
-  ## Rationale
-  Why this is needed; alternatives considered briefly.
-
-  ## Changes
-  Concise, high-signal description of what changed.
-
-  ## Verification
-  How it was tested; include commands or steps.
-
-  ## Performance
-  Before/after numbers if relevant; memory/alloc notes.
-
-  ## Risks & Rollback
-  Known risks, how to revert safely.
-
-  ## Breaking/Migration
-  Required actions for users, if any.
-
-  ## Links
-  Issues, discussions, specs.
-  ```
+- Follow `CONTRIBUTING.md`, and use `.github/PULL_REQUEST_TEMPLATE.md` for pull request descriptions.
 - Never modify `CHANGELOG.md`; it is generated automatically by `release-please` from commit history.
 
 ## Documentation
