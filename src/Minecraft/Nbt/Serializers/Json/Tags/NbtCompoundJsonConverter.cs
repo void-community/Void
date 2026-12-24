@@ -6,6 +6,7 @@ using Void.Minecraft.Nbt.Tags;
 namespace Void.Minecraft.Nbt.Serializers.Json.Tags;
 
 /// <summary>Converts between NBT compounds and JSON objects.</summary>
+/// <remarks>A byte of 0 or 1 with the name of a text component's flag, such as <c>bold</c>, is written as a boolean, because the game doesn't accept a number there.</remarks>
 public class NbtCompoundJsonConverter : JsonConverter<NbtCompound>
 {
     /// <inheritdoc/>
@@ -41,7 +42,11 @@ public class NbtCompoundJsonConverter : JsonConverter<NbtCompound>
         foreach (var (propertyName, propertyTag) in tag.Fields)
         {
             writer.WritePropertyName(propertyName);
-            JsonSerializer.Serialize(writer, propertyTag, options);
+
+            if (propertyTag is NbtByte { IsBool: true } flag && propertyName is "bold" or "italic" or "underlined" or "strikethrough" or "obfuscated" or "interpret" or "hat")
+                writer.WriteBooleanValue(flag.IsTrue);
+            else
+                JsonSerializer.Serialize(writer, propertyTag, options);
         }
 
         writer.WriteEndObject();
