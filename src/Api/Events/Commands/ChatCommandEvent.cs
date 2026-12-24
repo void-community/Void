@@ -14,7 +14,8 @@ public record ChatCommandEvent(ILink Link, IPlayer Player, string Command, bool 
 {
     /// <summary>
     /// Gets or sets whether forwarding the command to the destination server is suppressed. The proxy looks for the command among its own ones
-    /// with <see cref="PostOrder.Last" />, and doesn't run a command that a listener has suppressed by then.
+    /// with <see cref="PostOrder.Last" />, and doesn't run a command that a listener has suppressed by then. When a command with arguments the
+    /// player signed is suppressed, the server can reject the player's next chat messages or disconnect the player.
     /// </summary>
     /// <value><see langword="true" /> to consume the command at the proxy; otherwise, <see langword="false" />.</value>
     public bool Result { get; set; }

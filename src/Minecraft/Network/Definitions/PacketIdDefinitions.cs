@@ -237,6 +237,15 @@ public static class PacketIdDefinitions
         new(0x03, ProtocolVersion.MINECRAFT_1_14, ProtocolVersion.MINECRAFT_1_18_2)
     ];
 
+    /// <summary>Mappings for the serverbound chat-acknowledgement packet that carries a number of messages.</summary>
+    public static readonly MinecraftPacketIdMapping[] ServerboundChatAcknowledgement =
+    [
+        new(0x03, ProtocolVersion.MINECRAFT_1_19_3),
+        new(0x04, ProtocolVersion.MINECRAFT_1_21_2),
+        new(0x05, ProtocolVersion.MINECRAFT_1_21_6),
+        new(0x06, ProtocolVersion.MINECRAFT_26_1)
+    ];
+
     /// <summary>Mappings for the serverbound keyed chat-command packet.</summary>
     public static readonly MinecraftPacketIdMapping[] ServerboundKeyedChatCommand =
     [
