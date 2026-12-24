@@ -196,11 +196,12 @@ RUN portablemc-dry-run-with-retries "mojang:$MINECRAFT_VERSION"
 # The API and agent are platform independent, so they build once on the build machine instead of under emulation per platform.
 FROM --platform=$BUILDPLATFORM debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c AS dotnet-builder
 
+# NetAgents.Analyzers runs only on the newest major .NET SDK, whichever .NET version the project targets.
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl default-jdk-headless libicu-dev maven \
  && rm -rf /var/lib/apt/lists/* \
  && curl --fail --location --silent --show-error --retry 5 --retry-all-errors https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh \
  && chmod +x /tmp/dotnet-install.sh \
- && /tmp/dotnet-install.sh --channel 10.0 --install-dir /usr/share/dotnet \
+ && /tmp/dotnet-install.sh --channel 11.0 --install-dir /usr/share/dotnet \
  && rm /tmp/dotnet-install.sh
 
 ENV DOTNET_ROOT=/usr/share/dotnet
