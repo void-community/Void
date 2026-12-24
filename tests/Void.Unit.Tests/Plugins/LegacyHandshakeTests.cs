@@ -111,6 +111,19 @@ public class LegacyHandshakeTests
         Assert.True(new LegacyHandshake().KeepsIds(ModIdData(("minecraft:stone", 1))));
     }
 
+    [Fact]
+    public void ReservesNoMemoryForIdsTheServerDoesNotSend()
+    {
+        var handshake = Record(ModIdData(("minecraft:stone", 1)));
+
+        // It says that 268,435,455 ids follow, and holds none.
+        byte[] modIdData = [0x03, 0xFF, 0xFF, 0xFF, 0x7F];
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.ThrowsAny<Exception>(() => handshake.KeepsIds(modIdData));
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1024 * 1024);
+    }
+
     // The first handshake of a Forge 1.7.2 player, as the proxy sees it.
     private static LegacyHandshake Record(byte[] modIdData)
     {
