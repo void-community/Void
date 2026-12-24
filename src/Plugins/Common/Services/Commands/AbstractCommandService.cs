@@ -99,7 +99,8 @@ public abstract class AbstractCommandService(ILogger logger, IEventService event
                 packet.Tree = serializer.Serialize(rootNode);
                 break;
             
-            case CommandSuggestionsRequestPacket packet:
+            // Not when another plugin canceled the request, or already answered it
+            case CommandSuggestionsRequestPacket packet when !@event.Result:
                 // TODO: Suggest player names if completing not command
                 var isCommand = packet.AssumeCommand == true || packet.Command.StartsWith('/');
 
