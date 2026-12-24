@@ -1,6 +1,5 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Nito.AsyncEx;
 using Void.Proxy.Api.Events.Channels;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
@@ -16,8 +15,6 @@ namespace Void.Proxy.Api.Players.Extensions;
 /// </summary>
 public static class PlayerExtensions
 {
-    private static readonly AsyncLock _lock = new();
-
     extension(IPlayer player)
     {
         /// <summary>
@@ -185,14 +182,13 @@ public static class PlayerExtensions
         }
 
         /// <summary>
-        /// Serializes a request to disconnect the player with a text message.
+        /// Disconnects the player with a text message.
         /// </summary>
         /// <param name="text">The disconnect message delivered to the player.</param>
-        /// <param name="cancellationToken">A token used to cancel lock acquisition or the disconnect operation.</param>
+        /// <param name="cancellationToken">A token used to cancel the disconnect operation.</param>
         /// <returns>A task that completes when the player service has processed the kick request.</returns>
         public async ValueTask KickAsync(string text, CancellationToken cancellationToken = default)
         {
-            using var disposable = await _lock.LockAsync(cancellationToken);
             await player.GetRequiredService<IPlayerService>().KickPlayerAsync(player, text, cancellationToken);
         }
 

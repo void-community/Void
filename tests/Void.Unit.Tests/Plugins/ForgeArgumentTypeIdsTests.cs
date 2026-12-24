@@ -21,6 +21,7 @@ using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Network;
 using Void.Proxy.Api.Network.Channels;
+using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
 using Void.Proxy.Api.Plugins;
 using Void.Proxy.Api.Plugins.Dependencies;
@@ -93,7 +94,7 @@ public class ForgeArgumentTypeIdsTests
     [InlineData("26.4", 0x01)]
     public void ReadsThePluginMessagesOfServersDuringConfiguration(string release, int id)
     {
-        var plugin = new Plugin(StandIn.Create<IDependencyService>((_, _) => null));
+        var plugin = new Plugin(StandIn.Create<IDependencyService>((_, _) => null), StandIn.Create<IPlayerService>((_, _) => null));
         var plugins = StandIn.Create<IPluginService>((method, _) => method.Name is "get_All" ? new IPlugin[] { plugin } : null);
         var services = StandIn.Create<IServiceProvider>((_, _) => plugins);
         var context = StandIn.Create<IPlayerContext>((method, _) => method.Name is "get_Services" ? services : null);
@@ -130,7 +131,7 @@ public class ForgeArgumentTypeIdsTests
         {
             ((Action<ServiceCollection>)arguments[0]!)(services);
             return null;
-        }));
+        }), StandIn.Create<IPlayerService>((_, _) => null));
 
         plugin.OnPluginLoading(new PluginLoadingEvent(plugin));
 

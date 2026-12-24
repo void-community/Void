@@ -57,7 +57,8 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
         while (players.All.Any(IsAnswering) && Stopwatch.GetElapsedTime(timestamp) < AnsweringTimeout)
             await Task.Delay(AnsweringPollInterval, cancellationToken);
 
-        await players.ForEachAsync(async (player, cancellationToken) =>
+        // A kick waits for the player to leave, so all players are kicked at the same time
+        await Task.WhenAll(players.All.Select(async player =>
         {
             if (!player.IsMinecraft || !IsSupportedVersion(player.ProtocolVersion))
                 return;
@@ -70,7 +71,7 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
             {
                 // Player disconnected before we could kick them, ignore
             }
-        }, cancellationToken);
+        }));
     }
 
     private bool IsAnswering(IPlayer player)
