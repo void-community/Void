@@ -60,6 +60,25 @@ public static class ComponentNbtSerializer
                 tag["keybind"] = new NbtString(keybindContent.Value);
                 break;
             case NbtContent nbtContent:
+                tag["nbt"] = new NbtString(nbtContent.Path);
+
+                if (nbtContent.Source is not null)
+                    tag["source"] = new NbtString(nbtContent.Source);
+
+                if (nbtContent.Interpret is { } interpret)
+                    tag["interpret"] = new NbtByte(interpret);
+
+                if (nbtContent.Separator is not null)
+                    tag["separator"] = Serialize(nbtContent.Separator);
+
+                if (nbtContent.Block is not null)
+                    tag["block"] = new NbtString(nbtContent.Block);
+
+                if (nbtContent.Entity is not null)
+                    tag["entity"] = new NbtString(nbtContent.Entity);
+
+                if (nbtContent.Storage is not null)
+                    tag["storage"] = new NbtString(nbtContent.Storage);
                 break;
             default:
                 throw new NotSupportedException($"Component {content} serialization is not supported");
