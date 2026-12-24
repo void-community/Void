@@ -207,13 +207,8 @@ public static class ComponentJsonTransformers
         if (node is JsonObject rootObject)
         {
             // Downsample colors to a list of compatible colors
-            if (rootObject["color"] is { } colorTag)
-            {
-                var color = TextColor.FromString(colorTag.GetValue<string>());
-                var downsampled = color.Downsample();
-
-                rootObject["color"] = downsampled.Name;
-            }
+            if (rootObject["color"] is { } colorTag && TextColor.TryFromString(colorTag.ToString(), out var color))
+                rootObject["color"] = color.Downsample().Name;
 
             // Replace the "contents" field with "value" field
             if (rootObject["hoverEvent"] is JsonObject hoverEvent)
@@ -333,7 +328,7 @@ public static class ComponentJsonTransformers
         return node;
     }
 
-    /// <summary>Upgrades hover values and compact strings to the 1.16 JSON schema.</summary>
+    /// <summary>Upgrades the color <c>reset</c> to <c>white</c>, the default color in chat, and hover values and compact strings to the 1.16 JSON schema.</summary>
     /// <param name="node">The component node to mutate recursively.</param>
     /// <returns>The migrated node.</returns>
     /// <exception cref="NotSupportedException">An item or entity hover value has no SNBT <c>text</c> field.</exception>
@@ -341,6 +336,10 @@ public static class ComponentJsonTransformers
     {
         if (node is JsonObject root)
         {
+            // Only games up to 1.15.2 have this color, which sets the default color again
+            if (root["color"]?.ToString() is "reset")
+                root["color"] = "white";
+
             // Replace the "value" field with "contents" field
             if (root["hoverEvent"] is JsonObject hoverEvent)
             {

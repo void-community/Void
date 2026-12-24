@@ -348,8 +348,9 @@ public static class ComponentNbtSerializer
     {
         var compound = tag.AsCompound();
 
-        if (TryGetAs<NbtString>(compound, "color") is { } colorNbtString)
-            component = component with { Formatting = component.Formatting with { Color = TextColor.FromString(colorNbtString.Value) } };
+        // Games up to 1.20.2 ignore a color they don't know
+        if (TryGetAs<NbtString>(compound, "color") is { } colorNbtString && TextColor.TryFromString(colorNbtString.Value, out var color))
+            component = component with { Formatting = component.Formatting with { Color = color } };
 
         if (TryGetAs<NbtString>(compound, "font") is { } fontNbtString)
             component = component with { Formatting = component.Formatting with { Font = fontNbtString.Value } };
