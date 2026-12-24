@@ -69,21 +69,16 @@ public abstract record NbtTag
     /// <param name="formatOptions">The byte-order and integer-encoding options.</param>
     /// <param name="writeName">Whether to include the tag-name field.</param>
     /// <returns>A new stream positioned at zero.</returns>
-    /// <remarks>When <paramref name="writeName"/> is <see langword="false"/>, <see cref="Name"/> is temporarily cleared and restored after serialization.</remarks>
     public MemoryStream AsStream(NbtFormatOptions formatOptions = NbtFormatOptions.Java, bool writeName = true)
     {
         var stream = new MemoryStream();
         var writer = new TagWriter(stream, (FormatOptions)formatOptions);
 
-        // Remove name to force tag serialization without name
-        if (!writeName)
-            Name = null;
+        // Remove name from a copy to force tag serialization without name
+        var tag = (Tag)(writeName ? this : this with { Name = null });
 
-        var name = Name;
-        var tag = (Tag)this;
-
-        // SharpNBT does not write tag type in case of empty tag name
-        if (name is null)
+        // SharpNBT does not write tag type in case of empty tag name. An end tag is nothing but its type.
+        if (tag.Name is null && tag.Type is not TagType.End)
         {
             stream.WriteByte((byte)tag.Type);
 
@@ -93,10 +88,6 @@ public abstract record NbtTag
 
         writer.WriteTag(tag);
         stream.Position = 0;
-
-        // Restore name
-        if (!writeName)
-            Name = name;
 
         return stream;
     }
