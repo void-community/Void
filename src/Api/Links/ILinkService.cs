@@ -27,6 +27,7 @@ public interface ILinkService
     /// <see cref="ConnectionResult.Connected"/> if a server was found and the player authenticated successfully;
     /// <see cref="ConnectionResult.NotConnected"/> if no available server accepted the player.
     /// </returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled before a connection attempt started, or the proxy is stopping.</exception>
     public ValueTask<ConnectionResult> ConnectAnywhereAsync(IPlayer player, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -42,6 +43,7 @@ public interface ILinkService
     /// <see cref="ConnectionResult.Connected"/> if a server was found and the player authenticated successfully;
     /// <see cref="ConnectionResult.NotConnected"/> if no available server accepted the player.
     /// </returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled before a connection attempt started, or the proxy is stopping.</exception>
     public ValueTask<ConnectionResult> ConnectAnywhereAsync(IPlayer player, IEnumerable<IServer> ignoredServers, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -56,6 +58,7 @@ public interface ILinkService
     /// <see cref="ConnectionResult.Connected"/> if the player connected to the target or the previous server;
     /// <see cref="ConnectionResult.NotConnected"/> if neither the target nor the previous server could be reached.
     /// </returns>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled before a connection attempt started, or the proxy is stopping.</exception>
     public ValueTask<ConnectionResult> ConnectAsync(IPlayer player, IServer server, CancellationToken cancellationToken = default);
 
     /// <summary>
