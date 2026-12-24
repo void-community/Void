@@ -127,11 +127,7 @@ public class RespawnPacket : IMinecraftClientboundPacket<RespawnPacket>
         {
             if (protocolVersion >= ProtocolVersion.MINECRAFT_1_16_2 && protocolVersion < ProtocolVersion.MINECRAFT_1_19)
             {
-                var bufferPosition = buffer.Position;
-                var data = buffer.ReadToEnd().ToArray(); // TODO remove the allocation
-                buffer.Seek(bufferPosition);
-
-                NbtTag.Parse(data, out currentDimensionData);
+                currentDimensionData = buffer.ReadTag();
                 dimensionIdentifier = buffer.ReadString();
             }
             else
@@ -155,7 +151,7 @@ public class RespawnPacket : IMinecraftClientboundPacket<RespawnPacket>
 
         var gamemode = buffer.ReadUnsignedByte();
 
-        var previousGamemode = buffer.ReadUnsignedByte();
+        var previousGamemode = default(byte);
         var dimensionInfo = default(DimensionInfo);
         var dataToKeep = default(byte);
         var levelType = default(string);
