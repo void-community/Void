@@ -145,8 +145,21 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
             if (packets is null)
                 return;
 
+            // One plugin that cancels its copy cancels the message, also when that plugin fails afterwards.
             foreach (var packet in packets)
-                @event.Result = await events.ThrowWithResultAsync(new MessageReceivedEvent(@event.Origin, @event.From, @event.To, @event.Direction, packet, @event.Link, @event.Player), cancellationToken);
+            {
+                var packetEvent = @event with { Message = packet };
+
+                try
+                {
+                    await events.ThrowAsync(packetEvent, cancellationToken);
+                }
+                finally
+                {
+                    if (packetEvent.Result)
+                        @event.Cancel();
+                }
+            }
         }
         catch (Exception exception)
         {
