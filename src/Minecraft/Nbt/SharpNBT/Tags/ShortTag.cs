@@ -70,5 +70,5 @@ public class ShortTag : NumericTag<short>
     public static implicit operator ushort(ShortTag tag) => unchecked((ushort)tag.Value);
 
     /// <inheritdoc />
-    public override string Stringify(bool named = true) => named ? $"{StringifyName}:{Value}S" : $"{Value}S";
+    public override string Stringify(bool named = true) => Stringify(named, Value, "S");
 }

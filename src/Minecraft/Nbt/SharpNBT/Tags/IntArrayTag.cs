@@ -72,5 +72,5 @@ public class IntArrayTag : ArrayTag<int>
     }
 
     /// <inheritdoc />
-    public override string Stringify(bool named = true) => Stringify(named, 'I', null);
+    public override string Stringify(bool named = true) => Stringify<int>(named, 'I', Span, null);
 }

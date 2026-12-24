@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace Void.Minecraft.Nbt.SharpNBT.Tags;
@@ -75,5 +76,5 @@ public class ByteArrayTag : ArrayTag<byte>
     }
 
     /// <inheritdoc />
-    public override string Stringify(bool named = true) => Stringify(named, 'B', 'b');
+    public override string Stringify(bool named = true) => Stringify<sbyte>(named, 'B', MemoryMarshal.Cast<byte, sbyte>(Span), 'b');
 }
