@@ -36,7 +36,7 @@ public sealed class XmessageShimTests
         Assert.SkipWhen(OperatingSystem.IsWindows(), "The xmessage shim is a bash script for the Linux client image");
 
         ProcessStartInfo startInformation = new(fileName: "bash") { RedirectStandardOutput = true, RedirectStandardError = true };
-        startInformation.ArgumentList.Add(FindShim());
+        startInformation.ArgumentList.Add(ClientScript.Find("xmessage"));
 
         foreach (string argument in arguments)
             startInformation.ArgumentList.Add(argument);
@@ -47,19 +47,6 @@ public sealed class XmessageShimTests
         await process.WaitForExitAsync(TestContext.Current.CancellationToken);
 
         return new(process.ExitCode, await standardOutput, await standardError);
-    }
-
-    private static string FindShim()
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            string candidate = Path.Combine(directory.FullName, "src", "Client", "xmessage");
-
-            if (File.Exists(candidate))
-                return candidate;
-        }
-
-        throw new FileNotFoundException("src/Client/xmessage was not found above the test output directory");
     }
 
     private sealed record ShimResult(int ExitCode, string StandardOutput, string StandardError);
