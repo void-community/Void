@@ -49,7 +49,9 @@ public class TagReader : TagIO
     public ByteTag ReadByte(bool named = true)
     {
         var name = named ? ReadUTF8String() : null;
-        return new ByteTag(name, (byte)BaseStream.ReadByte());
+        Span<byte> buffer = stackalloc byte[sizeof(byte)];
+        ReadToFixSizedBuffer(buffer);
+        return new ByteTag(name, buffer[0]);
     }
 
     /// <summary>
