@@ -107,7 +107,7 @@ public abstract record NbtTag
     /// <returns>The SNBT representation.</returns>
     protected string ToSnbt() => NbtStringSerializer.Serialize(this);
 
-    /// <summary>Parses an SNBT compound or list.</summary>
+    /// <summary>Parses an SNBT compound or list whose tags are nested at most 513 levels deep.</summary>
     /// <param name="data">The SNBT text.</param>
     /// <returns>The parsed compound or list tag.</returns>
     /// <exception cref="FormatException">The trimmed input does not begin with <c>{</c> or <c>[</c>, or contains invalid SNBT.</exception>
@@ -130,6 +130,7 @@ public abstract record NbtTag
     /// <param name="formatOptions">The byte-order and integer-encoding options.</param>
     /// <returns>The number of bytes the parsed tag takes at the start of <paramref name="data"/>.</returns>
     /// <exception cref="ArgumentException"><paramref name="data"/> is not backed by an accessible array.</exception>
+    /// <exception cref="FormatException">Lists and compounds in the tag are nested deeper than 513 levels.</exception>
     public static long Parse(ReadOnlyMemory<byte> data, out NbtTag result, bool readName = true, NbtFormatOptions formatOptions = NbtFormatOptions.Java)
     {
         return Parse<NbtTag>(data, out result, readName, formatOptions);
@@ -143,6 +144,7 @@ public abstract record NbtTag
     /// <param name="formatOptions">The byte-order and integer-encoding options.</param>
     /// <returns>The number of bytes the parsed tag takes at the start of <paramref name="data"/>.</returns>
     /// <exception cref="ArgumentException"><paramref name="data"/> is not backed by an accessible array.</exception>
+    /// <exception cref="FormatException">Lists and compounds in the tag are nested deeper than 513 levels.</exception>
     /// <exception cref="InvalidCastException">The parsed tag is not assignable to <typeparamref name="T"/>.</exception>
     public static long Parse<T>(ReadOnlyMemory<byte> data, out T result, bool readName = true, NbtFormatOptions formatOptions = NbtFormatOptions.Java) where T : NbtTag
     {

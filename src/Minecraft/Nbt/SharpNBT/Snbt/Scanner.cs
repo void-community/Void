@@ -10,6 +10,9 @@ internal ref struct Scanner
     public ReadOnlySpan<char> Source;
     public int Position;
 
+    // How many lists, compounds and arrays are being parsed, each inside the one before. The first one is there from the start.
+    public int Depth = 1;
+
     public char Current => Source[Position];
 
     public bool IsEndOfInput => Position >= Source.Length;

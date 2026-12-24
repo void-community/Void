@@ -23,7 +23,14 @@ public class TagReader : TagIO
     /// </summary>
     public event TagReaderCallback<TagHandledEventArgs>? TagEncountered;
 
+    // The game reads 512 levels of binary tags, and read 513 before 1.20.2. Tags written as text have the same limit here, although the game
+    // has none for them. Without one, a small message of lists nested in each other overflows the stack, which ends the proxy.
+    internal const int MaximumDepth = 513;
+
     private readonly bool leaveOpen;
+
+    // How many lists and compounds are being read, each inside the one before.
+    private int depth;
 
     /// <summary>
     /// Creates a new instance of the <see cref="TagReader"/> class from the given <paramref name="stream"/>.
@@ -347,27 +354,59 @@ public class TagReader : TagIO
             return result;
         }
 
-        Tag tag = type switch
+        Tag tag;
+
+        try
         {
-            TagType.End => new EndTag(),
-            TagType.Byte => ReadByte(named),
-            TagType.Short => ReadShort(named),
-            TagType.Int => ReadInt(named),
-            TagType.Long => ReadLong(named),
-            TagType.Float => ReadFloat(named),
-            TagType.Double => ReadDouble(named),
-            TagType.ByteArray => ReadByteArray(named),
-            TagType.String => ReadString(named),
-            TagType.List => ReadList(named),
-            TagType.Compound => ReadCompound(named),
-            TagType.IntArray => ReadIntArray(named),
-            TagType.LongArray => ReadLongArray(named),
-            _ => throw new ArgumentOutOfRangeException(nameof(type), type, null)
-        };
+            EnterTag(type);
+
+            tag = type switch
+            {
+                TagType.End => new EndTag(),
+                TagType.Byte => ReadByte(named),
+                TagType.Short => ReadShort(named),
+                TagType.Int => ReadInt(named),
+                TagType.Long => ReadLong(named),
+                TagType.Float => ReadFloat(named),
+                TagType.Double => ReadDouble(named),
+                TagType.ByteArray => ReadByteArray(named),
+                TagType.String => ReadString(named),
+                TagType.List => ReadList(named),
+                TagType.Compound => ReadCompound(named),
+                TagType.IntArray => ReadIntArray(named),
+                TagType.LongArray => ReadLongArray(named),
+                _ => throw new ArgumentOutOfRangeException(nameof(type), type, null)
+            };
+        }
+        finally
+        {
+            LeaveTag(type);
+        }
+
         OnTagRead(tag);
         return tag;
     }
 
+    /// <summary>
+    /// Counts a tag that is about to be read when it can hold others.
+    /// </summary>
+    /// <param name="type">The type of the tag.</param>
+    /// <exception cref="FormatException">The tag is nested too deep.</exception>
+    private protected void EnterTag(TagType type)
+    {
+        if (type is TagType.List or TagType.Compound && ++depth > MaximumDepth)
+            throw new FormatException($"Lists and compounds are nested deeper than {MaximumDepth} levels.");
+    }
+
+    /// <summary>
+    /// Stops counting a tag that <see cref="EnterTag"/> counted, once it is read.
+    /// </summary>
+    /// <param name="type">The type of the tag.</param>
+    private protected void LeaveTag(TagType type)
+    {
+        if (type is TagType.List or TagType.Compound)
+            depth--;
+    }
 
     private TagType ReadType()
     {
