@@ -66,7 +66,7 @@ public abstract record NbtTag
     };
 
     /// <summary>Serializes this tag to a seekable in-memory binary stream.</summary>
-    /// <param name="formatOptions">The byte-order and integer-encoding options.</param>
+    /// <param name="formatOptions">The byte-order, integer-encoding and text-encoding options.</param>
     /// <param name="writeName">Whether to include the tag-name field.</param>
     /// <returns>A new stream positioned at zero.</returns>
     /// <remarks>When <paramref name="writeName"/> is <see langword="false"/>, <see cref="Name"/> is temporarily cleared and restored after serialization.</remarks>
@@ -136,7 +136,7 @@ public abstract record NbtTag
     /// <param name="data">Array-backed binary NBT data.</param>
     /// <param name="result">The parsed tag.</param>
     /// <param name="readName">Whether the root tag includes a name field.</param>
-    /// <param name="formatOptions">The byte-order and integer-encoding options.</param>
+    /// <param name="formatOptions">The byte-order, integer-encoding and text-encoding options.</param>
     /// <returns>The number of bytes the parsed tag takes at the start of <paramref name="data"/>.</returns>
     /// <exception cref="ArgumentException"><paramref name="data"/> is not backed by an accessible array.</exception>
     public static long Parse(ReadOnlyMemory<byte> data, out NbtTag result, bool readName = true, NbtFormatOptions formatOptions = NbtFormatOptions.Java)
@@ -149,7 +149,7 @@ public abstract record NbtTag
     /// <param name="data">Array-backed binary NBT data.</param>
     /// <param name="result">The parsed tag.</param>
     /// <param name="readName">Whether the root tag includes a name field.</param>
-    /// <param name="formatOptions">The byte-order and integer-encoding options.</param>
+    /// <param name="formatOptions">The byte-order, integer-encoding and text-encoding options.</param>
     /// <returns>The number of bytes the parsed tag takes at the start of <paramref name="data"/>.</returns>
     /// <exception cref="ArgumentException"><paramref name="data"/> is not backed by an accessible array.</exception>
     /// <exception cref="InvalidCastException">The parsed tag is not assignable to <typeparamref name="T"/>.</exception>
@@ -198,7 +198,7 @@ public abstract record NbtTag<T> : NbtTag where T : NbtTag
     /// <param name="data">Array-backed binary NBT data.</param>
     /// <param name="result">The parsed tag.</param>
     /// <param name="readName">Whether the root tag includes a name field.</param>
-    /// <param name="formatOptions">The byte-order and integer-encoding options.</param>
+    /// <param name="formatOptions">The byte-order, integer-encoding and text-encoding options.</param>
     /// <returns>The number of bytes the parsed tag takes at the start of <paramref name="data"/>.</returns>
     public static long Parse(ReadOnlyMemory<byte> data, out T result, bool readName = true, NbtFormatOptions formatOptions = NbtFormatOptions.Java)
     {

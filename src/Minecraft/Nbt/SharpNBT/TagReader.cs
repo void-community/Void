@@ -380,7 +380,7 @@ public class TagReader : TagIO
     }
 
     /// <summary>
-    /// Reads a length-prefixed UTF-8 string from the stream.
+    /// Reads a length-prefixed string from the stream, in modified UTF-8 for <see cref="FormatOptions.Java"/> and in UTF-8 otherwise.
     /// </summary>
     /// <returns>The deserialized string instance.</returns>
     protected string? ReadUTF8String()
@@ -401,7 +401,7 @@ public class TagReader : TagIO
 
         var utf8 = new byte[length];
         ReadToFixSizedBuffer(utf8, 0, length);
-        return Encoding.UTF8.GetString(utf8);
+        return FormatOptions.HasFlag(FormatOptions.Java) ? ModifiedUtf8.GetString(utf8) : Encoding.UTF8.GetString(utf8);
     }
 
     private int ReadCount() => UseVarInt ? VarInt.Read(BaseStream, ZigZagEncoding) : ReadInt32();
