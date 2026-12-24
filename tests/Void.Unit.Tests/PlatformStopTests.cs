@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -46,10 +45,9 @@ public class PlatformStopTests
         var events = StandIn.Create<IEventService>((method, _) => method.IsGenericMethod ? Raise(method.GetGenericArguments()[0]) : null);
         var player = StandIn.Create<IPlayer>((_, _) => null);
 
-        var players = StandIn.Create<IPlayerService>((method, arguments) => method.Name switch
+        var players = StandIn.Create<IPlayerService>((method, _) => method.Name switch
         {
             "get_All" => new[] { player, player },
-            nameof(IPlayerService.ForEachAsync) when arguments is [Func<IPlayer, CancellationToken, ValueTask> action, CancellationToken cancellationToken] => InvokeTwiceAsync(action, cancellationToken),
             nameof(IPlayerService.KickPlayerAsync) => Raise(typeof(PlayerKickEvent)),
             _ => null
         });
@@ -78,12 +76,6 @@ public class PlatformStopTests
         Assert.True(unloaded);
 
         return;
-
-        async ValueTask InvokeTwiceAsync(Func<IPlayer, CancellationToken, ValueTask> action, CancellationToken cancellationToken)
-        {
-            await action(player, cancellationToken);
-            await action(player, cancellationToken);
-        }
 
         ValueTask Raise(Type eventType)
         {
