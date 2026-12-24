@@ -100,7 +100,7 @@ public class NbtTagNumberAdapter
         return type;
     }
 
-    private static double GetTagValue(NbtTag source) => source switch
+    internal static double GetTagValue(NbtTag source) => source switch
     {
         NbtByte tag => tag.Value,
         NbtShort tag => tag.Value,

@@ -9,6 +9,7 @@ using Void.Minecraft.Components.Text.Exceptions;
 using Void.Minecraft.Components.Text.Properties;
 using Void.Minecraft.Components.Text.Properties.Content;
 using Void.Minecraft.Nbt;
+using Void.Minecraft.Nbt.Serializers.Json.Adapter;
 using Void.Minecraft.Nbt.Tags;
 using Void.Minecraft.Profiles;
 
@@ -96,7 +97,7 @@ public static class ComponentNbtSerializer
                 tag["obfuscated"] = new NbtByte(formatting.IsObfuscated.Value);
 
             if (formatting.ShadowColor is not null)
-                tag["shadow_color"] = new NbtList(((float[])formatting.ShadowColor).Select(value => new NbtFloat(value)), NbtTagType.Float);
+                tag["shadow_color"] = new NbtInt(formatting.ShadowColor);
         }
 
         var interactivity = component.Interactivity;
@@ -352,10 +353,11 @@ public static class ComponentNbtSerializer
 
         if (TryGetAs<NbtTag>(compound, "shadow_color") is { } shadowColorNbtTag)
         {
-            if (shadowColorNbtTag is NbtList { DataType: NbtTagType.Float } shadowColorNbtList)
-                component = component with { Formatting = component.Formatting with { ShadowColor = shadowColorNbtList.Data.Select(dataTag => ((NbtFloat)dataTag).Value).ToArray() } };
-            else if (shadowColorNbtTag is NbtInt shadowColorNbtInt)
-                component = component with { Formatting = component.Formatting with { ShadowColor = shadowColorNbtInt.Value } };
+            // The list holds red, green, blue and alpha
+            if (shadowColorNbtTag is NbtList { DataType: >= NbtTagType.Byte and <= NbtTagType.Double } shadowColorNbtList && shadowColorNbtList.Data.Select(dataTag => (float)NbtTagNumberAdapter.GetTagValue(dataTag)).ToArray() is [var red, var green, var blue, var alpha])
+                component = component with { Formatting = component.Formatting with { ShadowColor = new[] { alpha, red, green, blue } } };
+            else if (shadowColorNbtTag is NbtByte or NbtShort or NbtInt)
+                component = component with { Formatting = component.Formatting with { ShadowColor = (int)NbtTagNumberAdapter.GetTagValue(shadowColorNbtTag) } };
         }
     }
 
