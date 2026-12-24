@@ -17,6 +17,8 @@ namespace Void.Minecraft.Components.Text.Serializers;
 /// <summary>Converts Minecraft text components to and from their NBT representation.</summary>
 public static class ComponentNbtSerializer
 {
+    private static readonly string[] StyleAndChildrenNames = ["extra", "color", "font", "bold", "italic", "underlined", "strikethrough", "obfuscated", "shadow_color", "insertion", "click_event", "hover_event"];
+
     /// <summary>Serializes a component tree to an NBT compound using the modern component schema.</summary>
     /// <param name="component">The component to serialize.</param>
     /// <returns>The serialized compound.</returns>
@@ -60,6 +62,10 @@ public static class ComponentNbtSerializer
                 tag["keybind"] = new NbtString(keybindContent.Value);
                 break;
             case NbtContent nbtContent:
+                break;
+            case UnknownContent unknownContent:
+                foreach (var (name, value) in unknownContent.Data.Fields)
+                    tag[name] = value;
                 break;
             default:
                 throw new NotSupportedException($"Component {content} serialization is not supported");
@@ -305,6 +311,14 @@ public static class ComponentNbtSerializer
             var storageNbtString = TryGetAs<NbtString>(compound, "storage");
 
             component = component with { Content = new NbtContent(pathNbtString.Value, sourceNbtString?.Value, interpretNbtString?.IsTrue, separatorComponent, blockNbtString?.Value, entityNbtString?.Value, storageNbtString?.Value) };
+        }
+
+        if (ReferenceEquals(component.Content, Component.Default.Content))
+        {
+            var unknownFields = compound.Fields.Where(field => !StyleAndChildrenNames.Contains(field.Key)).ToDictionary();
+
+            if (unknownFields.Count > 0)
+                component = component with { Content = new UnknownContent(new NbtCompound(unknownFields)) };
         }
     }
 

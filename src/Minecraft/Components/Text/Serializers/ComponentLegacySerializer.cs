@@ -49,6 +49,7 @@ public static class ComponentLegacySerializer
                 TranslatableContent content => content.Translate, // skipped child component
                 ScoreContent content => string.Concat(content.Name, ":", content.Objective),
                 NbtContent content => string.Join(':', [content.Source, content.Path, content.Interpret, content.Block, content.Entity, content.Storage]),  // skipped child component
+                UnknownContent => string.Empty,
                 var content => content.ToString()
             };
 
