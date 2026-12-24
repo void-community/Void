@@ -269,7 +269,11 @@ public static class PlayerExtensions
             if (player.Context.Channel is not null)
                 return player.Context.Channel;
 
-            var channelBuilder = await player.GetChannelBuilderAsync(cancellationToken);
+            return await player.BuildChannelAsync(await player.GetChannelBuilderAsync(cancellationToken), cancellationToken);
+        }
+
+        internal async ValueTask<INetworkChannel> BuildChannelAsync(IChannelBuilderService channelBuilder, CancellationToken cancellationToken = default)
+        {
             var channel = await channelBuilder.BuildPlayerChannelAsync(player, cancellationToken);
 
             player.Context.Channel = channel;
