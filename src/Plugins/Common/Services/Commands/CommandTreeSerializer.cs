@@ -16,7 +16,8 @@ namespace Void.Proxy.Plugins.Common.Services.Commands;
 
 /// <summary>Reads and writes the command trees that servers send to players.</summary>
 /// <param name="protocolVersion">The protocol version the trees are written for.</param>
-public class CommandTreeSerializer(ProtocolVersion protocolVersion)
+/// <param name="argumentTypeIds">The IDs the server gave argument types, or <see langword="null"/> when it numbers them as the protocol does.</param>
+public class CommandTreeSerializer(ProtocolVersion protocolVersion, ArgumentTypeIds? argumentTypeIds = null)
 {
     #region Protocol Constants (https://minecraft.wiki/w/Java_Edition_protocol/Command_data#Node_Format)
 
@@ -159,7 +160,7 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion)
 
     private RootCommandNode DeserializeWithUnknownArguments(byte[] tree)
     {
-        if (CommandTreeLayout.Find(tree, protocolVersion) is not { } layout)
+        if (CommandTreeLayout.Find(tree, protocolVersion, argumentTypeIds) is not { } layout)
             throw new InvalidDataException("No layout of the command tree's nodes fits its argument types the proxy doesn't know.");
 
         var span = new BufferSpan(tree);
@@ -278,7 +279,7 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion)
             try
             {
                 var buffer = new BufferSpan(scratch);
-                ArgumentSerializerRegistry.Serialize(ref buffer, argumentCommandNode.Type, protocolVersion);
+                ArgumentSerializerRegistry.Serialize(ref buffer, argumentCommandNode.Type, protocolVersion, argumentTypeIds);
                 return true;
             }
             catch (Exception exception)
@@ -340,7 +341,7 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion)
         void SerializeArgumentNode(ref BufferSpan buffer, ArgumentCommandNode argumentCommandNode)
         {
             buffer.WriteString(argumentCommandNode.Name);
-            ArgumentSerializerRegistry.Serialize(ref buffer, argumentCommandNode.Type, protocolVersion);
+            ArgumentSerializerRegistry.Serialize(ref buffer, argumentCommandNode.Type, protocolVersion, argumentTypeIds);
 
             if (argumentCommandNode.CustomSuggestions is null)
                 return;
@@ -384,7 +385,7 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion)
         ProtocolCommandNode DeserializeArgumentNode(ref BufferSpan buffer)
         {
             var name = buffer.ReadString();
-            var argumentType = unknownPropertiesLength is { } length ? DeserializeUnknownArgument(ref buffer, length) : ArgumentSerializerRegistry.Deserialize(ref buffer, protocolVersion);
+            var argumentType = unknownPropertiesLength is { } length ? DeserializeUnknownArgument(ref buffer, length) : ArgumentSerializerRegistry.Deserialize(ref buffer, protocolVersion, argumentTypeIds);
             var argumentBuilder = RequiredArgumentBuilder.Create(name, argumentType);
 
             if (!flags.HasFlag(ProtocolCommandNodeFlags.HasSuggestionsType))
@@ -400,7 +401,7 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion)
 
         UnknownArgumentType DeserializeUnknownArgument(ref BufferSpan buffer, int length)
         {
-            ArgumentSerializerRegistry.TryDecodeParserMapping(ref buffer, protocolVersion, out var mapping);
+            ArgumentSerializerRegistry.TryDecodeParserMapping(ref buffer, protocolVersion, out var mapping, argumentTypeIds);
             return new UnknownArgumentType(mapping, buffer.Read(length).ToArray());
         }
     }

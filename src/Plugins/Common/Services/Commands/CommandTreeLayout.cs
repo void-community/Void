@@ -40,6 +40,7 @@ internal sealed class CommandTreeLayout
 
     private readonly byte[] _tree;
     private readonly ProtocolVersion _protocolVersion;
+    private readonly ArgumentTypeIds? _argumentTypeIds;
     private readonly CommandNodeLayout[] _nodes;
     private readonly int _nodesStart;
     private readonly long _nodeReadsBudget;
@@ -49,7 +50,7 @@ internal sealed class CommandTreeLayout
     private long _nodeReads;
     private int _orderRejections;
 
-    private CommandTreeLayout(byte[] tree, ProtocolVersion protocolVersion)
+    private CommandTreeLayout(byte[] tree, ProtocolVersion protocolVersion, ArgumentTypeIds? argumentTypeIds)
     {
         var buffer = new BufferSpan(tree);
         var count = buffer.ReadVarInt();
@@ -59,6 +60,7 @@ internal sealed class CommandTreeLayout
 
         _tree = tree;
         _protocolVersion = protocolVersion;
+        _argumentTypeIds = argumentTypeIds;
         _nodes = new CommandNodeLayout[count];
         _nodesStart = buffer.Position;
         _nodeReadsBudget = Math.Max(MinimumNodeReads, (long)count * NodeReadsPerNode);
@@ -67,10 +69,11 @@ internal sealed class CommandTreeLayout
     /// <summary>Finds where the nodes of <paramref name="tree"/> lie.</summary>
     /// <param name="tree">The command tree, from its node count to its root index.</param>
     /// <param name="protocolVersion">The protocol version the tree was written for.</param>
+    /// <param name="argumentTypeIds">The IDs the server gave argument types, or <see langword="null"/> when it numbers them as the protocol does.</param>
     /// <returns>Each node's layout, the root being node 0, or <see langword="null"/> when no layout fits the tree.</returns>
-    public static CommandNodeLayout[]? Find(byte[] tree, ProtocolVersion protocolVersion)
+    public static CommandNodeLayout[]? Find(byte[] tree, ProtocolVersion protocolVersion, ArgumentTypeIds? argumentTypeIds)
     {
-        var layout = new CommandTreeLayout(tree, protocolVersion);
+        var layout = new CommandTreeLayout(tree, protocolVersion, argumentTypeIds);
         return layout.Read(0, layout._nodesStart, unknownArguments: 0) ? layout._nodes : null;
     }
 
@@ -229,7 +232,7 @@ internal sealed class CommandTreeLayout
 
             var parserStart = buffer.Position;
 
-            if (!ArgumentSerializerRegistry.TryDecodeParserMapping(ref buffer, _protocolVersion, out var mapping))
+            if (!ArgumentSerializerRegistry.TryDecodeParserMapping(ref buffer, _protocolVersion, out var mapping, _argumentTypeIds))
             {
                 // Before 1.19, the type is named, and servers name a type they can't send with an empty path.
                 if (_protocolVersion < ProtocolVersion.MINECRAFT_1_19 && !IsIdentifier(mapping.Identifier, allowEmptyPath: true))
@@ -239,7 +242,7 @@ internal sealed class CommandTreeLayout
             }
 
             buffer.Position = parserStart;
-            ArgumentSerializerRegistry.Deserialize(ref buffer, _protocolVersion);
+            ArgumentSerializerRegistry.Deserialize(ref buffer, _protocolVersion, _argumentTypeIds);
 
             var end = (flags & HasSuggestionsType) != 0 ? ReadSuggestionsTypeEnd(buffer.Position) : buffer.Position;
             return end < 0 ? null : (node with { End = end }, -1);
