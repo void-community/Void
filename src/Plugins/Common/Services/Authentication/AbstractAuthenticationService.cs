@@ -195,8 +195,6 @@ public abstract class AbstractAuthenticationService(IEventService events, IPlaye
 
         if (!handshake.IsStatusQuery)
             await @event.Player.SetPhaseAsync(link: null, Side.Client, Phase.Login, await @event.Player.GetChannelAsync(cancellationToken), cancellationToken);
-
-        @event.Result = true;
     }
 
     [Subscribe]
