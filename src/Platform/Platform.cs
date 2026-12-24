@@ -5,10 +5,10 @@ using System.Net.Sockets;
 using System.Reflection;
 using Void.Proxy.Api;
 using Void.Proxy.Api.Console;
+using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Proxy;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Logging;
-using Void.Proxy.Api.Network.Exceptions;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Plugins;
 using Void.Proxy.Api.Settings;
@@ -85,7 +85,7 @@ public class Platform(
         Status = ProxyStatus.Stopping;
 
         logger.LogInformation("Stopping proxy");
-        await events.ThrowAsync<ProxyStoppingEvent>(cancellationToken);
+        await ThrowStopEventAsync<ProxyStoppingEvent>(cancellationToken);
 
         await players.ForEachAsync(async (player, cancellationToken) =>
         {
@@ -93,9 +93,9 @@ public class Platform(
             {
                 await players.KickPlayerAsync(player, "Proxy is shutting down", cancellationToken);
             }
-            catch (StreamClosedException)
+            catch (Exception exception)
             {
-                // Player disconnected before we could kick them, ignore
+                logger.LogError(exception, "Kicking player {Player} failed, and the proxy stops regardless", player);
             }
         }, cancellationToken);
 
@@ -105,7 +105,7 @@ public class Platform(
 
         _listener?.Stop();
 
-        await events.ThrowAsync<ProxyStoppedEvent>(cancellationToken);
+        await ThrowStopEventAsync<ProxyStoppedEvent>(cancellationToken);
 
         logger.LogInformation("Unloading plugins");
         await plugins.UnloadPluginsAsync(cancellationToken);
@@ -200,6 +200,19 @@ public class Platform(
         else
         {
             hostApplicationLifetime.StopApplication();
+        }
+    }
+
+    // Players still have to be kicked and plugins unloaded, so a listener that fails doesn't end the stop
+    private async ValueTask ThrowStopEventAsync<TEvent>(CancellationToken cancellationToken) where TEvent : IEvent, new()
+    {
+        try
+        {
+            await events.ThrowAsync<TEvent>(cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "A listener of {EventName} failed, and the proxy stops regardless", typeof(TEvent).Name);
         }
     }
 
