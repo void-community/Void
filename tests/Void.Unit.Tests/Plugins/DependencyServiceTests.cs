@@ -3,10 +3,13 @@ using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using DryIoc;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Plugins;
 using Void.Proxy.Api.Events.Services;
+using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
 using Void.Proxy.Api.Plugins;
@@ -39,6 +42,40 @@ public class DependencyServiceTests
         });
 
         dependencies.OnPluginUnloaded(new PluginUnloadedEvent(plugin));
+    }
+
+    [Theory]
+    [InlineData(false, typeof(ILinkService), false)]
+    [InlineData(true, typeof(ILinkService), false)]
+    [InlineData(true, typeof(IPlayerService), true)] // The proxy's container has it
+    [InlineData(true, typeof(ILogger<TestPlugin>), false)] // The proxy's container has it, but would keep the plugin alive with it
+    public void LookupContinuesWhenAPluginUnloadsMeanwhile(bool hasAnswered, Type serviceType, bool isFound)
+    {
+        var root = new Container();
+        root.Register(typeof(ILogger<>), typeof(NullLogger<>));
+        root.RegisterDelegate(_ => StandIn.Create<IPlayerService>((_, _) => null));
+        root.RegisterInstance(StandIn.Create<IEventService>((method, _) => method.Name is "get_Listeners" ? Array.Empty<IEventListener>() : null));
+
+        var dependencies = new DependencyService(NullLogger<DependencyService>.Instance, root);
+        var plugin = dependencies.CreateInstance<TestPlugin>();
+        var hasUnloaded = false;
+
+        var unloadingAnswer = StandIn.Create<IServiceProviderIsService>((_, _) =>
+        {
+            hasUnloaded = true;
+            dependencies.OnPluginUnloaded(new PluginUnloadedEvent(plugin));
+            return hasAnswered;
+        });
+
+        // The lookup asks the plugin, the proxy, and then the plugin again, which has a container of its own and one for each player. The
+        // plugin unloads right after it answered that it has the service, or while the proxy is asked.
+        if (hasAnswered)
+            dependencies.Register(services => services.AddSingleton(unloadingAnswer), activate: false);
+        else
+            root.RegisterInstance(unloadingAnswer);
+
+        Assert.Equal(isFound, dependencies.GetEntryPoint(PlayerContext(1).Player).GetService(serviceType) is not null);
+        Assert.True(hasUnloaded);
     }
 
     private static IPlayerContext PlayerContext(int stableHashCode)

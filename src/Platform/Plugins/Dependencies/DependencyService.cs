@@ -480,28 +480,31 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
 
             foreach (var serviceProvider in serviceProviders)
             {
+                // A service closed over the types of a plugin that unloaded meanwhile would keep it alive in any other container
+                if (ownerContainer is { IsDisposed: true })
+                    return null;
+
                 var container = serviceProvider.Container;
-
-                if (!container.CanGetService(serviceType))
-                    continue;
-
-                var configuredContainer = container.With(
-                    parent: entryPointContainer,
-                    rules: container.Rules.WithUnknownServiceResolvers(ResolveFactory),
-                    scopeContext: null,
-                    registrySharing: RegistrySharing.CloneAndDropCache,
-                    singletonScope: container.SingletonScope,
-                    currentScope: null,
-                    isRegistryChangePermitted: null);
-
-                var resolver = serviceProvider is IResolverContext { CurrentScope: not null } resolverContext
-                    ? configuredContainer.WithCurrentScope(resolverContext.CurrentScope)
-                    : configuredContainer;
-
                 object? service;
 
                 try
                 {
+                    if (!container.CanGetService(serviceType))
+                        continue;
+
+                    var configuredContainer = container.With(
+                        parent: entryPointContainer,
+                        rules: container.Rules.WithUnknownServiceResolvers(ResolveFactory),
+                        scopeContext: null,
+                        registrySharing: RegistrySharing.CloneAndDropCache,
+                        singletonScope: container.SingletonScope,
+                        currentScope: null,
+                        isRegistryChangePermitted: null);
+
+                    var resolver = serviceProvider is IResolverContext { CurrentScope: not null } resolverContext
+                        ? configuredContainer.WithCurrentScope(resolverContext.CurrentScope)
+                        : configuredContainer;
+
                     service = resolver.Resolve(serviceType, IfUnresolved.ReturnDefault);
                 }
                 // A plugin that unloads disposes its containers and the player scopes opened from them. It then provides no services, not even to a
