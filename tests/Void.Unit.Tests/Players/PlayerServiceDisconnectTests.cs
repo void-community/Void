@@ -136,6 +136,27 @@ public class PlayerServiceDisconnectTests
         Assert.Empty(test.Disconnections);
     }
 
+    [Fact]
+    public async Task PlayerKickedTwiceAtOnceIsDisconnectedOnce()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        using var game = new TcpClient();
+        await game.ConnectAsync((IPEndPoint)listener.LocalEndpoint, cancellationToken);
+
+        var test = await Proxy.JoinAsync(client: await listener.AcceptTcpClientAsync(cancellationToken));
+        test.KickTimeout = 10_000;
+
+        var kicks = Task.WhenAll(test.Service.KickPlayerAsync(test.Player, "First", cancellationToken).AsTask(), test.Service.KickPlayerAsync(test.Player, "Second", cancellationToken).AsTask());
+        game.Close();
+        await kicks.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+
+        Assert.Same(test.Player, Assert.Single(test.Disconnections).Player);
+        Assert.Empty(test.Service.All);
+    }
+
     /// <summary>
     /// A player service with stand-ins for everything around it, and one player that has joined through it.
     /// </summary>

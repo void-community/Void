@@ -28,12 +28,13 @@ public class HandshakeService(IPlayerContext context) : IEventListener
     private readonly ConcurrentDictionary<IPlayer, PlayerCachedMods> _playerMods = [];
     private readonly LegacyHandshake _legacyHandshake = new();
     private bool _joinedServer;
+    private Task _unloadKick = Task.CompletedTask;
 
     // A modded player joins the next server with the handshake recorded here. After a reload the plugin has no such record. So the
     // player is kicked with the reason, instead of a server switch that fails. This runs first, because the kick needs the packet
     // registries that unloading disposes.
     [Subscribe(PostOrder.First)]
-    public async ValueTask OnPluginUnloading(PluginUnloadingEvent @event, CancellationToken cancellationToken)
+    public void OnPluginUnloading(PluginUnloadingEvent @event)
     {
         if (@event.Plugin.GetType().Assembly != GetType().Assembly)
             return;
@@ -41,9 +42,21 @@ public class HandshakeService(IPlayerContext context) : IEventListener
         if (!_playerMods.ContainsKey(context.Player) && !_legacyHandshake.IsComplete)
             return;
 
+        _unloadKick = KickAsync();
+    }
+
+    // All kicks have started by now, so a player that doesn't leave holds up no other player's kick
+    [Subscribe(PostOrder.First + 1)]
+    public async ValueTask OnPluginUnloadingKicked(PluginUnloadingEvent @event)
+    {
+        await _unloadKick;
+    }
+
+    private async Task KickAsync()
+    {
         try
         {
-            await context.Player.KickAsync("Void unloaded support for your mods", cancellationToken);
+            await context.Player.KickAsync("Void unloaded support for your mods");
         }
         catch (StreamClosedException)
         {

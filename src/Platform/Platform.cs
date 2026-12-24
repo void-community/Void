@@ -92,7 +92,8 @@ public class Platform(
         logger.LogInformation("Stopping proxy");
         await events.ThrowAsync<ProxyStoppingEvent>(cancellationToken);
 
-        await players.ForEachAsync(async (player, cancellationToken) =>
+        // A kick waits for the player to leave, so all players are kicked at the same time
+        await Task.WhenAll(players.All.Select(async player =>
         {
             try
             {
@@ -102,7 +103,7 @@ public class Platform(
             {
                 // Player disconnected before we could kick them, ignore
             }
-        }, cancellationToken);
+        }));
 
         logger.LogInformation("Awaiting completion of connection listener");
         if (_backgroundTask is not null)
