@@ -129,6 +129,7 @@ public abstract record NbtTag
     /// <param name="readName">Whether the root tag includes a name field.</param>
     /// <param name="formatOptions">The byte-order and integer-encoding options.</param>
     /// <returns>The number of bytes the parsed tag takes at the start of <paramref name="data"/>.</returns>
+    /// <exception cref="EndOfStreamException">The data ends before the tag does, in a format without <see cref="NbtFormatOptions.VarIntegers"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="data"/> is not backed by an accessible array.</exception>
     public static long Parse(ReadOnlyMemory<byte> data, out NbtTag result, bool readName = true, NbtFormatOptions formatOptions = NbtFormatOptions.Java)
     {
@@ -142,6 +143,7 @@ public abstract record NbtTag
     /// <param name="readName">Whether the root tag includes a name field.</param>
     /// <param name="formatOptions">The byte-order and integer-encoding options.</param>
     /// <returns>The number of bytes the parsed tag takes at the start of <paramref name="data"/>.</returns>
+    /// <exception cref="EndOfStreamException">The data ends before the tag does, in a format without <see cref="NbtFormatOptions.VarIntegers"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="data"/> is not backed by an accessible array.</exception>
     /// <exception cref="InvalidCastException">The parsed tag is not assignable to <typeparamref name="T"/>.</exception>
     public static long Parse<T>(ReadOnlyMemory<byte> data, out T result, bool readName = true, NbtFormatOptions formatOptions = NbtFormatOptions.Java) where T : NbtTag
@@ -191,6 +193,7 @@ public abstract record NbtTag<T> : NbtTag where T : NbtTag
     /// <param name="readName">Whether the root tag includes a name field.</param>
     /// <param name="formatOptions">The byte-order and integer-encoding options.</param>
     /// <returns>The number of bytes the parsed tag takes at the start of <paramref name="data"/>.</returns>
+    /// <exception cref="EndOfStreamException">The data ends before the tag does, in a format without <see cref="NbtFormatOptions.VarIntegers"/>.</exception>
     public static long Parse(ReadOnlyMemory<byte> data, out T result, bool readName = true, NbtFormatOptions formatOptions = NbtFormatOptions.Java)
     {
         return Parse<T>(data, out result, readName, formatOptions);

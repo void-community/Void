@@ -1,5 +1,6 @@
 using System;
 using Void.Minecraft.Buffers;
+using Void.Minecraft.Buffers.Exceptions;
 using Void.Minecraft.Buffers.Extensions;
 using Void.Minecraft.Components.Text;
 using Void.Minecraft.Components.Text.Properties;
@@ -235,6 +236,24 @@ public class ReadMinecraftBufferExtensionsTests
 
         var read = buffer.ReadComponent();
         Assert.Equal("hello", read.AsText);
+    }
+
+    [Fact]
+    public void ReadVarIntArray_ReadsNoMoreThanTheBufferHolds()
+    {
+        var buffer = new BufferSpan([2, 1, 2]);
+        Assert.Equal([1, 2], buffer.ReadVarIntArray().ToArray());
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+
+        Assert.Throws<EndOfBufferException>(() =>
+        {
+            // 268,435,455 numbers, but only two follow
+            var shorterBuffer = new BufferSpan([0xFF, 0xFF, 0xFF, 0x7F, 1, 2]);
+            shorterBuffer.ReadVarIntArray();
+        });
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - allocated, 0, 1024 * 1024);
     }
 
     [Fact]

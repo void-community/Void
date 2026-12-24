@@ -17,6 +17,7 @@ public class NbtReader(Stream stream, FormatOptions options, bool leaveOpen = fa
     /// <summary>Reads a compound payload through its terminating end tag.</summary>
     /// <param name="named">Whether to read the compound's name before its payload.</param>
     /// <returns>The compound, including children with empty names preserved as empty strings.</returns>
+    /// <exception cref="EndOfStreamException">The stream ends before the tag does, in a format without <see cref="FormatOptions.VarIntegers"/>.</exception>
     public new CompoundTag ReadCompound(bool named = true)
     {
         var compoundTag = new CompoundTag(named ? ReadUTF8String() : null);
@@ -43,6 +44,7 @@ public class NbtReader(Stream stream, FormatOptions options, bool leaveOpen = fa
     /// <summary>Reads a homogeneous list payload.</summary>
     /// <param name="named">Whether to read the list's name before its payload.</param>
     /// <returns>The parsed list.</returns>
+    /// <exception cref="EndOfStreamException">The stream ends before the tag does, in a format without <see cref="FormatOptions.VarIntegers"/>.</exception>
     /// <exception cref="FormatException">A non-empty list declares <see cref="TagType.End"/> as its child type.</exception>
     public new ListTag ReadList(bool named = true)
     {
@@ -64,6 +66,7 @@ public class NbtReader(Stream stream, FormatOptions options, bool leaveOpen = fa
     /// <summary>Reads a tag type identifier followed by its optional name and payload.</summary>
     /// <param name="named">Whether the tag includes a name field.</param>
     /// <returns>The parsed tag.</returns>
+    /// <exception cref="EndOfStreamException">The stream ends before the tag does, in a format without <see cref="FormatOptions.VarIntegers"/>.</exception>
     public new Tag ReadTag(bool named = true)
     {
         var type = ReadType();
@@ -106,30 +109,10 @@ public class NbtReader(Stream stream, FormatOptions options, bool leaveOpen = fa
     {
         var value = BaseStream.ReadByte();
 
+        // Read as an end tag, the end of the stream would let a list go on with empty compounds that take no bytes.
         if (value is -1)
-            return TagType.End;
+            throw new EndOfStreamException();
 
         return (TagType)value;
-    }
-
-    private int ReadCount()
-    {
-        if (!UseVarInt)
-            return ReadInt32();
-
-        return VarInt.Read(base.BaseStream, base.ZigZagEncoding);
-    }
-
-    private int ReadInt32()
-    {
-        Span<byte> span = stackalloc byte[4];
-        ReadToFixSizedBuffer(span);
-
-        var num = BitConverter.ToInt32(span);
-
-        if (!SwapEndian)
-            return num;
-
-        return num.SwapEndian();
     }
 }
