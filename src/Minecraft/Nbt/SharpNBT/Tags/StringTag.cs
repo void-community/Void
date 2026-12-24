@@ -49,7 +49,7 @@ public class StringTag : Tag, IEquatable<StringTag>
     /// <inheritdoc />
     public override string Stringify(bool named = true)
     {
-        return named ? $"{StringifyName}:\"{Value}\"" : $"\"{Value}\"";
+        return named ? $"{StringifyName}:{Quote(Value)}" : Quote(Value);
     }
 
     /// <inheritdoc />
