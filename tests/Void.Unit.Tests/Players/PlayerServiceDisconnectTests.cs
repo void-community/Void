@@ -46,11 +46,13 @@ public class PlayerServiceDisconnectTests
         Assert.Single(test.Disconnections);
     }
 
-    [Fact]
-    public async Task PlayerStillConnectedAfterAFailedMoveIsKicked()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PlayerStillConnectedAfterAFailedMoveIsKicked(bool canceled)
     {
         var test = await Proxy.JoinAsync();
-        test.Reconnect = () => ValueTask.FromException<ConnectionResult>(new InvalidOperationException("synthetic failure"));
+        test.Reconnect = () => ValueTask.FromException<ConnectionResult>(canceled ? new OperationCanceledException() : new InvalidOperationException("synthetic failure"));
 
         await test.Service.OnLinkStopped(test.LinkStopped(LinkStopReason.ServerDisconnected), CancellationToken.None);
 
@@ -142,7 +144,7 @@ public class PlayerServiceDisconnectTests
     }
 
     [Fact]
-    public async Task ShutdownStillCancelsTheMove()
+    public async Task ShutdownEndsTheMoveQuietly()
     {
         var test = await Proxy.JoinAsync();
         using var shutdown = new CancellationTokenSource();
@@ -152,7 +154,7 @@ public class PlayerServiceDisconnectTests
             return ValueTask.FromException<ConnectionResult>(new OperationCanceledException(shutdown.Token));
         };
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => test.Service.OnLinkStopped(test.LinkStopped(LinkStopReason.ServerDisconnected), shutdown.Token).AsTask());
+        await test.Service.OnLinkStopped(test.LinkStopped(LinkStopReason.ServerDisconnected), shutdown.Token);
         Assert.Empty(test.Disconnections);
     }
 
