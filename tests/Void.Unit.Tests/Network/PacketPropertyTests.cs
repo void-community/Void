@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using Void.Minecraft.Buffers;
+using Void.Minecraft.Buffers.Exceptions;
 using Void.Minecraft.Network.Registries.Transformations.Properties;
 using Void.Minecraft.Profiles;
 using Void.Proxy.Plugins.Common.Network.Messages.Binary;
@@ -65,6 +66,21 @@ public class PacketPropertyTests
         wrapper.WriteProcessedValues(ref outputBuffer);
 
         Assert.Equal(input.ToArray(), output.ToArray());
+    }
+
+    [Fact]
+    public void ListPropertyReservesNoMemoryForTheAnnouncedSize()
+    {
+        var before = GC.GetAllocatedBytesForCurrentThread();
+
+        Assert.Throws<EndOfBufferException>(() =>
+        {
+            // 268,435,455 values, but only one follows
+            var buffer = new MinecraftBuffer(new MemoryStream([0xFF, 0xFF, 0xFF, 0x7F, 1]));
+            ListProperty<ByteProperty>.Read(ref buffer);
+        });
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1024 * 1024);
     }
 
     private static TPacketProperty RoundTrip<TPacketProperty>(TPacketProperty property) where TPacketProperty : IPacketProperty<TPacketProperty>

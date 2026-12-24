@@ -403,6 +403,9 @@ public static class ReadMinecraftBufferExtensions
         if (count < 0)
             count = buffer.ReadVarInt();
 
+        if (count > buffer.Remaining)
+            throw new EndOfBufferException(buffer.Length, buffer.Position, count);
+
         var properties = new Property[count];
 
         for (var i = 0; i < count; i++)
@@ -430,6 +433,10 @@ public static class ReadMinecraftBufferExtensions
     private static ReadOnlyMemory<int> ReadIntArrayCore<TBuffer>(ref this TBuffer buffer) where TBuffer : struct, IMinecraftBuffer<TBuffer>, allows ref struct
     {
         var size = buffer.ReadVarInt();
+
+        if (size > buffer.Remaining / sizeof(int))
+            throw new EndOfBufferException(buffer.Length, buffer.Position, size * (long)sizeof(int));
+
         var ints = new int[size];
 
         for (var i = 0; i < size; i++)

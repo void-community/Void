@@ -107,7 +107,7 @@ public class LegacyHandshake
     {
         var buffer = new MinecraftBuffer(data[1..]);
         var count = buffer.ReadVarInt();
-        var ids = new Dictionary<string, int>(count);
+        var ids = new Dictionary<string, int>();
 
         for (var index = 0; index < count; index++)
             ids[buffer.ReadString()] = buffer.ReadVarInt();
