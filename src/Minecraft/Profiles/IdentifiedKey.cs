@@ -93,8 +93,7 @@ public record IdentifiedKey(IdentifiedKeyRevision Revision, long ExpiresAt, byte
         {
             var publicKeyText = $"-----BEGIN RSA PUBLIC KEY-----\n{Convert.ToBase64String(PublicKey, Base64FormattingOptions.InsertLineBreaks)}\n-----END RSA PUBLIC KEY-----\n";
             var verifyText = ExpiresAt + publicKeyText.Replace("\r", string.Empty);
-            Span<byte> verify = stackalloc byte[Encoding.ASCII.GetByteCount(verifyText)];
-            Encoding.ASCII.GetBytes(verifyText, verify);
+            var verify = Encoding.ASCII.GetBytes(verifyText);
 
             using var rsa = RSA.Create();
             rsa.ImportSubjectPublicKeyInfo(YggdrasilSessionPublicKey, out _);
@@ -106,7 +105,8 @@ public record IdentifiedKey(IdentifiedKeyRevision Revision, long ExpiresAt, byte
             if (guid == default)
                 return false;
 
-            Span<byte> verify = stackalloc byte[PublicKey.Length + 24];
+            // The player chooses how long its key is, so the stack may not hold it
+            Span<byte> verify = new byte[PublicKey.Length + 24];
             var buffer = new MinecraftBuffer(verify);
             buffer.WriteUuid(uuid);
             buffer.WriteLong(ExpiresAt);
