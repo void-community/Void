@@ -241,17 +241,15 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
     {
         player = player.Unwrap();
 
-        // Whoever takes the player off the list announces it, so a kick racing a link stop can't announce it twice
-        using (await _lock.LockAsync(cancellationToken))
-        {
-            var count = _players.RemoveAll(proxy => proxy.Source == player);
+        // Whoever takes the player off the list announces it, so a kick racing a link stop can't announce it twice. Nothing waits for that,
+        // so the player is taken off even when the link or the kick that ended its session is canceled.
+        var count = _players.RemoveAll(proxy => proxy.Source == player);
 
-            if (count is 0)
-                return;
+        if (count is 0)
+            return;
 
-            if (count > 1)
-                logger.LogWarning("Multiple instances of same player disconnected at once");
-        }
+        if (count > 1)
+            logger.LogWarning("Multiple instances of same player disconnected at once");
 
         try
         {
