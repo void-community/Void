@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using Void.Minecraft.Buffers;
 using Void.Minecraft.Network;
 using Void.Minecraft.Network.Messages.Packets;
 using Void.Minecraft.Network.Registries.PacketId;
@@ -159,7 +160,7 @@ public class MinecraftPacketIdRegistry : IMinecraftPacketIdRegistry
     {
         packet = null;
 
-        var decodeMethod = type.GetMethod(nameof(IMinecraftPacket<>.Decode), BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy);
+        var decodeMethod = type.GetMethod(nameof(IMinecraftPacket<>.Decode), BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy, [typeof(MinecraftBuffer).MakeByRefType(), typeof(ProtocolVersion)]);
 
         if (decodeMethod is null)
             return false;
