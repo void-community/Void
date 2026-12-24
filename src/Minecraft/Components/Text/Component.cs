@@ -1,4 +1,5 @@
-﻿using System.Text.Json.Nodes;
+﻿using System.IO;
+using System.Text.Json.Nodes;
 using Void.Minecraft.Buffers;
 using Void.Minecraft.Buffers.Extensions;
 using Void.Minecraft.Components.Text.Properties;
@@ -43,6 +44,7 @@ public record Component(IContent Content, Children Children, Formatting Formatti
     /// embedded inside a List. Defaults to <see langword="true"/>.
     /// </param>
     /// <returns>The <see cref="Component"/> deserialized from the NBT data read out of the buffer.</returns>
+    /// <exception cref="EndOfStreamException">The data ends before the tag does.</exception>
     public static Component ReadFrom<TBuffer>(ref TBuffer buffer, bool readName = true) where TBuffer : struct, IMinecraftBuffer<TBuffer>, allows ref struct
     {
         return DeserializeNbt(buffer.ReadTag(readName));
@@ -54,6 +56,7 @@ public record Component(IContent Content, Children Children, Formatting Formatti
     /// <param name="buffer">The buffer containing the data to be read and deserialized into a Component.</param>
     /// <param name="readName"><see langword="true" /> to read the root NBT tag name; otherwise, <see langword="false" />.</param>
     /// <returns>Returns a Component object created from the data in the buffer.</returns>
+    /// <exception cref="EndOfStreamException">The data ends before the tag does.</exception>
     public static Component ReadFrom(ref MinecraftBuffer buffer, bool readName = true)
     {
         return DeserializeNbt(buffer.ReadTag(readName));

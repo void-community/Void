@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Buffers.Binary;
+using System.IO;
 using System.Text;
+using Void.Minecraft.Buffers.Exceptions;
 using Void.Minecraft.Components.Text;
 using Void.Minecraft.Nbt;
 using Void.Minecraft.Profiles;
@@ -201,6 +203,7 @@ public static class ReadMinecraftBufferExtensions
     /// Defaults to <see langword="true"/>.
     /// </param>
     /// <returns>The <see cref="NbtTag"/> parsed from the buffer.</returns>
+    /// <exception cref="EndOfStreamException">The data ends before the tag does.</exception>
     public static NbtTag ReadTag<TBuffer>(ref this TBuffer buffer, bool readName = true)
         where TBuffer : struct, IMinecraftBuffer<TBuffer>,
         allows ref struct =>
@@ -213,6 +216,7 @@ public static class ReadMinecraftBufferExtensions
     /// <see cref="IMinecraftBuffer{TBuffer}"/> interface.</typeparam>
     /// <param name="buffer">A reference to the buffer from which the NBT-encoded component is read.</param>
     /// <returns>The <see cref="Component"/> deserialized from the NBT tag read out of the buffer.</returns>
+    /// <exception cref="EndOfStreamException">The data ends before the tag does.</exception>
     public static Component ReadComponent<TBuffer>(ref this TBuffer buffer)
         where TBuffer : struct, IMinecraftBuffer<TBuffer>,
         allows ref struct =>
@@ -410,6 +414,11 @@ public static class ReadMinecraftBufferExtensions
     private static ReadOnlyMemory<int> ReadVarIntArrayCore<TBuffer>(ref this TBuffer buffer) where TBuffer : struct, IMinecraftBuffer<TBuffer>, allows ref struct
     {
         var size = buffer.ReadVarInt();
+
+        // Each number takes at least one byte, so a size read at a wrong position doesn't allocate more than the buffer can hold.
+        if (size > buffer.Remaining)
+            throw new EndOfBufferException(buffer.Length, buffer.Position, size);
+
         var ints = new int[size];
 
         for (var i = 0; i < size; i++)
