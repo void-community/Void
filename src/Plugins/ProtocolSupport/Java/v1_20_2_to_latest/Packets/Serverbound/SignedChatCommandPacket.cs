@@ -77,6 +77,10 @@ public class SignedChatCommandPacket : IMinecraftServerboundPacket<SignedChatCom
         static Dictionary<string, byte[]> DecodeArgumentSignatureArray(ref MinecraftBuffer buffer)
         {
             var count = buffer.ReadVarInt();
+
+            if (count > 8)
+                throw new Exception($"Too many argument signatures, {count} is above limit 8");
+
             var array = new Dictionary<string, byte[]>(count);
 
             for (var i = 0; i < count; i++)

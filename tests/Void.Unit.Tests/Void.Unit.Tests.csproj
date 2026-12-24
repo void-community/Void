@@ -27,9 +27,12 @@
 
 	<ItemGroup>
 	  <ProjectReference Include="..\..\src\Plugins\Common\Void.Proxy.Plugins.Common.csproj" />
+	  <ProjectReference Include="..\..\src\Plugins\ProtocolSupport\Java\v1_20_2_to_latest\Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.csproj" />
+	  <ProjectReference Include="..\..\src\Plugins\ProtocolSupport\Java\v1_7_2_to_1_12_2\Void.Proxy.Plugins.ProtocolSupport.Java.v1_7_2_to_1_12_2.csproj" />
 	  <ProjectReference Include="..\..\src\Plugins\ModsSupport\CrossStitch\Void.Proxy.Plugins.ModsSupport.CrossStitch.csproj" />
 	  <ProjectReference Include="..\..\src\Plugins\ModsSupport\Forge\Void.Proxy.Plugins.ModsSupport.Forge.csproj" />
 	  <ProjectReference Include="..\..\src\Plugins\ModsSupport\SlowJoin\Void.Proxy.Plugins.ModsSupport.SlowJoin.csproj" />
+	  <ProjectReference Include="..\..\src\Plugins\ProtocolSupport\Java\v1_13_to_1_20_1\Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.csproj" />
 	  <ProjectReference Include="..\..\src\Platform\Void.Proxy.csproj" />
 	</ItemGroup>
 </Project>
