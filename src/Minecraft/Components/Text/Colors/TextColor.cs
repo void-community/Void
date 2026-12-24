@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Drawing;
 using System.Globalization;
 using System.Linq;
@@ -88,28 +89,33 @@ public record TextColor(byte Red, byte Green, byte Blue)
     /// <exception cref="ArgumentException"><paramref name="value"/> is not a recognized name or valid hexadecimal color.</exception>
     public static TextColor FromString(string value)
     {
+        return TryFromString(value, out var color) ? color : throw new ArgumentException($"Invalid color string: '{value}'. Expected either a hex color (#RRGGBB) or a named color (e.g., 'red', 'blue', 'green').", nameof(value));
+    }
+
+    /// <summary>Attempts to parse a named or hexadecimal color.</summary>
+    /// <param name="value">The color name or <c>#RRGGBB</c> value.</param>
+    /// <param name="color">The parsed color, or <see langword="null"/> when the text is not a color.</param>
+    /// <returns><see langword="true"/> when the text is a color.</returns>
+    public static bool TryFromString(string value, [NotNullWhen(true)] out TextColor? color)
+    {
+        color = null;
+
         var span = value.AsSpan();
         if (span.Length == 7 && span[0] == '#')
         {
             if (byte.TryParse(span[1..3], NumberStyles.HexNumber, null, out var red) && byte.TryParse(span[3..5], NumberStyles.HexNumber, null, out var green) && byte.TryParse(span[5..7], NumberStyles.HexNumber, null, out var blue))
-            {
-                return (red, green, blue);
-            }
-            else
-            {
-                throw new ArgumentException($"Invalid hex color string: '{span}'. Expected format: #RRGGBB (e.g., #FF5733)", nameof(value));
-            }
+                color = (red, green, blue);
         }
-
-        foreach (var (rgb, name) in _map)
+        else
         {
-            if (string.Equals(name, value, StringComparison.OrdinalIgnoreCase))
+            foreach (var (rgb, name) in _map)
             {
-                return rgb;
+                if (string.Equals(name, value, StringComparison.OrdinalIgnoreCase))
+                    color = rgb;
             }
         }
 
-        throw new ArgumentException($"Invalid color string: '{span}'. Expected either a hex color (#RRGGBB) or a named color (e.g., 'red', 'blue', 'green').", nameof(value));
+        return color is not null;
     }
 
     /// <summary>

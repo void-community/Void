@@ -411,13 +411,8 @@ public static class ComponentNbtTransformers
         if (tag is NbtCompound rootCompound)
         {
             // Downsample colors to a list of compatible colors
-            if (rootCompound["color"] is NbtString colorTag)
-            {
-                var color = TextColor.FromString(colorTag.Value);
-                var downsampled = color.Downsample();
-
-                rootCompound["color"] = new NbtString(downsampled.Name);
-            }
+            if (rootCompound["color"] is NbtString colorTag && TextColor.TryFromString(colorTag.Value, out var color))
+                rootCompound["color"] = new NbtString(color.Downsample().Name);
 
             // Replace the "contents" field with "value" field
             if (rootCompound["hoverEvent"] is NbtCompound hoverEvent)
@@ -625,6 +620,10 @@ public static class ComponentNbtTransformers
     {
         if (tag is NbtCompound root)
         {
+            // Only games up to 1.15.2 have this color, which sets the default color again
+            if (root["color"] is NbtString { Value: "reset" })
+                root["color"] = new NbtString("white");
+
             // Replace the "value" field with "contents" field
             if (root["hoverEvent"] is NbtCompound hoverEvent)
             {
