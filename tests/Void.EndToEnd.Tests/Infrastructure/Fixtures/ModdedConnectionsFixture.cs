@@ -25,9 +25,9 @@ public abstract class ModdedConnectionsFixture(ModLoader loader, ProtocolVersion
 
     /// <summary>
     /// Mods that add blocks and items and must be installed on both sides, tried in order. Together they have a build for every Forge and
-    /// NeoForge release so far, and the first one keeps up with new releases.
+    /// NeoForge release so far.
     /// </summary>
-    private static readonly string[] ContentModProjects = ["storagedrawers", "refined-storage", "blood-magic", "comforts", "waddles", "trash-cans", "tool-kit", "moar-concrete"];
+    private static readonly string[] ContentModProjects = ["storagedrawers", "refined-storage", "blood-magic", "comforts", "waddles", "trash-cans", "tool-kit", "moar-concrete", "storage-delight"];
 
     // The image picks a mod's newest release, so the newest beta or alpha of each is tried only after every mod's release, as for Minecraft 1.9.
     private static readonly string[] ContentMods = [.. ContentModProjects, .. ContentModProjects.Select(project => $"{project}:alpha")];
