@@ -5,6 +5,7 @@ using System.Text;
 using Void.Minecraft.Components.Text.Formats;
 using Void.Minecraft.Components.Text.Properties;
 using Void.Minecraft.Components.Text.Properties.Content;
+using Void.Minecraft.Nbt.Serializers.Json;
 
 namespace Void.Minecraft.Components.Text.Serializers;
 
@@ -44,6 +45,7 @@ public static class ComponentLegacySerializer
             var text = component.Content switch
             {
                 TextContent content => content.Value,
+                LiteralContent content => NbtJsonSerializer.Serialize(content.Value).ToString(),
                 KeybindContent content => content.Value,
                 SelectorContent content => content.Value,
                 TranslatableContent content => content.Translate, // skipped child component
