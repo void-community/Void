@@ -43,7 +43,7 @@ public class RedirectionService(Plugin plugin, IServerService servers, ICommandS
         var targetServer = context.TryGetArgument<string>("server", out var serverText) switch
         {
             true when servers.All.FirstOrDefault(server => server.Name.Equals(serverText, StringComparison.CurrentCultureIgnoreCase)) is { } found => found,
-            _ => servers.All.Except([previousServer]).ElementAt(Random.Shared.Next(servers.All.Count() - 1))
+            _ => servers.All.Except([previousServer]).Shuffle().FirstOrDefault()
         };
 
         if (targetServer is null)
