@@ -37,6 +37,20 @@ public class CommandTreeTests
 
     public static TheoryData<string, int> ModdedTreeFiles => [.. Fixtures.Select(fixture => (fixture.Fixture, fixture.ProtocolVersion.Value))];
 
+    public static TheoryData<int, byte[]> TreesWithHugeSizes => new()
+    {
+        // Read as brigadier:bool, which the protocol numbers 0, or while the end of an unknown argument's properties isn't found yet, these
+        // properties are a literal with 268,435,455 children.
+        { ProtocolVersion.MINECRAFT_1_21.Value, TreeWithArgument(ProtocolVersion.MINECRAFT_1_21, argumentTypeId: 0, properties: [1, 0xFF, 0xFF, 0xFF, 0x7F]) },
+        { ProtocolVersion.MINECRAFT_1_21.Value, TreeWithArgument(ProtocolVersion.MINECRAFT_1_21, argumentTypeId: 500, properties: [1, 0xFF, 0xFF, 0xFF, 0x7F]) },
+        // Read as minecraft:pattern, which the protocol numbers 41, these hold a tag: an array of 1,073,741,823 bytes, and a list of
+        // 4,000,000 compounds.
+        { ProtocolVersion.MINECRAFT_26_4.Value, TreeWithArgument(ProtocolVersion.MINECRAFT_26_4, argumentTypeId: 41, properties: [0, 1, 7, 0x3F, 0xFF, 0xFF, 0xFF]) },
+        { ProtocolVersion.MINECRAFT_26_4.Value, TreeWithArgument(ProtocolVersion.MINECRAFT_26_4, argumentTypeId: 41, properties: [0, 1, 9, 10, 0, 0x3D, 0x09, 0], isExecutable: false) },
+        // 67,108,864 nodes
+        { ProtocolVersion.MINECRAFT_1_21.Value, [0x80, 0x80, 0x80, 0x20, 0, 0, 0] }
+    };
+
     [Theory]
     [MemberData(nameof(ModdedTrees))]
     public void ReadsCommandsWithArgumentTypesTheProxyDoesNotKnow(string fixture, int protocol, string commandWithUnknownArguments)
@@ -173,6 +187,88 @@ public class CommandTreeTests
         Assert.Equal(tree, packet.FallbackNode.ToArray());
     }
 
+    [Theory]
+    [MemberData(nameof(TreesWithHugeSizes))]
+    public void AllocatesNoMoreThanATreeCanHold(int protocol, byte[] tree)
+    {
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        Decode(tree, ProtocolVersion.Get(protocol));
+        allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+
+        Assert.InRange(allocated, 0, 16 * 1024 * 1024);
+    }
+
+    [Fact]
+    public void ReservesNoRoomForTheChildrenOfAMisreadNode()
+    {
+        // The properties of each argument are read as a literal with 20,001 children, which is how many nodes the tree has.
+        var tree = TreeWithUnknownArguments(count: 500, properties: [1, 0xA1, 0x9C, 0x01, 0]);
+
+        for (var i = 0; i < 190; i++)
+        {
+            var group = LiteralArgumentBuilder.Create($"group{i}");
+
+            for (var j = 0; j < 99; j++)
+                group.Then(LiteralArgumentBuilder.Create($"literal{j}"));
+
+            tree.RootNode!.AddChild(group.Build());
+        }
+
+        var encoded = Encode(tree, ProtocolVersion.MINECRAFT_1_21);
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+        var packet = Decode(encoded, ProtocolVersion.MINECRAFT_1_21);
+        allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
+
+        Assert.Null(packet.FallbackReason);
+        Assert.InRange(allocated, 0, 48 * 1024 * 1024);
+    }
+
+    [Fact]
+    public void ReadsATreeWhoseArgumentLooksLikeAHugeSize()
+    {
+        // Read as a node, these properties are a literal with 2,147,483,647 children, more than an array can have.
+        var packet = Decode(TreeWithArgument(ProtocolVersion.MINECRAFT_1_21, argumentTypeId: 500, properties: [1, 0xFF, 0xFF, 0xFF, 0xFF, 7]), ProtocolVersion.MINECRAFT_1_21);
+
+        Assert.Null(packet.FallbackReason);
+        Assert.NotNull(packet.RootNode);
+    }
+
+    [Fact]
+    public void ReadsATreeWhoseArgumentLooksLikeANodeWithANegativeNumberOfChildren()
+    {
+        byte[] tree =
+        [
+            6,
+            0, 2, 1, 2,
+            1, 1, 3, 1, (byte)'a',
+            1, 1, 4, 1, (byte)'b',
+            // Read as a node, the properties after 500, the argument type, are a literal with -1 children that redirects to the last node
+            6, 0, 1, (byte)'x', 0xF4, 3, 9, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F, 5, 1, (byte)'p',
+            2, 1, 5, 1, (byte)'y', 0xF4, 3,
+            5, 0, 1, (byte)'c',
+            0
+        ];
+
+        var packet = Decode(tree, ProtocolVersion.MINECRAFT_1_21);
+
+        Assert.Null(packet.FallbackReason);
+        Assert.Equal(["a", "b"], packet.RootNode!.Children.Select(child => child.Name));
+    }
+
+    [Fact]
+    public void ReadsARootThatHoldsEveryOtherNode()
+    {
+        var argumentType = new UnknownArgumentType(new ArgumentSerializerMapping("test:argument", ProtocolVersion.MINECRAFT_1_21, 500), new byte[] { 4, 5 });
+        var root = new RootCommandNode();
+        root.AddChild(RequiredArgumentBuilder.Create("value", argumentType).Executes(ExecuteNothing).Build());
+
+        var packet = Decode(Encode(new CommandsPacket { RootNode = root }, ProtocolVersion.MINECRAFT_1_21), ProtocolVersion.MINECRAFT_1_21);
+
+        Assert.Null(packet.FallbackReason);
+        Assert.Equal("value", Assert.Single(packet.RootNode!.Children).Name);
+    }
+
     [Fact]
     public void EncodesTreesLargerThan128KiB()
     {
@@ -300,10 +396,10 @@ public class CommandTreeTests
             .Build();
     }
 
-    private static CommandsPacket TreeWithUnknownArguments(int count)
+    private static CommandsPacket TreeWithUnknownArguments(int count, byte[]? properties = null)
     {
         var root = new RootCommandNode();
-        var argumentType = new UnknownArgumentType(new ArgumentSerializerMapping("unknown:300", ProtocolVersion.MINECRAFT_1_21, 300), new byte[] { 4, 5 });
+        var argumentType = new UnknownArgumentType(new ArgumentSerializerMapping("unknown:300", ProtocolVersion.MINECRAFT_1_21, 300), properties ?? [4, 5]);
 
         for (var i = 0; i < count; i++)
             root.AddChild(LiteralArgumentBuilder.Create($"command{i}").Then(RequiredArgumentBuilder.Create("value", argumentType).Executes(ExecuteNothing)).Build());
@@ -327,6 +423,16 @@ public class CommandTreeTests
     private static byte[] ReadFixture(string name)
     {
         return File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Commands", "Fixtures", $"{name}.bin"));
+    }
+
+    private static byte[] TreeWithArgument(ProtocolVersion protocolVersion, int argumentTypeId, byte[] properties, bool isExecutable = true)
+    {
+        var argumentType = new UnknownArgumentType(new ArgumentSerializerMapping("test:argument", protocolVersion, argumentTypeId), properties);
+        var start = LiteralArgumentBuilder.Create("start");
+        var root = new RootCommandNode();
+        root.AddChild(LiteralArgumentBuilder.Create("sampler").Then(RequiredArgumentBuilder.Create("type", argumentType).Then(isExecutable ? start.Executes(ExecuteNothing) : start)).Build());
+
+        return Encode(new CommandsPacket { RootNode = root }, protocolVersion);
     }
 
     private static CommandsPacket Decode(byte[] tree, ProtocolVersion protocolVersion)

@@ -75,6 +75,11 @@ public class CommandsPacket : IMinecraftClientboundPacket<CommandsPacket>
         try
         {
             var commands = span.ReadVarInt();
+
+            // Each node takes at least one byte.
+            if (commands > span.Remaining)
+                throw new EndOfBufferException(span.Length, span.Position, commands);
+
             var nodes = new ProtocolCommandNode[commands];
 
             for (int i = 0; i < commands; i++)

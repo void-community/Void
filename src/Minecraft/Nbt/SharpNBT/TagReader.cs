@@ -406,7 +406,21 @@ public class TagReader : TagIO
         return Encoding.UTF8.GetString(utf8);
     }
 
-    private int ReadCount() => UseVarInt ? VarInt.Read(BaseStream, ZigZagEncoding) : ReadInt32();
+    /// <summary>
+    /// Reads the number of elements of an array or a list.
+    /// </summary>
+    /// <returns>The number of elements.</returns>
+    /// <exception cref="EndOfStreamException">The stream is too short to hold that many elements.</exception>
+    private protected int ReadCount()
+    {
+        var count = UseVarInt ? VarInt.Read(BaseStream, ZigZagEncoding) : ReadInt32();
+
+        // Each element takes at least one byte.
+        if (BaseStream.CanSeek && count > BaseStream.Length - BaseStream.Position)
+            throw new EndOfStreamException();
+
+        return count;
+    }
 
     /// <summary>
     /// Reads a 64-bit signed (big-endian) integer from the stream, converting to native endian when necessary.

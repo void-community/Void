@@ -489,6 +489,7 @@ public ref struct MinecraftBuffer
     /// </summary>
     /// <param name="readName"><see langword="true" /> to read the root tag name; otherwise, <see langword="false" />.</param>
     /// <returns>The parsed tag. Only the bytes consumed by that tag are removed from the unread region.</returns>
+    /// <exception cref="EndOfStreamException">The data ends before the tag does.</exception>
     public NbtTag ReadTag(bool readName = true)
     {
         return _backingBuffer.ReadTag(readName);
@@ -509,6 +510,7 @@ public ref struct MinecraftBuffer
     /// </summary>
     /// <param name="asNbt"><see langword="true" /> to read unnamed binary NBT; <see langword="false" /> to parse JSON text.</param>
     /// <returns>The deserialized component.</returns>
+    /// <exception cref="EndOfStreamException">The data ends before the NBT does.</exception>
     public Component ReadComponent(bool asNbt = true)
     {
         return asNbt
