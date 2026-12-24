@@ -26,6 +26,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
+	  <ProjectReference Include="..\..\src\Plugins\Essentials\Void.Proxy.Plugins.Essentials.csproj" />
 	  <ProjectReference Include="..\..\src\Plugins\Common\Void.Proxy.Plugins.Common.csproj" />
 	  <ProjectReference Include="..\..\src\Plugins\ModsSupport\CrossStitch\Void.Proxy.Plugins.ModsSupport.CrossStitch.csproj" />
 	  <ProjectReference Include="..\..\src\Plugins\ModsSupport\Forge\Void.Proxy.Plugins.ModsSupport.Forge.csproj" />
