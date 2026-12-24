@@ -110,6 +110,9 @@ internal ref struct MemoryStreamBackingBuffer(MemoryStream memoryStream)
 
     public readonly ReadOnlySpan<byte> Read(long length)
     {
+        if (length > memoryStream.Length - memoryStream.Position)
+            throw new EndOfBufferException(memoryStream.Length, memoryStream.Position, length);
+
         // TODO is there a way to get ReadOnlySequence from MemoryStream? do not allocate please
         var block = new byte[length];
         memoryStream.ReadExactly(block);

@@ -4,6 +4,7 @@ using System.Buffers.Binary;
 using System.Data;
 using System.IO;
 using System.Text;
+using Void.Minecraft.Buffers.Exceptions;
 using Void.Minecraft.Buffers.Extensions;
 using Void.Minecraft.Buffers.ReadOnly;
 using Void.Minecraft.Buffers.ReadWrite;
@@ -492,6 +493,9 @@ internal ref struct MinecraftBackingBuffer
     {
         if (count < 0)
             count = ReadVarInt();
+
+        if (count > GetLength() - GetPosition())
+            throw new EndOfBufferException(GetLength(), GetPosition(), count);
 
         var array = new Property[count];
 

@@ -38,7 +38,7 @@ public record ListProperty<TPacketProperty>(List<TPacketProperty> Values) : IPac
         if (size == 0)
             return new([]);
 
-        var list = new List<TPacketProperty>(size);
+        var list = new List<TPacketProperty>();
 
         for (var i = 0; i < size; i++)
         {
