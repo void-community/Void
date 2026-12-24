@@ -19,7 +19,7 @@ public enum FormatOptions
     None = 0,
 
     /// <summary>
-    /// Numeric values will be read/written in big-endian format.
+    /// Numeric values will be read/written in big-endian format, and texts as modified UTF-8 instead of UTF-8.
     /// </summary>
     /// <remarks>This is the default for the Java edition of Minecraft.</remarks>
     BigEndian = 0x01,
