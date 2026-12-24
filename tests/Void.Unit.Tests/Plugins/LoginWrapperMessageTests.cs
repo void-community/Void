@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using Void.Minecraft.Buffers;
 using Void.Minecraft.Buffers.Extensions;
 using Void.Proxy.Plugins.ModsSupport.Forge;
@@ -15,7 +16,7 @@ public class LoginWrapperMessageTests
     [Fact]
     public void ReadsMessagesNeoForgeRepeatsTheRequestHeaderBefore()
     {
-        Assert.Equal(new LoginWrapperMessage("fml:handshake", 5, Index: 0), LoginWrapperMessage.Read(Convert.FromHexString(NeoForgeModData)));
+        Assert.Equal(new LoginWrapperMessage("fml:handshake", 5, Index: 0), LoginWrapperMessage.Read(Convert.FromHexString(NeoForgeModData)) with { Data = default });
     }
 
     [Fact]
@@ -24,15 +25,19 @@ public class LoginWrapperMessageTests
         // The same message as Forge sends it, without the repeated header.
         var payload = Convert.FromHexString(NeoForgeModData)[18..];
 
-        Assert.Equal(new LoginWrapperMessage("fml:handshake", 5, Index: null), LoginWrapperMessage.Read(payload));
+        Assert.Equal(new LoginWrapperMessage("fml:handshake", 5, Index: null), LoginWrapperMessage.Read(payload) with { Data = default });
     }
 
     [Theory]
     [InlineData("fml:handshake", 1, 300)]
     [InlineData("forge:tier_sorting", 2, 0)]
-    public void ReadsTheChannelAndIdOfAnyMessage(string channel, int id, int length)
+    public void ReadsTheChannelIdAndDataOfAnyMessage(string channel, int id, int length)
     {
-        Assert.Equal(new LoginWrapperMessage(channel, id, Index: null), LoginWrapperMessage.Read(Wrap(channel, id, new byte[length])));
+        var data = Enumerable.Range(0, length).Select(value => (byte)value).ToArray();
+        var message = LoginWrapperMessage.Read(Wrap(channel, id, data));
+
+        Assert.Equal(new LoginWrapperMessage(channel, id, Index: null), message with { Data = default });
+        Assert.Equal(data, message.Data.ToArray());
     }
 
     [Theory]
@@ -42,7 +47,7 @@ public class LoginWrapperMessageTests
     {
         var payload = LoginWrapperMessage.WithIndex(Convert.FromHexString(NeoForgeModData), index);
 
-        Assert.Equal(new LoginWrapperMessage("fml:handshake", 5, index), LoginWrapperMessage.Read(payload));
+        Assert.Equal(new LoginWrapperMessage("fml:handshake", 5, index), LoginWrapperMessage.Read(payload) with { Data = default });
     }
 
     [Fact]

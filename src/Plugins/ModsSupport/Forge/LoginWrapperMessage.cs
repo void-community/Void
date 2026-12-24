@@ -12,6 +12,9 @@ public record LoginWrapperMessage(string Channel, int Id, int? Index)
 {
     public const string WrapperChannel = "fml:loginwrapper";
 
+    /// <summary>Gets the message's data after its id.</summary>
+    public ReadOnlyMemory<byte> Data { get; init; }
+
     // The channel as a payload writes it, after its length.
     private static readonly byte[] EncodedWrapperChannel = [(byte)WrapperChannel.Length, .. Encoding.UTF8.GetBytes(WrapperChannel)];
 
@@ -25,12 +28,12 @@ public record LoginWrapperMessage(string Channel, int Id, int? Index)
         var channel = buffer.ReadString();
         var length = buffer.ReadVarInt();
         var id = buffer.ReadVarInt();
-        buffer.Read(length - id.VarIntSize());
+        var data = buffer.Read(length - id.VarIntSize()).ToArray();
 
         if (buffer.Remaining > 0)
             throw new InvalidDataException($"Extra data remaining after parsing {WrapperChannel} message.");
 
-        return new LoginWrapperMessage(channel, id, index);
+        return new LoginWrapperMessage(channel, id, index) { Data = data };
     }
 
     /// <summary>Gives a payload that repeats a request's index the index of another request, as NeoForge matches answers to requests by it.</summary>

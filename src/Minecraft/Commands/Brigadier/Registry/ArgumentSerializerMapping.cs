@@ -8,7 +8,7 @@ using Void.Minecraft.Network;
 namespace Void.Minecraft.Commands.Brigadier.Registry;
 
 /// <summary>Maps a command argument identifier to parser IDs that take effect at protocol-version thresholds.</summary>
-/// <param name="Identifier">The namespaced parser identifier used before 1.19.</param>
+/// <param name="Identifier">The namespaced parser identifier, used before 1.19 and by servers that sync their argument types.</param>
 /// <param name="VersionParserMappings">Parser-ID changes keyed by their first applicable protocol version.</param>
 public record ArgumentSerializerMapping(string Identifier, Dictionary<ProtocolVersion, int> VersionParserMappings)
 {
