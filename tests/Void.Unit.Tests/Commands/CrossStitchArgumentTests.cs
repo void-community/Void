@@ -80,18 +80,19 @@ public class CrossStitchArgumentTests
     }
 
     [Fact]
-    public void RemovesOnlyArgumentsThatCannotBeEncoded()
+    public void LeavesOutOnlyArgumentsThatCannotBeEncoded()
     {
         var protocolVersion = ProtocolVersion.MINECRAFT_1_21;
         var root = Deserialize(Serialize(Tree(new UnknownArgumentType(CrossStitchService.ModArgumentMapping, WrappedProperties(-1, []))), protocolVersion), protocolVersion);
         CrossStitchService.Unwrap(root, protocolVersion);
         root.AddChild(LiteralArgumentBuilder.Create("broken").Then(RequiredArgumentBuilder.Create("value", new UnencodableArgumentType())).Build());
 
-        var removed = new CommandTreeSerializer(protocolVersion).RemoveUnserializableArguments(root);
+        var leftOut = new List<string>();
+        var reread = Deserialize(new CommandTreeSerializer(protocolVersion).Serialize(root, (argument, reason) => leftOut.Add(argument.Name)), protocolVersion);
 
-        Assert.Equal("value", Assert.Single(removed).Key.Name);
-        Assert.Empty(root.GetChild("broken").Children);
-        Assert.Equal("buildings", Assert.Single(root.GetChild("colony").Children).Name);
+        Assert.Equal("value", Assert.Single(leftOut));
+        Assert.Empty(reread.GetChild("broken").Children);
+        Assert.Equal("buildings", Assert.Single(reread.GetChild("colony").Children).Name);
     }
 
     private static RootCommandNode Tree(IArgumentType argumentType)

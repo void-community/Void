@@ -6,11 +6,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using DryIoc;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Buffers;
 using Void.Minecraft.Commands.Brigadier.ArgumentTypes;
 using Void.Minecraft.Commands.Brigadier.Builder;
 using Void.Minecraft.Commands.Brigadier.Registry;
+using Void.Minecraft.Commands.Brigadier.Tree;
 using Void.Minecraft.Commands.Brigadier.Tree.Nodes;
 using Void.Minecraft.Events;
 using Void.Minecraft.Network;
@@ -124,7 +126,7 @@ public class AvailableCommandsTests
     }
 
     [Fact]
-    public async Task RemovesArgumentsItCannotWrite()
+    public async Task LeavesOutArgumentsTheServerHasNoIdFor()
     {
         // A server before 26.4 that names brigadier:integer as 26.4 does
         var serverIds = new ArgumentTypeIds(new Dictionary<int, string> { [0] = "minecraft:integer", [1] = "brigadier:bool" });
@@ -133,20 +135,49 @@ public class AvailableCommandsTests
         Assert.Equal([4, 0x00, 2, 1, 2, .. Help, .. VoidTest(argument: 3, boolId: 1), 0], await ReceiveAsync(tree, player => new ArgumentTypeIdsSyncedEvent(player, serverIds)));
     }
 
+    [Theory]
+    [InlineData(new byte[] { 0x01, 0, 1, (byte)'a' })]
+    [InlineData(new byte[] { 0x01, 1, 0, 1, (byte)'a' })] // Has the root as its child, so the proxy can't read the tree
+    public async Task LeavesOutArgumentsOfTypesPlayersDoNotKnow(byte[] serverCommand)
+    {
+        var paint = LiteralArgumentBuilder.Create("paint").Then(RequiredArgumentBuilder.Create("color", StandIn.Create<IArgumentType>((_, _) => null)).Executes(_ => 0)).Build();
+        byte[] tree = [2, 0x00, 1, 1, .. serverCommand, 0];
+
+        var messages = new List<string?>();
+        var logger = StandIn.Create<ILogger>((method, arguments) =>
+        {
+            if (method.Name is nameof(ILogger.Log))
+                messages.Add(arguments[2]?.ToString());
+
+            return null;
+        });
+
+        Assert.Equal([3, 0x00, 2, 1, 2, .. serverCommand, 0x01, 0, 5, .. "paint"u8, 0], await ReceiveAsync(tree, ProtocolVersion.MINECRAFT_1_21, paint, logger));
+        Assert.Single(messages, message => message?.Contains("will not see command argument color") is true);
+
+        // All players share the command, and it still runs with its argument
+        Assert.Single(paint.Children);
+    }
+
     /// <summary>The voidtest command of the proxy with a brigadier:bool argument named on, whose index and ID are given.</summary>
     private static byte[] VoidTest(byte argument, byte boolId = 0)
     {
         return [0x01, 1, argument, 8, .. "voidtest"u8, 0x06, 0, 2, .. "on"u8, boolId];
     }
 
-    /// <summary>Receives a tree from a server through a proxy with one command.</summary>
-    /// <returns>The tree the player gets.</returns>
     private static async Task<byte[]> ReceiveAsync(byte[] tree, params Func<IPlayer, IEvent>[] earlierEvents)
     {
         return await ReceiveAsync(tree, ProtocolVersion.MINECRAFT_1_21, earlierEvents);
     }
 
     private static async Task<byte[]> ReceiveAsync(byte[] tree, ProtocolVersion protocolVersion, params Func<IPlayer, IEvent>[] earlierEvents)
+    {
+        return await ReceiveAsync(tree, protocolVersion, LiteralArgumentBuilder.Create("voidtest").Then(RequiredArgumentBuilder.Create("on", BoolArgumentType.Bool()).Executes(_ => 0)).Build(), NullLogger.Instance, earlierEvents);
+    }
+
+    /// <summary>Receives a tree from a server through a proxy with one command.</summary>
+    /// <returns>The tree the player gets.</returns>
+    private static async Task<byte[]> ReceiveAsync(byte[] tree, ProtocolVersion protocolVersion, CommandNode command, ILogger logger, params Func<IPlayer, IEvent>[] earlierEvents)
     {
         using var client = new TcpClient();
         var container = new Container();
@@ -159,11 +190,11 @@ public class AvailableCommandsTests
         var events = new EventService(NullLogger<EventService>.Instance, container);
         var commands = StandIn.Create<ICommandService>((_, arguments) =>
         {
-            ((RootCommandNode)arguments[0]!).AddChild(LiteralArgumentBuilder.Create("voidtest").Then(RequiredArgumentBuilder.Create("on", BoolArgumentType.Bool()).Executes(_ => 0)).Build());
+            ((RootCommandNode)arguments[0]!).AddChild(command);
             return ValueTask.CompletedTask;
         });
 
-        events.RegisterListeners(new MinecraftCommandService(events, commands));
+        events.RegisterListeners(new MinecraftCommandService(logger, events, commands));
 
         var player = new MinecraftPlayer(client, StandIn.Create<IPlayerContext>((_, _) => null), remoteEndPoint: "127.0.0.1:50000", DateTimeOffset.UtcNow, protocolVersion);
 
@@ -186,7 +217,7 @@ public class AvailableCommandsTests
         return CommandsPacket.Decode(ref buffer, protocolVersion);
     }
 
-    private class MinecraftCommandService(IEventService events, ICommandService commands) : AbstractCommandService(NullLogger.Instance, events, commands)
+    private class MinecraftCommandService(ILogger logger, IEventService events, ICommandService commands) : AbstractCommandService(logger, events, commands)
     {
         protected override ValueTask<bool> SendChatCommandAsync(IPlayer player, string command, CancellationToken cancellationToken)
         {

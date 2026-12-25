@@ -130,7 +130,7 @@ public class ArgumentSerializerRegistry
             var hasParserId = argumentTypeIds is null ? mapping.TryGetParserId(protocolVersion, out var parserId) : argumentTypeIds.TryGetId(mapping.Identifier, out parserId);
 
             if (!hasParserId)
-                throw new ArgumentException($"Argument type mapping {mapping} has no parser ID for protocol version {protocolVersion} or the server.");
+                throw new ArgumentException($"Argument type {mapping.Identifier} has no parser ID for protocol version {protocolVersion} or the server.");
 
             buffer.WriteVarInt(parserId);
         }

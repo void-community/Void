@@ -1,4 +1,5 @@
 ﻿using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using Void.Minecraft.Buffers;
 using Void.Minecraft.Buffers.Exceptions;
 using Void.Minecraft.Buffers.Extensions;
@@ -49,13 +50,16 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion, ArgumentType
     private const int InitialNodesBufferSize = 128 * 1024;
     private const int MaximumNodesBufferSize = 8 * 1024 * 1024;
 
-    /// <summary>Writes a command tree.</summary>
-    /// <param name="rootNode">The root of the tree.</param>
+    /// <summary>
+    /// Writes a command tree. Arguments of types that can't be written, such as ones of a plugin's own, are left out with what follows them.
+    /// </summary>
+    /// <param name="rootNode">The root of the tree, which stays as it is.</param>
+    /// <param name="onArgumentLeftOut">Called with each argument that is left out, and the reason.</param>
     /// <returns>The tree, from its node count to its root index.</returns>
-    public byte[] Serialize(RootCommandNode rootNode)
+    public byte[] Serialize(RootCommandNode rootNode, Action<ArgumentCommandNode, Exception>? onArgumentLeftOut = null)
     {
         var indices = new Dictionary<CommandNode, int>(ReferenceEqualityComparer.Instance);
-        NumberBreadthFirst([rootNode], indices);
+        NumberBreadthFirst([rootNode], indices, onArgumentLeftOut);
 
         var nodes = SerializeNodes(indices.Keys, indices);
         var output = new byte[nodes.Length + 10];
@@ -110,8 +114,9 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion, ArgumentType
     /// </summary>
     /// <param name="tree">The command tree as the server wrote it, from its node count to its root index.</param>
     /// <param name="commands">The root whose commands are added; a redirect to it leads to the tree's root.</param>
+    /// <param name="onArgumentLeftOut">Called with each added argument that can't be written and is left out, and the reason.</param>
     /// <returns>The tree with the commands added, or <see langword="null"/> when the tree doesn't start with its root.</returns>
-    public byte[]? Splice(byte[] tree, RootCommandNode commands)
+    public byte[]? Splice(byte[] tree, RootCommandNode commands, Action<ArgumentCommandNode, Exception>? onArgumentLeftOut = null)
     {
         int count, serverNodesStart;
         byte rootFlags;
@@ -135,21 +140,23 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion, ArgumentType
         }
 
         var indices = new Dictionary<CommandNode, int>(ReferenceEqualityComparer.Instance) { [commands] = 0 };
-        NumberBreadthFirst(commands.Children, indices, firstIndex: count);
+        NumberBreadthFirst(commands.Children, indices, onArgumentLeftOut, firstIndex: count);
+
+        var addedCommands = commands.Children.Where(indices.ContainsKey).ToArray();
 
         var addedNodes = SerializeNodes(indices.Keys.Where(node => node != commands), indices);
-        var output = new byte[tree.Length + addedNodes.Length + 32 + 5 * commands.Children.Count()];
+        var output = new byte[tree.Length + addedNodes.Length + 32 + 5 * addedCommands.Length];
         var writer = new BufferSpan(output);
 
         writer.WriteVarInt(count + indices.Count - 1);
         writer.WriteUnsignedByte(rootFlags);
-        writer.WriteVarInt(rootChildren.Length + commands.Children.Count());
+        writer.WriteVarInt(rootChildren.Length + addedCommands.Length);
 
         foreach (var child in rootChildren.Span)
             writer.WriteVarInt(child);
 
-        foreach (var child in commands.Children)
-            writer.WriteVarInt(indices[child]);
+        foreach (var command in addedCommands)
+            writer.WriteVarInt(indices[command]);
 
         writer.Write(tree.AsSpan(serverNodesStart, tree.Length - serverNodesStart - 1));
         writer.Write(addedNodes);
@@ -186,18 +193,31 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion, ArgumentType
         return commandNodes[rootIndex] as RootCommandNode ?? throw new InvalidDataException("Root node is not a instance of root command node!");
     }
 
-    /// <summary>Numbers nodes in the order a breadth-first walk first meets them, children first and then the redirect, as servers do.</summary>
-    private static void NumberBreadthFirst(IEnumerable<CommandNode> firstNodes, Dictionary<CommandNode, int> indices, int firstIndex = 0)
+    /// <summary>
+    /// Numbers nodes in the order a breadth-first walk first meets them, children first and then the redirect, as servers do. Arguments that
+    /// can't be written get no number.
+    /// </summary>
+    private void NumberBreadthFirst(IEnumerable<CommandNode> firstNodes, Dictionary<CommandNode, int> indices, Action<ArgumentCommandNode, Exception>? onArgumentLeftOut, int firstIndex = 0)
     {
         var queue = new Queue<CommandNode>(firstNodes);
+        var leftOut = new HashSet<CommandNode>(ReferenceEqualityComparer.Instance);
+        var scratch = new byte[InitialNodesBufferSize];
         var nextIndex = firstIndex;
 
         while (queue.TryDequeue(out var commandNode))
         {
-            if (!indices.TryAdd(commandNode, nextIndex))
+            if (indices.ContainsKey(commandNode) || leftOut.Contains(commandNode))
                 continue;
 
-            nextIndex++;
+            // The proxy's commands are shared by all players, so the argument stays in the tree.
+            if (commandNode is ArgumentCommandNode argumentCommandNode && !CanSerialize(argumentCommandNode, scratch, out var reason))
+            {
+                leftOut.Add(argumentCommandNode);
+                onArgumentLeftOut?.Invoke(argumentCommandNode, reason);
+                continue;
+            }
+
+            indices.Add(commandNode, nextIndex++);
 
             foreach (var childCommandNode in commandNode.Children)
                 queue.Enqueue(childCommandNode);
@@ -234,59 +254,19 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion, ArgumentType
         throw new InvalidOperationException($"Command tree nodes don't fit in {MaximumNodesBufferSize} bytes.");
     }
 
-    /// <summary>
-    /// Removes argument nodes whose argument type can't be written, so an argument the proxy can't encode costs only its command branch
-    /// instead of the player's connection.
-    /// </summary>
-    /// <param name="rootNode">The command tree to prune.</param>
-    /// <returns>The reason why each removed node can't be written.</returns>
-    public Dictionary<ArgumentCommandNode, Exception> RemoveUnserializableArguments(CommandNode rootNode)
+    private bool CanSerialize(ArgumentCommandNode argumentCommandNode, byte[] scratch, [NotNullWhen(false)] out Exception? reason)
     {
-        var removed = new Dictionary<ArgumentCommandNode, Exception>(ReferenceEqualityComparer.Instance);
-        var checkedArguments = new HashSet<ArgumentCommandNode>(ReferenceEqualityComparer.Instance);
-        var visited = new HashSet<CommandNode>(ReferenceEqualityComparer.Instance);
-        var queue = new Queue<CommandNode>([rootNode]);
-        var scratch = new byte[128 * 1024];
-
-        while (queue.TryDequeue(out var commandNode))
+        try
         {
-            if (!visited.Add(commandNode))
-                continue;
-
-            foreach (var childCommandNode in commandNode.Children.ToArray())
-            {
-                if (childCommandNode is ArgumentCommandNode argumentCommandNode && !CanSerialize(argumentCommandNode))
-                {
-                    commandNode.RemoveChild(argumentCommandNode.Name);
-                    continue;
-                }
-
-                queue.Enqueue(childCommandNode);
-            }
-
-            if (commandNode.RedirectTarget is not null)
-                queue.Enqueue(commandNode.RedirectTarget);
+            var buffer = new BufferSpan(scratch);
+            ArgumentSerializerRegistry.Serialize(ref buffer, argumentCommandNode.Type, protocolVersion, argumentTypeIds);
+            reason = null;
+            return true;
         }
-
-        return removed;
-
-        bool CanSerialize(ArgumentCommandNode argumentCommandNode)
+        catch (Exception exception)
         {
-            // A tree can name one argument millions of times
-            if (!checkedArguments.Add(argumentCommandNode))
-                return !removed.ContainsKey(argumentCommandNode);
-
-            try
-            {
-                var buffer = new BufferSpan(scratch);
-                ArgumentSerializerRegistry.Serialize(ref buffer, argumentCommandNode.Type, protocolVersion, argumentTypeIds);
-                return true;
-            }
-            catch (Exception exception)
-            {
-                removed[argumentCommandNode] = exception;
-                return false;
-            }
+            reason = exception;
+            return false;
         }
     }
 
@@ -303,10 +283,16 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion, ArgumentType
         if (commandNode.Executor is not null)
             flags |= ProtocolCommandNodeFlags.IsExecutable;
 
-        if (commandNode.RedirectTarget is not null)
+        var redirectIndex = 0;
+        var hasRedirect = commandNode.RedirectTarget is not null && indices.TryGetValue(commandNode.RedirectTarget, out redirectIndex);
+
+        if (hasRedirect)
             flags |= ProtocolCommandNodeFlags.HasRedirect;
 
-        if (commandNode is ArgumentCommandNode { CustomSuggestions: not null })
+        // A plugin that unloads meanwhile takes its suggestions away, and the flag must fit what follows
+        var suggestions = (commandNode as ArgumentCommandNode)?.CustomSuggestions;
+
+        if (suggestions is not null)
             flags |= ProtocolCommandNodeFlags.HasSuggestionsType;
 
         if (commandNode.Requirement == RequireNothing)
@@ -314,12 +300,18 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion, ArgumentType
 
         buffer.WriteUnsignedByte((byte)flags);
 
-        buffer.WriteVarInt(commandNode.Children.Count());
-        foreach (var childCommandNode in commandNode.Children)
-            buffer.WriteVarInt(indices[childCommandNode]);
+        // Plugins can add and remove commands meanwhile, and the count must fit the children
+        var children = commandNode.Children;
 
-        if (commandNode.RedirectTarget is { } redirectCommandNode)
-            buffer.WriteVarInt(indices[redirectCommandNode]);
+        buffer.WriteVarInt(children.Count(indices.ContainsKey));
+        foreach (var childCommandNode in children)
+        {
+            if (indices.TryGetValue(childCommandNode, out var childIndex))
+                buffer.WriteVarInt(childIndex);
+        }
+
+        if (hasRedirect)
+            buffer.WriteVarInt(redirectIndex);
 
         switch (commandNode)
         {
@@ -343,11 +335,11 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion, ArgumentType
             buffer.WriteString(argumentCommandNode.Name);
             ArgumentSerializerRegistry.Serialize(ref buffer, argumentCommandNode.Type, protocolVersion, argumentTypeIds);
 
-            if (argumentCommandNode.CustomSuggestions is null)
+            if (suggestions is null)
                 return;
 
             // Suggestions the server named are named again, and any other suggestions are asked of the server, which the proxy answers.
-            if (argumentCommandNode.CustomSuggestions.Target is NamedSuggestions namedSuggestions)
+            if (suggestions.Target is NamedSuggestions namedSuggestions)
                 buffer.Write(namedSuggestions.Type.Span);
             else
                 CommandSuggestionType.WriteAskServer(ref buffer, protocolVersion);
