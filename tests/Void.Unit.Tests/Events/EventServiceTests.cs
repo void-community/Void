@@ -19,10 +19,7 @@ public class EventServiceTests
         // Players register and unregister their listeners on threads of their own, while events of other players are invoked.
         const int eventCount = 20_000;
 
-        var container = new Container();
-        container.RegisterInstance(StandIn.Create<IDependencyService>((_, _) => null));
-
-        var events = new EventService(NullLogger<EventService>.Instance, container);
+        var events = CreateEvents();
         var listener = new CountingListener();
         events.RegisterListeners(listener);
 
@@ -50,7 +47,37 @@ public class EventServiceTests
         Assert.Equal(eventCount, listener.Count);
     }
 
+    [Fact]
+    public async Task ListenerUnregisteredDuringAnEventDoesNotReceiveIt()
+    {
+        var events = CreateEvents();
+        var unregistered = new CountingListener();
+        var registered = new CountingListener();
+        events.RegisterListeners(new UnregisteringListener(events, unregistered), unregistered, registered);
+
+        await events.ThrowAsync(new CountedEvent(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, unregistered.Count);
+        Assert.Equal(1, registered.Count);
+    }
+
+    private static EventService CreateEvents()
+    {
+        var container = new Container();
+        container.RegisterInstance(StandIn.Create<IDependencyService>((_, _) => null));
+        return new EventService(NullLogger<EventService>.Instance, container);
+    }
+
     public sealed record CountedEvent : IEvent;
+
+    public sealed class UnregisteringListener(EventService events, IEventListener listener) : IEventListener
+    {
+        [Subscribe]
+        public void OnCountedEvent(CountedEvent @event)
+        {
+            events.UnregisterListeners(listener);
+        }
+    }
 
     public sealed class CountingListener : IEventListener
     {
