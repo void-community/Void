@@ -80,13 +80,13 @@ public interface IEventService
     public void RegisterListeners(params IEventListener[] listeners);
 
     /// <summary>
-    /// Removes all subscribed methods belonging to a sequence of listener objects.
+    /// Removes all subscribed methods belonging to a sequence of listener objects. They no longer receive events that are still being handled.
     /// </summary>
     /// <param name="listeners">The listeners to unregister.</param>
     public void UnregisterListeners(IEnumerable<IEventListener> listeners);
 
     /// <summary>
-    /// Removes all subscribed methods belonging to listener objects.
+    /// Removes all subscribed methods belonging to listener objects. They no longer receive events that are still being handled.
     /// </summary>
     /// <param name="listeners">The listeners to unregister.</param>
     public void UnregisterListeners(params IEventListener[] listeners);
