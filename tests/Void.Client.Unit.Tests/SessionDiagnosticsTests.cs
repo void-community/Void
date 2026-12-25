@@ -272,6 +272,23 @@ public class SessionDiagnosticsTests : IDisposable
         Assert.Contains(await diagnostics.ListAsync(TestContext.Current.CancellationToken), session => session.Warnings.Any(warning => warning.Contains("size limit", StringComparison.Ordinal)));
     }
 
+    [Theory]
+    [InlineData(new byte[] { 0xC2, 0xA7 }, '§')] // The log is a byte too long, so its first character is cut in half
+    [InlineData(new byte[] { 0xFF }, '\uFFFD')] // Not UTF-8, so the log is only too long as text
+    [InlineData(new byte[] { 0x62, 0x62 }, 'b')] // Only the log is too long, and what is kept of it isn't
+    public async Task LongLogKeepsItsEnd(byte[] logged, char character)
+    {
+        string logs = Directory.CreateDirectory(Path.Combine(_directory, "minecraft", "logs")).FullName;
+        var diagnostics = Create();
+        var id = await diagnostics.BeginAsync("vanilla:1.21", Path.Combine(_directory, "minecraft"), TestContext.Current.CancellationToken);
+
+        await File.WriteAllBytesAsync(Path.Combine(logs, "latest.log"), [.. Enumerable.Repeat(logged, 1024 * 1024).SelectMany(bytes => bytes), (byte)'a'], TestContext.Current.CancellationToken);
+
+        var files = await ReadArchiveAsync(diagnostics, id);
+        Assert.EndsWith(new string(character, ((2 * 1024 * 1024) - 1) / Encoding.UTF8.GetByteCount(character.ToString())) + "a", files["logs-latest.log"]);
+        Assert.Contains("Truncated logs/latest.log", files["session.json"]);
+    }
+
     [Fact]
     public async Task RetentionWaitDoesNotHoldTheSessionLockAndCanBeCanceled()
     {
