@@ -11,6 +11,11 @@ using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
 
 namespace Void.Unit.Tests.Events;
 
+// The listeners that come and go fill the thread pool for a while. Tests running in parallel would become slow and pass their timeouts.
+[CollectionDefinition(DisableParallelization = true)]
+public class EventServiceTestsCollection;
+
+[Collection(typeof(EventServiceTestsCollection))]
 public class EventServiceTests
 {
     [Fact]
