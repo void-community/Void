@@ -99,6 +99,11 @@ class MyService(ICommandService commands)
 }
 ```
 
+:::note
+Players only know the argument types of the game. The proxy leaves arguments of a type you implement yourself, and everything after them, out of
+the commands it sends to players. So the game doesn't suggest them, but the command still runs when a player types them.
+:::
+
 ## Complex Command Example
 ```csharp
 class MyService(ICommandService commands)

@@ -98,13 +98,15 @@ public class ArgumentTypeIdsTests
     }
 
     [Fact]
-    public void RemovesArgumentsOfTypesTheServerGaveNoId()
+    public void LeavesOutArgumentsOfTypesTheServerGaveNoId()
     {
-        var serializer = new CommandTreeSerializer(ProtocolVersion.MINECRAFT_1_21, new ArgumentTypeIds(new Dictionary<int, string> { [0] = ModArgumentType }));
+        var reasons = new List<string>();
+        var serializer = new CommandTreeSerializer(ProtocolVersion.MINECRAFT_1_21, new ArgumentTypeIds(new Dictionary<int, string> { [0] = ModArgumentType }), (argument, reason) => reasons.Add(reason.Message));
         var root = new RootCommandNode();
         root.AddChild(LiteralArgumentBuilder.Create("settings").Then(RequiredArgumentBuilder.Create("enabled", BoolArgumentType.Bool())).Build());
 
-        Assert.Equal("enabled", Assert.Single(serializer.RemoveUnserializableArguments(root)).Key.Name);
+        Assert.Equal([2, 0x00, 1, 1, 0x01, 0, 8, .. "settings"u8, 0], serializer.Serialize(root));
+        Assert.StartsWith("Argument type brigadier:bool has no parser ID", Assert.Single(reasons));
     }
 
     [Theory]
