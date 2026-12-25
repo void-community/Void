@@ -250,11 +250,11 @@ public static class PlayerExtensions
         /// <exception cref="OperationCanceledException">
         /// <paramref name="cancellationToken"/> was canceled before channel creation or event dispatch completed.
         /// </exception>
-        /// <exception cref="EndOfStreamException">
-        /// Channel-builder discovery could not read the initial bytes needed to identify a channel implementation for the player connection.
+        /// <exception cref="StreamTimeoutException">
+        /// The player didn't send the initial bytes needed to identify a channel implementation in time.
         /// </exception>
         /// <exception cref="StreamClosedException">
-        /// The player's scoped services were already disposed while resolving required services, which indicates that the player connection has already been closed.
+        /// The player connection closed before it sent these bytes, or the player's scoped services were already disposed, which indicates that the connection has already been closed.
         /// </exception>
         /// <example>
         /// <code>
