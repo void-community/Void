@@ -5,6 +5,7 @@ using Xunit;
 
 namespace Void.Client.Unit.Tests;
 
+[Collection(typeof(WrittenScriptTestsCollection))]
 [UnsupportedOSPlatform("windows")]
 public sealed class PreparationScriptTests : IDisposable
 {

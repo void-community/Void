@@ -25,8 +25,15 @@ public sealed class AgentConnectionTests
         if (!Socket.OSSupportsIPv6)
             return;
 
-        using TcpListener listener = new(IPAddress.IPv6Loopback, port: 0);
+        // Another process can listen on the same port over IPv4. A bound port that never listens refuses, but macOS doesn't answer there.
+        using Socket socket = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        socket.Bind(new IPEndPoint(IPAddress.Loopback, port: 0));
+
+        using TcpListener listener = new(IPAddress.IPv6Loopback, Assert.IsType<IPEndPoint>(socket.LocalEndPoint).Port);
         listener.Start();
+
+        if (OperatingSystem.IsMacOS())
+            socket.Dispose();
 
         using var client = await GameRuntime.ConnectToAgentAsync(((IPEndPoint)listener.LocalEndpoint).Port, TestContext.Current.CancellationToken);
 
@@ -37,11 +44,7 @@ public sealed class AgentConnectionTests
     [Fact]
     public async Task ReportsRefusalWhenNoLoopbackListens()
     {
-        using TcpListener listener = new(IPAddress.Loopback, port: 0);
-        listener.Start();
-        int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-
-        await Assert.ThrowsAsync<SocketException>(() => GameRuntime.ConnectToAgentAsync(port, TestContext.Current.CancellationToken));
+        // Another process can take a port that is free again, but nothing uses port 1.
+        await Assert.ThrowsAsync<SocketException>(() => GameRuntime.ConnectToAgentAsync(port: 1, TestContext.Current.CancellationToken));
     }
 }
