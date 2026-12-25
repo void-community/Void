@@ -68,7 +68,7 @@ public static class StringNbt
         var scanner = new Scanner(source, encoding ?? Encoding.UTF8);
         scanner.MoveNext(true, true);
         scanner.AssertChar('[');
-        return ParseList(null, ref scanner);
+        return ParseArray(null, ref scanner) as ListTag ?? throw scanner.SyntaxError("Expected a list, got an array of numbers.");
     }
 
     private static CompoundTag ParseCompound(string? name, ref Scanner scanner)
