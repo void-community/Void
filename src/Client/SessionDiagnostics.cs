@@ -429,17 +429,20 @@ internal sealed class SessionDiagnostics
                     if (session.Baseline.TryGetValue(file, out var original) && original == fingerprint)
                         continue;
 
-                    if (information.Length > MaximumFileBytes)
+                    byte[] content = await ReadTailAsync(file, MaximumFileBytes, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+
+                    // Bytes that aren't UTF-8, such as a character that was cut apart, take more space than before.
+                    content = Encoding.UTF8.GetBytes(Redact(session, Encoding.UTF8.GetString(content)));
+
+                    if (Math.Max(information.Length, content.Length) > MaximumFileBytes)
                     {
                         AddWarning(session,
                             warning: $"Truncated {Path.Join(directoryName, name)} to its last {MaximumFileBytes} bytes");
                     }
 
-                    byte[] content = await ReadTailAsync(file, MaximumFileBytes, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
-
                     await WriteFileAsync(session,
                         directoryName.Length is 0 ? name : $"{directoryName}-{name}",
-                        Encoding.UTF8.GetBytes(Redact(session, Encoding.UTF8.GetString(content))),
+                        content[^Math.Min(content.Length, MaximumFileBytes)..],
                         append: false,
                         cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
                 }
