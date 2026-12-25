@@ -85,15 +85,16 @@ public class KeyedChatCommandPacket : IMinecraftServerboundPacket<KeyedChatComma
 
         var signedPreview = buffer.ReadBoolean();
 
-        var previousMessages = new KeyValuePair<Uuid, byte[]>[size];
+        KeyValuePair<Uuid, byte[]>[] previousMessages = [];
         var lastMessage = default(KeyValuePair<Uuid, byte[]>);
         if (protocolVersion >= ProtocolVersion.MINECRAFT_1_19_1)
         {
             size = buffer.ReadVarInt();
 
             if (size < 0 || size > 5)
-                throw new Exception($"Bad argument signatures count, {size} should be between 0 and 5");
+                throw new Exception($"Bad previous messages count, {size} should be between 0 and 5");
 
+            previousMessages = new KeyValuePair<Uuid, byte[]>[size];
 
             for (var i = 0; i < size; i++)
                 previousMessages[i] = new KeyValuePair<Uuid, byte[]>(buffer.ReadUuid(), buffer.Read(buffer.ReadVarInt()).ToArray());
@@ -102,7 +103,7 @@ public class KeyedChatCommandPacket : IMinecraftServerboundPacket<KeyedChatComma
                 lastMessage = new KeyValuePair<Uuid, byte[]>(buffer.ReadUuid(), buffer.Read(buffer.ReadVarInt()).ToArray());
         }
 
-        var isSigned = salt != 0L || previousMessages.Length != 0;
+        var isSigned = salt != 0L || arguments.Count != 0 || previousMessages.Length != 0;
 
         return new KeyedChatCommandPacket
         {
