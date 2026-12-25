@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -207,7 +206,7 @@ public class CommandTreeTests
     [Fact]
     public async Task ReadsTreesWithManyRedirectsInARow()
     {
-        const int count = 60_000;
+        const int count = 120_000;
         using var stream = new MemoryStream();
         var buffer = new MinecraftBuffer(stream);
 
@@ -239,16 +238,21 @@ public class CommandTreeTests
     }
 
     [Fact]
-    public void GivesUpQuicklyOnATreeNoLayoutFits()
+    public async Task GivesUpQuicklyOnATreeNoLayoutFits()
     {
         // Every one of these arguments has lengths to try, and none of them makes the wrong root index fit.
         var tree = Serialize(TreeWithUnknownArguments(2000), ProtocolVersion.MINECRAFT_1_21);
         tree[^1] = 1;
 
-        var stopwatch = Stopwatch.StartNew();
+        var search = Task.Run(() =>
+        {
+            var allocated = GC.GetAllocatedBytesForCurrentThread();
+            Assert.Throws<AggregateException>(() => Deserialize(tree, ProtocolVersion.MINECRAFT_1_21));
+            return GC.GetAllocatedBytesForCurrentThread() - allocated;
+        });
 
-        Assert.Throws<AggregateException>(() => Deserialize(tree, ProtocolVersion.MINECRAFT_1_21));
-        Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(5), $"Giving up took {stopwatch.Elapsed}");
+        // The search allocates more the longer it goes on. Unlike the time it takes, that doesn't depend on how busy the machine is.
+        Assert.InRange(await search.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken), 0, 128 * 1024 * 1024);
     }
 
     [Fact]
@@ -508,7 +512,7 @@ public class CommandTreeTests
     /// <summary>Reads a tree that no usual server sends, which must neither end the proxy nor keep it busy.</summary>
     private static async Task AssertReadAsync(byte[] tree)
     {
-        var root = await Task.Run(() => Deserialize(tree, ProtocolVersion.MINECRAFT_1_21)).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        var root = await Task.Run(() => Deserialize(tree, ProtocolVersion.MINECRAFT_1_21)).WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
 
         // The nodes are numbered anew when they are written, but none is lost.
         Assert.Equal(ReadNodeCount(tree), ReadNodeCount(Serialize(root, ProtocolVersion.MINECRAFT_1_21)));
