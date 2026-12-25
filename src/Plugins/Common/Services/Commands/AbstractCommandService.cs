@@ -60,7 +60,7 @@ public abstract class AbstractCommandService(ILogger logger, IEventService event
         switch (@event.Message)
         {
             case CommandsPacket packet:
-                var serializer = new CommandTreeSerializer(@event.Player.ProtocolVersion, _argumentTypeIds.GetValueOrDefault(@event.Player));
+                var serializer = new CommandTreeSerializer(@event.Player.ProtocolVersion, _argumentTypeIds.GetValueOrDefault(@event.Player), LogArgumentLeftOut);
                 RootCommandNode rootNode;
 
                 try
@@ -85,9 +85,6 @@ public abstract class AbstractCommandService(ILogger logger, IEventService event
 
                     break;
                 }
-
-                foreach (var (node, reason) in serializer.RemoveUnserializableArguments(rootNode))
-                    logger.LogWarning(reason, "Player {Player} will not see command argument {Argument} because it can't be encoded for their protocol version", @event.Player, node.Name);
 
                 var availableCommandsEvent = new AvailableCommandsEvent(@event.Link, @event.Player, rootNode);
 
@@ -123,6 +120,11 @@ public abstract class AbstractCommandService(ILogger logger, IEventService event
                     Offers = offers
                 }, cancellationToken);
                 break;
+        }
+
+        void LogArgumentLeftOut(ArgumentCommandNode argument, Exception reason)
+        {
+            logger.LogDebug("Player {Player} will not see command argument {Argument} and what follows it, because the proxy can't write it: {Reason}", @event.Player, argument.Name, reason.Message);
         }
     }
 
