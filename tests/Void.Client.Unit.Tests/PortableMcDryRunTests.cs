@@ -3,6 +3,7 @@ using Xunit;
 
 namespace Void.Client.Unit.Tests;
 
+[Collection(typeof(WrittenScriptTestsCollection))]
 public sealed class PortableMcDryRunTests : IDisposable
 {
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("portablemc-dry-run");

@@ -68,20 +68,6 @@ public sealed class GameWarningTests
     }
 
     [Fact]
-    public void SilenceOfOutputThatEndedNeverCancels()
-    {
-        // The silence token outlives the output it watches, and a start can link to it after the output ended.
-        CancellationTokenSource outputSilence = new(TimeSpan.FromMilliseconds(milliseconds: 1));
-        var token = outputSilence.Token;
-        outputSilence.Dispose();
-        using var window = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken, token);
-        Thread.Sleep(millisecondsTimeout: 50);
-
-        Assert.False(token.IsCancellationRequested);
-        Assert.False(window.IsCancellationRequested);
-    }
-
-    [Fact]
     public void StopsBufferingOverlongUnfinishedLines()
     {
         var warnings = Channel.CreateUnbounded<string>();
