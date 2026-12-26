@@ -71,5 +71,5 @@ $ curl http://localhost:80/stop
 $ curl http://localhost:80/slow-stop
 ```
 
-Once slow-stop is called, you cannot call `/continue`.  
+Calling `/continue` afterwards lets new players join again, but doesn't cancel the slow stop: the Void Proxy still shuts down once everyone has left.  
 Proxy will wait indefinitely for players to leave, but you can call `/stop` to forcefully shut down the Void Proxy.
