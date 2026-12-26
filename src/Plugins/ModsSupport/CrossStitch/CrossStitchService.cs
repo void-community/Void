@@ -35,19 +35,21 @@ public class CrossStitchService : IEventListener
     /// <param name="protocolVersion">The protocol version the tree was written for.</param>
     public static void Unwrap(RootCommandNode root, ProtocolVersion protocolVersion)
     {
-        Unwrap(root, protocolVersion, new HashSet<CommandNode>(ReferenceEqualityComparer.Instance));
-    }
+        // A server can send a tree deep enough to overflow the stack, so no method may call itself for each level.
+        var visited = new HashSet<CommandNode>(ReferenceEqualityComparer.Instance);
+        var queue = new Queue<CommandNode>([root]);
 
-    private static void Unwrap(CommandNode node, ProtocolVersion protocolVersion, HashSet<CommandNode> visited)
-    {
-        if (!visited.Add(node))
-            return;
+        while (queue.TryDequeue(out var node))
+        {
+            if (!visited.Add(node))
+                continue;
 
-        if (node is ArgumentCommandNode { Type: UnknownArgumentType argumentType } argument && TryUnwrap(argumentType, protocolVersion) is { } wrappedArgumentType)
-            argument.Type = wrappedArgumentType;
+            if (node is ArgumentCommandNode { Type: UnknownArgumentType argumentType } argument && TryUnwrap(argumentType, protocolVersion) is { } wrappedArgumentType)
+                argument.Type = wrappedArgumentType;
 
-        foreach (var child in node.Children)
-            Unwrap(child, protocolVersion, visited);
+            foreach (var child in node.Children)
+                queue.Enqueue(child);
+        }
     }
 
     private static UnknownArgumentType? TryUnwrap(UnknownArgumentType argumentType, ProtocolVersion protocolVersion)
