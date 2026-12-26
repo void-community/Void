@@ -1,8 +1,13 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net.Http;
+using System.Threading.Tasks;
 using Void.Client;
 using Void.Client.Failures;
 using Xunit;
 
-namespace Void.Client.Unit.Tests;
+namespace Void.Unit.Tests.Client;
 
 public sealed class PatchDefinitionTests : IDisposable
 {

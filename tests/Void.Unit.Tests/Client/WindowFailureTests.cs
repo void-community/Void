@@ -1,7 +1,7 @@
-using Void.Client;
+using Void.Client.Failures;
 using Xunit;
 
-namespace Void.Client.Unit.Tests;
+namespace Void.Unit.Tests.Client;
 
 public sealed class WindowFailureTests
 {

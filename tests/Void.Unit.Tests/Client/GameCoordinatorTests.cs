@@ -1,9 +1,20 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
 using System.Threading.Channels;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Client;
+using Void.Client.Abstractions;
+using Void.Client.Configuration;
+using Void.Client.Failures;
+using Void.Client.Models;
+using Void.Client.States;
 using Xunit;
 
-namespace Void.Client.Unit.Tests;
+namespace Void.Unit.Tests.Client;
 
 public sealed class GameCoordinatorTests
 {

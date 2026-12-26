@@ -1,14 +1,23 @@
-using System.IO.Compression;
+using System;
 using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
 using System.Reflection;
-using Nito.AsyncEx;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
+using Nito.AsyncEx;
 using Void.Client;
+using Void.Client.Configuration;
+using Void.Client.Failures;
+using Void.Client.States;
 using Xunit;
 
-namespace Void.Client.Unit.Tests;
+namespace Void.Unit.Tests.Client;
 
 public class SessionDiagnosticsTests : IDisposable
 {
@@ -361,7 +370,7 @@ public class SessionDiagnosticsTests : IDisposable
 
         var files = await ReadArchiveAsync(diagnostics, id);
         Assert.EndsWith(new string(character, ((2 * 1024 * 1024) - 1) / Encoding.UTF8.GetByteCount(character.ToString())) + "a", files["logs-latest.log"]);
-        Assert.Contains("Truncated logs/latest.log", files["session.json"]);
+        Assert.Matches(@"Truncated logs[/\\]+latest\.log", files["session.json"]);
     }
 
     [Fact]

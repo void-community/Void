@@ -1,3 +1,3 @@
 using System.Runtime.CompilerServices;
 
-[assembly: InternalsVisibleTo("Void.Client.Unit.Tests")]
+[assembly: InternalsVisibleTo("Void.Unit.Tests")]

@@ -31,7 +31,6 @@
     <Project Path="src/Playground/Void.Playground.csproj" />
   </Folder>
   <Folder Name="/Tests/">
-    <Project Path="tests/Void.Client.Unit.Tests/Void.Client.Unit.Tests.csproj" />
     <Project Path="tests/Void.Unit.Tests/Void.Unit.Tests.csproj" />
     <Project Path="tests/Void.EndToEnd.Tests/Void.EndToEnd.Tests.csproj" />
     <Project Path="tests/Void.EndToEnd.Tests.Generators/Void.EndToEnd.Tests.Generators.csproj" />

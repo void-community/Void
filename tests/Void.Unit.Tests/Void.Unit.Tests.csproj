@@ -37,5 +37,6 @@
 	  <ProjectReference Include="..\..\src\Plugins\ForwardingSupport\Velocity\Void.Proxy.Plugins.ForwardingSupport.Velocity.csproj" />
 	  <ProjectReference Include="..\..\src\Plugins\ProtocolSupport\Java\v1_13_to_1_20_1\Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.csproj" />
 	  <ProjectReference Include="..\..\src\Platform\Void.Proxy.csproj" />
+	  <ProjectReference Include="..\..\src\Client\PortableMinecraftClient.csproj" />
 	</ItemGroup>
 </Project>
