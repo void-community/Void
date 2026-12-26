@@ -334,6 +334,38 @@ internal sealed class SessionDiagnostics
         return value?.Length > maximumCharacters ? value[..maximumCharacters] + " [truncated]" : value;
     }
 
+    /// <summary>
+    /// Reads what the game logged before midnight, when Minecraft moves its log to a compressed file and starts a new one. It does the same with
+    /// the log of the earlier game when it starts. It also renames these files, so only their times tell which ones belong to this session.
+    /// Only the end of a long log is kept in memory.
+    /// </summary>
+    private static async Task<byte[]> ReadMovedLogsAsync(string directory, DateTimeOffset startedAt, bool hasEarlierLog, CancellationToken cancellationToken)
+    {
+        byte[] content = [];
+        byte[] buffer = new byte[MaximumFileBytes];
+
+        foreach (string file in Directory.EnumerateFiles(directory, searchPattern: "????-??-??-*.log.gz")
+            .Where(file => !IsLink(file) && File.GetLastWriteTimeUtc(file) >= startedAt.UtcDateTime)
+            .OrderBy(File.GetLastWriteTimeUtc)
+            .Skip(hasEarlierLog ? 1 : 0))
+        {
+            using GZipStream stream = new(File.OpenRead(file), CompressionMode.Decompress);
+
+            int count;
+
+            do
+            {
+                count = await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken)
+                    .ConfigureAwait(continueOnCapturedContext: false);
+
+                content = [.. content.AsSpan(Math.Max(val1: 0, content.Length + count - MaximumFileBytes)), .. buffer.AsSpan(start: 0, count)];
+            }
+            while (count > 0);
+        }
+
+        return content;
+    }
+
     private static async Task<byte[]> ReadTailAsync(string path, int maximumBytes, CancellationToken cancellationToken)
     {
         using FileStream stream = new(path,
@@ -431,6 +463,18 @@ internal sealed class SessionDiagnostics
 
                     byte[] content = await ReadTailAsync(file, MaximumFileBytes, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 
+                    if (name is "latest.log")
+                    {
+                        content =
+                        [
+                            .. await ReadMovedLogsAsync(directory,
+                                session.Metadata.StartedAt,
+                                original.Length > 0,
+                                cancellationToken).ConfigureAwait(continueOnCapturedContext: false),
+                            .. content,
+                        ];
+                    }
+
                     // Bytes that aren't UTF-8, such as a character that was cut apart, take more space than before.
                     content = Encoding.UTF8.GetBytes(Redact(session, Encoding.UTF8.GetString(content)));
 
@@ -448,7 +492,7 @@ internal sealed class SessionDiagnostics
                 }
             }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException)
         {
             AddWarning(session, warning: $"Report collection failed: {exception.Message}");
         }

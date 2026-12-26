@@ -273,6 +273,79 @@ public class SessionDiagnosticsTests : IDisposable
     }
 
     [Theory]
+    [InlineData("earlier game\n")]
+    [InlineData("")] // Minecraft doesn't move an empty log when it starts
+    [InlineData(null)] // The first game of a client
+    public async Task LogKeepsWhatTheGameLoggedBeforeMidnight(string? earlierLog)
+    {
+        string logs = Directory.CreateDirectory(Path.Combine(_directory, "minecraft", "logs")).FullName;
+        string latestLog = Path.Combine(logs, "latest.log");
+
+        bool hasEarlierLog = earlierLog is { Length: > 0 };
+
+        if (hasEarlierLog)
+            await WriteMovedLogAsync("two games ago\n", minutesFromNow: -1);
+
+        if (earlierLog is not null)
+            await File.WriteAllTextAsync(latestLog, earlierLog, TestContext.Current.CancellationToken);
+
+        var diagnostics = Create();
+        var id = await diagnostics.BeginAsync("vanilla:1.21", Path.Combine(_directory, "minecraft"), TestContext.Current.CancellationToken);
+
+        // Minecraft keeps seven of these files a day, and gives the newest the last number.
+        if (hasEarlierLog)
+        {
+            File.Move(Path.Combine(logs, "2026-12-24-7.log.gz"), Path.Combine(logs, "2026-12-24-6.log.gz"));
+            await WriteMovedLogAsync("earlier game\n", minutesFromNow: 1);
+
+            // Mod loaders also have a debug.log, whose older parts aren't those of latest.log.
+            await File.WriteAllTextAsync(Path.Combine(logs, "debug.log"), "debug\n", TestContext.Current.CancellationToken);
+            File.Copy(Path.Combine(logs, "2026-12-24-7.log.gz"), Path.Combine(logs, "debug-1.log.gz"));
+            File.SetLastWriteTimeUtc(Path.Combine(logs, "debug-1.log.gz"), DateTime.UtcNow.AddMinutes(3));
+
+            if (!OperatingSystem.IsWindows())
+                File.CreateSymbolicLink(Path.Combine(logs, "2026-12-24-1.log.gz"), Path.Combine(logs, "debug-1.log.gz"));
+        }
+
+        await File.WriteAllTextAsync(latestLog, "before midnight\n", TestContext.Current.CancellationToken);
+        Assert.Equal("before midnight\n", (await ReadArchiveAsync(diagnostics, id))["logs-latest.log"]);
+
+        if (hasEarlierLog)
+            File.Move(Path.Combine(logs, "2026-12-24-7.log.gz"), Path.Combine(logs, "2026-12-24-8.log.gz"));
+
+        await WriteMovedLogAsync("before midnight\n", minutesFromNow: 2);
+        await File.WriteAllTextAsync(latestLog, "after midnight\n", TestContext.Current.CancellationToken);
+        var files = await ReadArchiveAsync(diagnostics, id);
+        Assert.Equal("before midnight\nafter midnight\n", files["logs-latest.log"]);
+        Assert.Equal(hasEarlierLog ? "debug\n" : null, files.GetValueOrDefault("logs-debug.log"));
+
+        // A file of the archive can't be longer than 2 MiB, so it keeps the end.
+        string longLog = string.Join('\n', Enumerable.Range(0, 800_000));
+        await WriteMovedLogAsync(longLog, minutesFromNow: 2);
+        File.Move(Path.Combine(logs, "2026-12-24-7.log.gz"), Path.Combine(logs, "2026-12-25-1.log.gz"));
+        await WriteMovedLogAsync("before the second midnight\n", minutesFromNow: 3);
+        files = await ReadArchiveAsync(diagnostics, id);
+        Assert.Equal($"{longLog}before the second midnight\nafter midnight\n"[^(2 * 1024 * 1024)..], files["logs-latest.log"]);
+        Assert.Contains("latest.log to its last 2097152 bytes", files["session.json"]);
+
+        // A file that isn't compressed doesn't keep the archive from being made
+        string damagedLog = Path.Combine(logs, "2026-12-25-2.log.gz");
+        await File.WriteAllTextAsync(damagedLog, "not compressed", TestContext.Current.CancellationToken);
+        File.SetLastWriteTimeUtc(damagedLog, DateTime.UtcNow.AddMinutes(4));
+        Assert.Contains("Report collection failed", (await ReadArchiveAsync(diagnostics, id))["session.json"]);
+
+        async Task WriteMovedLogAsync(string text, int minutesFromNow)
+        {
+            string file = Path.Combine(logs, "2026-12-24-7.log.gz");
+
+            await using (var stream = new GZipStream(File.Create(file), CompressionMode.Compress))
+                await stream.WriteAsync(Encoding.UTF8.GetBytes(text), TestContext.Current.CancellationToken);
+
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddMinutes(minutesFromNow));
+        }
+    }
+
+    [Theory]
     [InlineData(new byte[] { 0xC2, 0xA7 }, '§')] // The log is a byte too long, so its first character is cut in half
     [InlineData(new byte[] { 0xFF }, '\uFFFD')] // Not UTF-8, so the log is only too long as text
     [InlineData(new byte[] { 0x62, 0x62 }, 'b')] // Only the log is too long, and what is kept of it isn't
