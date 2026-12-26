@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Nito.Disposables.Internals;
 using Void.Minecraft.Components.Text.Colors;
+using Void.Minecraft.Nbt.Serializers.Json;
 using Void.Minecraft.Network;
 using Void.Minecraft.Network.Registries.Transformations.Mappings;
 using Void.Minecraft.Network.Registries.Transformations.Properties;
@@ -90,6 +91,15 @@ public static class ComponentJsonTransformers
     }
 
     #region Downgrade
+    /// <summary>Reads, downgrades, and rewrites one JSON component property from 1.21.5 to 1.21.4 format.</summary>
+    /// <param name="wrapper">The packet wrapper whose cursor is advanced by one property.</param>
+    public static void Passthrough_v1_21_5_to_v1_21_4(IMinecraftBinaryPacketWrapper wrapper)
+    {
+        var tag = ComponentNbtTransformers.Downgrade_v1_21_5_to_v1_21_4(NbtJsonSerializer.Deserialize(wrapper.Read<StringProperty>().AsPrimitive));
+
+        wrapper.Write(StringProperty.FromJsonNode(NbtJsonSerializer.Serialize(tag)));
+    }
+
     /// <summary>Reads, downgrades, and rewrites one JSON component property from 1.16 to 1.15.2 format.</summary>
     /// <param name="wrapper">The packet wrapper whose cursor is advanced by one property.</param>
     public static void Passthrough_v1_16_to_v1_15_2(IMinecraftBinaryPacketWrapper wrapper)
@@ -107,6 +117,15 @@ public static class ComponentJsonTransformers
     #endregion
 
     #region Upgrade
+    /// <summary>Reads, upgrades, and rewrites one JSON component property from 1.21.4 to 1.21.5 format.</summary>
+    /// <param name="wrapper">The packet wrapper whose cursor is advanced by one property.</param>
+    public static void Passthrough_v1_21_4_to_v1_21_5(IMinecraftBinaryPacketWrapper wrapper)
+    {
+        var tag = ComponentNbtTransformers.Upgrade_v1_21_4_to_v1_21_5(NbtJsonSerializer.Deserialize(wrapper.Read<StringProperty>().AsPrimitive));
+
+        wrapper.Write(StringProperty.FromJsonNode(NbtJsonSerializer.Serialize(tag)));
+    }
+
     /// <summary>Reads, upgrades, and rewrites one JSON component property from 1.15.2 to 1.16 format.</summary>
     /// <param name="wrapper">The packet wrapper whose cursor is advanced by one property.</param>
     public static void Passthrough_v1_15_2_to_v1_16(IMinecraftBinaryPacketWrapper wrapper)
