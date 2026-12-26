@@ -16,6 +16,10 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
     // Events read the entries on every thread without waiting, so registering and unregistering publish a new array rather than change it
     private ImmutableArray<Entry> _entries = [];
 
+    // Tells a running event that listeners were unregistered. Holding the entries to compare them would keep their plugins from unloading.
+    // Events read it before the entries and unregistering changes it after them, so an event never misses one that was unregistered.
+    private int _unregistrations;
+
     public IEnumerable<IEventListener> Listeners => [.. _entries.Select(entry => entry.Listener)];
 
     public async ValueTask ThrowAsync<T>(CancellationToken cancellationToken = default) where T : IEvent, new()
@@ -39,6 +43,7 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
     public async ValueTask ThrowAsync<T>(T @event, CancellationToken cancellationToken = default) where T : IEvent
     {
         var eventType = @event.GetType();
+        var unregistrations = Volatile.Read(ref _unregistrations);
 
         var invoked = new HashSet<WeakEntry>(InvokedEntryComparer.Instance);
         var invokedEntries = invoked.GetAlternateLookup<Entry>();
@@ -62,7 +67,7 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
             for (var candidateIndex = 0; candidateIndex < invocationCandidates.Count; candidateIndex++)
                 toInvoke[candidateIndex] = invocationCandidates[candidateIndex].WeakEntry;
 
-            await ThrowOnceAsync(toInvoke, @event, cancellationToken);
+            await ThrowOnceAsync(toInvoke, unregistrations, @event, cancellationToken);
         }
 
         if (_waiters.IsEmpty)
@@ -186,6 +191,7 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
             LogUnregisteringListenerTypeEventListener(listener);
 
         ImmutableInterlocked.Update(ref _entries, static (entries, removedListeners) => entries.RemoveAll(entry => Array.Exists(removedListeners, listener => listener == entry.Listener)), listeners);
+        Interlocked.Increment(ref _unregistrations);
     }
 
     private static bool IsRegistered(ImmutableArray<Entry> entries, IEventListener listener)
@@ -193,7 +199,7 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
         return entries.Any(entry => entry.Listener == listener);
     }
 
-    private async ValueTask ThrowOnceAsync<T>(WeakEntry[] entries, T @event, CancellationToken cancellationToken = default) where T : IEvent
+    private async ValueTask ThrowOnceAsync<T>(WeakEntry[] entries, int unregistrations, T @event, CancellationToken cancellationToken = default) where T : IEvent
     {
         var dependencies = container.Resolve<IDependencyService>();
 
@@ -222,6 +228,10 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
                         continue;
                 }
             }
+
+            // The listeners before it can take long, and its plugin may have unloaded meanwhile
+            if (unregistrations != Volatile.Read(ref _unregistrations) && !IsRegistered(_entries, listener))
+                continue;
 
             var parameters = method.GetParameters();
 
