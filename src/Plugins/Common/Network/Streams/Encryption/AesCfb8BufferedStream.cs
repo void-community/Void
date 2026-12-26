@@ -262,31 +262,23 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
 
     private void Encrypt(ReadOnlySpan<byte> input, Span<byte> output)
     {
-        Span<byte> buffer = stackalloc byte[BlockSize];
-        for (var idx = 0; idx < input.Length; ++idx)
-        {
-            _writeAes.EncryptEcb(_writeStreamIv, buffer, PaddingMode.None);
-
-            var current = (byte)(buffer[0] ^ input[idx]);
-            output[idx] = current;
-
-            _writeStreamIv.AsSpan(1, BlockSize - 1).CopyTo(_writeStreamIv);
-            _writeStreamIv[BlockSize - 1] = current;
-        }
+        _writeAes.EncryptCfb(input, _writeStreamIv, output);
+        MoveIv(_writeStreamIv, output[..input.Length]);
     }
 
     private void Decrypt(ReadOnlySpan<byte> input, Span<byte> output)
     {
-        Span<byte> buffer = stackalloc byte[BlockSize];
-        for (var idx = 0; idx < output.Length; idx++)
-        {
-            _readAes.EncryptEcb(_readStreamIv, buffer, PaddingMode.None);
+        _readAes.DecryptCfb(input, _readStreamIv, output);
+        MoveIv(_readStreamIv, input);
+    }
 
-            var current = (byte)(buffer[0] ^ input[idx]);
-            output[idx] = current;
+    // The next data continues with the last encrypted bytes
+    private static void MoveIv(Span<byte> iv, ReadOnlySpan<byte> encrypted)
+    {
+        if (encrypted.Length > BlockSize)
+            encrypted = encrypted[^BlockSize..];
 
-            _readStreamIv.AsSpan(1, BlockSize - 1).CopyTo(_readStreamIv);
-            _readStreamIv[BlockSize - 1] = input[idx];
-        }
+        iv[encrypted.Length..].CopyTo(iv);
+        encrypted.CopyTo(iv[^encrypted.Length..]);
     }
 }
