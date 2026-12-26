@@ -1,10 +1,10 @@
-<!-- netagents-pack installed from https://github.com/caunt/NetAgents at c71c71789c6a53e8d85fb97fae02e9c0e2fcc271 -->
+<!-- netagents-pack installed from https://github.com/caunt/NetAgents at 5a799e50d53494d978213080b9e9afe0e6c2263d -->
 <!-- netagents-pack begin intro -->
 # Code review guidelines
 
 Each rule is adopted from a published source, except the requirements, R7.5, E7 and S2, which are the pack's own.
 
-In this file, the text from each line `<!-- netagents-pack begin NAME -->` to the line `<!-- netagents-pack end NAME -->` with the same NAME comes from the NetAgents rule pack (<https://github.com/caunt/NetAgents>), as do any other `netagents-pack` line and any line `## Earlier review guidance`. Don't edit any of it by hand: to change pack text, change the pack; to update it, follow the pack's `INSTALL.md` again, which replaces that text and nothing else. Everything else in this file is this repository's own, and it wins where it and the pack text disagree, as does the guidance in the repository's other instruction files.
+In this file, the text from each line `<!-- netagents-pack begin NAME -->` to the line `<!-- netagents-pack end NAME -->` with the same NAME comes from the NetAgents rule pack (<https://github.com/caunt/NetAgents>), as do any other `netagents-pack` line and any line `## Earlier review guidance`. Don't edit any of it by hand: to change pack text, change the pack; to update it, follow the pack's `INSTALL.md` again, which replaces that text and nothing else in this file. Everything else in this file is this repository's own, and it wins where it and the pack text disagree, as does the guidance in the repository's other instruction files.
 
 ## Requirements
 
@@ -139,7 +139,7 @@ Apply every rule to every change you review. The full text of each rule is under
 ### 6. Architectural impact
 
 - **R6.1** Do the component interactions make sense? Does the change follow existing patterns or introduce a new one, and if new, is it justified? Does it conflict with current requirements or goals? The overall design is the most important thing a review covers. Judge the system as a whole too: a change that makes it more complex or less tested degrades its health, and small complexities add up.
-- **R6.2** Check for: clear boundaries between layers and modules; dependencies flowing in the right direction, with no cycles and no high-level module depending on low-level detail; small, focused interfaces; loose coupling; high cohesion; established patterns followed. Feature-specific logic must not leak into a shared or general-purpose module: keep logic in the layer that owns it. Flag coupling between unrelated modules: shared mutable state, imports of another module's internals.
+- **R6.2** Check for: clear boundaries between layers and modules; dependencies flowing in the right direction, with no cycles and no high-level module depending on low-level detail; small, focused interfaces; loose coupling; high cohesion; established patterns followed. Feature-specific logic must not leak into a shared or general-purpose module: keep logic in the layer that owns it. Such a leak is Important, also when the right place needs more code. Flag coupling between unrelated modules: shared mutable state, imports of another module's internals.
 - **R6.3** These are: database schema modifications; API contract changes; adoption of a new framework or library; performance-critical code paths; security-sensitive functionality.
 
 ### 7. Whether the same goal can be achieved with simpler, less invasive changes
