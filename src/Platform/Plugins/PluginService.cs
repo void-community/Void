@@ -388,7 +388,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
             // already be collected, with nothing left to unregister.
             events.UnregisterListeners(container.AlivePlugins);
 
-            await container.CancellationTokenSource.CancelAsync();
+            await CancelListenersAsync(container);
             container.Context.Unload();
 
             if (awaitCollection && !await WaitForCollectionAsync(() => IsCollected(pluginType), _unloadTimeout, cancellationToken))
@@ -462,6 +462,18 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         catch (Exception exception)
         {
             logger.LogError(exception, "A listener of {EventName} failed, and {PluginName} plugin unloads regardless", typeof(TEvent).Name, pluginName);
+        }
+    }
+
+    private async ValueTask CancelListenersAsync(WeakPluginContainer container)
+    {
+        try
+        {
+            await container.CancellationTokenSource.CancelAsync();
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "A listener of {ContextName} failed when it was canceled, and the plugin unloads regardless", container.Context.Name);
         }
     }
 

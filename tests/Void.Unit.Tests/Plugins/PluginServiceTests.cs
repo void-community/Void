@@ -4,6 +4,7 @@ using System.IO;
 using System.Net.Http;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Threading;
 using System.Threading.Tasks;
 using DryIoc;
 using Microsoft.Extensions.Logging;
@@ -34,12 +35,13 @@ public class PluginServiceTests
     {
         const string fileName = "ThreePlugins.dll";
         var workingDirectory = Directory.CreateTempSubdirectory();
+        UnloadedPlugins.Clear();
 
         try
         {
-            WritePlugins(Path.Combine(workingDirectory.CreateSubdirectory(PluginService.DefaultPluginsPath).FullName, fileName), "First", "Second", "Third");
+            WritePlugins(Path.Combine(workingDirectory.CreateSubdirectory(PluginService.DefaultPluginsPath).FullName, fileName), typeof(TestPlugin), "First", "Second", "Third");
 
-            var plugins = CreatePluginService(workingDirectory.FullName);
+            var plugins = CreatePluginService(workingDirectory.FullName, out _);
             await plugins.LoadPluginAsync(fileName, TestContext.Current.CancellationToken);
             await plugins.UnloadPluginAsync(fileName, TestContext.Current.CancellationToken);
 
@@ -52,10 +54,38 @@ public class PluginServiceTests
         }
     }
 
-    private static PluginService CreatePluginService(string workingDirectory)
+    [Fact]
+    public async Task PluginUnloadsWhileItsListenerWaits()
+    {
+        const string fileName = "WaitingPlugin.dll";
+        var workingDirectory = Directory.CreateTempSubdirectory();
+
+        try
+        {
+            WritePlugins(Path.Combine(workingDirectory.CreateSubdirectory(PluginService.DefaultPluginsPath).FullName, fileName), typeof(WaitingPlugin), "Waiting");
+
+            var plugins = CreatePluginService(workingDirectory.FullName, out var events);
+            await plugins.LoadPluginAsync(fileName, TestContext.Current.CancellationToken);
+
+            var invocation = events.ThrowAsync(new WaitingEvent(), TestContext.Current.CancellationToken).AsTask();
+            Assert.False(invocation.IsCompleted);
+
+            await plugins.UnloadPluginAsync(fileName, TestContext.Current.CancellationToken);
+            await invocation.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+            await plugins.LoadPluginAsync(fileName, TestContext.Current.CancellationToken);
+            await plugins.UnloadPluginAsync(fileName, TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            workingDirectory.Delete(recursive: true);
+        }
+    }
+
+    private static PluginService CreatePluginService(string workingDirectory, out EventService events)
     {
         var root = new Container();
-        var events = new EventService(NullLogger<EventService>.Instance, root);
+        events = new EventService(NullLogger<EventService>.Instance, root);
         var dependencies = new DependencyService(NullLogger<DependencyService>.Instance, root);
 
         root.RegisterInstance<IEventService>(events);
@@ -70,13 +100,13 @@ public class PluginServiceTests
         return new PluginService(NullLogger<PluginService>.Instance, runOptions, events, dependencies, StandIn.Create<IConsoleService>((_, _) => null), StandIn.Create<ICommandService>((_, _) => null), new HttpClient());
     }
 
-    private static void WritePlugins(string path, params string[] names)
+    private static void WritePlugins(string path, Type baseType, params string[] names)
     {
         var assembly = new PersistedAssemblyBuilder(new AssemblyName("ThreePlugins"), typeof(object).Assembly);
         var module = assembly.DefineDynamicModule("ThreePlugins");
 
         foreach (var name in names)
-            module.DefineType(name, TypeAttributes.Public, typeof(TestPlugin)).CreateType();
+            module.DefineType(name, TypeAttributes.Public, baseType).CreateType();
 
         assembly.Save(path);
     }
@@ -105,6 +135,21 @@ public class PluginServiceTests
         {
             if (@event.Plugin == this)
                 UnloadingPlugins.Enqueue(Name);
+        }
+    }
+
+    public class WaitingEvent : IEvent;
+
+    // Its cancellation fails too, which has to leave the unload alone
+    public abstract class WaitingPlugin : IPlugin
+    {
+        public string Name => GetType().Name;
+
+        [Subscribe]
+        public async ValueTask OnWaiting(WaitingEvent @event, CancellationToken cancellationToken)
+        {
+            using var registration = cancellationToken.Register(() => throw new InvalidOperationException("The listener's callback fails"));
+            await Task.Delay(Timeout.Infinite, cancellationToken);
         }
     }
 }
