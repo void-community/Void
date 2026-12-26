@@ -5,6 +5,7 @@ using Void.Minecraft.Buffers;
 using Void.Minecraft.Components.Text;
 using Void.Minecraft.Components.Text.Properties.Content;
 using Void.Minecraft.Components.Text.Serializers;
+using Void.Minecraft.Nbt.Serializers.Json;
 using Void.Minecraft.Nbt.Tags;
 using Void.Minecraft.Network;
 using Void.Minecraft.Profiles;
@@ -39,6 +40,21 @@ public class ComponentJsonSerializerTests
         var component = ComponentJsonSerializer.Deserialize(json);
 
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse(json), ComponentJsonSerializer.Serialize(component)));
+    }
+
+    [Fact]
+    public void WritesFormattingAsBooleans()
+    {
+        const string json = """{"text":"a","bold":true,"italic":false,"underlined":true,"strikethrough":false,"obfuscated":true,"extra":[{"text":"b","bold":false}]}""";
+
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(json), ComponentJsonSerializer.Serialize(ComponentJsonSerializer.Deserialize(json))));
+        Assert.Equal("""{"interpret":true,"hat":false}""", NbtJsonSerializer.Serialize(new NbtCompound { ["interpret"] = new NbtByte(true), ["hat"] = new NbtByte(false) }).ToJsonString());
+    }
+
+    [Fact]
+    public void WritesOtherNumbersAsNumbers()
+    {
+        Assert.Equal("""{"bold":2,"italic":1.5,"count":1}""", NbtJsonSerializer.Serialize(new NbtCompound { ["bold"] = new NbtByte(2), ["italic"] = new NbtDouble(1.5), ["count"] = new NbtByte(1) }).ToJsonString());
     }
 
     [Fact]
