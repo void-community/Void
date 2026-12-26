@@ -241,8 +241,9 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
     {
         player = player.Unwrap();
 
-        // Whoever takes the player off the list announces it, so a kick racing a link stop can't announce it twice
-        using (await _lock.LockAsync(cancellationToken))
+        // Whoever takes the player off the list announces it, so a kick racing a link stop can't announce it twice. A stopping proxy cancels
+        // the token, but its players still have to leave the list.
+        using (await _lock.LockAsync())
         {
             var count = _players.RemoveAll(proxy => proxy.Source == player);
 

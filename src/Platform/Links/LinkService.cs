@@ -1,6 +1,5 @@
 ﻿using System.Diagnostics.CodeAnalysis;
 using System.Net.Sockets;
-using Nito.AsyncEx;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Authentication;
 using Void.Proxy.Api.Events.Links;
@@ -21,7 +20,6 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
 {
     // Links start and stop while players look up their link. So each lookup reads a snapshot.
     private readonly CopyOnWriteCollection<ILink> _activeLinks = new();
-    private readonly AsyncLock _lock = new();
     private readonly CopyOnWriteCollection<ILink> _weakLinks = new();
 
     public IReadOnlyList<ILink> All => _activeLinks.Snapshot;
@@ -125,13 +123,10 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
         if (@event.Link.IsAlive)
             throw new Exception($"Link {@event.Link} is still alive");
 
-        using (await _lock.LockAsync(cancellationToken))
-        {
-            if (_activeLinks.RemoveAll(link => link == @event.Link) is 0)
-                throw new InvalidOperationException($"Link {@event.Link} is not found");
+        if (_activeLinks.RemoveAll(link => link == @event.Link) is 0)
+            throw new InvalidOperationException($"Link {@event.Link} is not found");
 
-            _weakLinks.RemoveAll(link => link == @event.Link);
-        }
+        _weakLinks.RemoveAll(link => link == @event.Link);
 
         // IServer channel is no longer needed
         @event.Link.ServerChannel.Close();
@@ -268,13 +263,21 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
                 }
             }
 
-            using (await _lock.LockAsync(cancellationToken))
-                _activeLinks.Add(link);
+            _activeLinks.Add(link);
+
+            try
+            {
+                await events.ThrowAsync(new LinkStartedEvent(link, unwrappedPlayer, firstConnection, anonymous), cancellationToken);
+                await link.StartAsync(cancellationToken);
+            }
+            catch
+            {
+                // A link that never started doesn't stop either, which is what removes it otherwise
+                _activeLinks.RemoveAll(activeLink => activeLink == link);
+                throw;
+            }
 
             activated = true;
-
-            await events.ThrowAsync(new LinkStartedEvent(link, unwrappedPlayer, firstConnection, anonymous), cancellationToken);
-            await link.StartAsync(cancellationToken);
 
             return ConnectionResult.Connected;
         }
