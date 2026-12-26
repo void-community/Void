@@ -70,11 +70,6 @@ public class Platform(
         logger.LogDebug("Starting connection listener");
         _listener = new TcpListener(Interface.Equals(IPAddress.Any) ? IPAddress.IPv6Any : Interface, Port);
 
-        if (_listener.Server.AddressFamily is AddressFamily.InterNetworkV6)
-            _listener.Server.DualMode = true;
-
-        _listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
-
         await StartAcceptingConnectionsAsync(cancellationToken);
 
         logger.LogInformation("Connection listener started on address {EndPoint}", _listener.Server.LocalEndPoint);
@@ -150,6 +145,15 @@ public class Platform(
         {
             try
             {
+                // The listener has a new socket after a pause
+                if (!_listener.Server.IsBound)
+                {
+                    if (_listener.Server.AddressFamily is AddressFamily.InterNetworkV6)
+                        _listener.Server.DualMode = true;
+
+                    _listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+                }
+
                 _listener.Start();
                 break;
             }
@@ -217,7 +221,26 @@ public class Platform(
                     continue;
                 }
 
-                var client = await _listener.AcceptTcpClientAsync(cancellationToken);
+                TcpClient client;
+
+                try
+                {
+                    client = await _listener.AcceptTcpClientAsync(cancellationToken);
+                }
+                catch (SocketException exception) when (exception.SocketErrorCode is SocketError.ConnectionReset or SocketError.ConnectionAborted)
+                {
+                    // Only this connection failed, because it was closed before it was accepted
+                    continue;
+                }
+                catch (Exception exception)
+                {
+                    // A pause aborts the accept, which is ignored. Other failures can pass too, such as too many open files.
+                    if (!IsIgnored(exception))
+                        logger.LogError(exception, "Failed to accept a player connection. Retrying in a second ...");
+
+                    await Task.Delay(1_000, cancellationToken);
+                    continue;
+                }
 
                 _ = Task.Run(async () =>
                 {
