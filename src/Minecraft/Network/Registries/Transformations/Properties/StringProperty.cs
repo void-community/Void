@@ -13,7 +13,7 @@ namespace Void.Minecraft.Network.Registries.Transformations.Properties;
 public record StringProperty(ReadOnlyMemory<byte> Value) : IPacketProperty<StringProperty>
 {
     /// <summary>Gets the string decoded from the property bytes.</summary>
-    public string AsPrimitive => new MinecraftBuffer(Value.Span).ReadString();
+    public string AsPrimitive => new MinecraftBuffer(Value.Span).ReadString(MinecraftBuffer.MaximumJsonStringLength);
 
     /// <summary>Gets the decoded string parsed as a new JSON node.</summary>
     public JsonNode AsJsonNode => ToJsonNode();
@@ -26,7 +26,7 @@ public record StringProperty(ReadOnlyMemory<byte> Value) : IPacketProperty<Strin
     /// <returns>The encoded string property.</returns>
     public static StringProperty FromJsonNode(JsonNode value, JsonSerializerOptions? jsonSerializerOptions = null)
     {
-        return FromPrimitive(value.ToJsonString(jsonSerializerOptions ?? new JsonSerializerOptions { WriteIndented = false }));
+        return FromPrimitive(value.ToJsonString(jsonSerializerOptions ?? MinecraftBuffer.DefaultJsonSerializerOptions));
     }
 
     /// <summary>
@@ -50,7 +50,7 @@ public record StringProperty(ReadOnlyMemory<byte> Value) : IPacketProperty<Strin
     /// <returns>The decoded property.</returns>
     public static StringProperty Read(ref MinecraftBuffer buffer)
     {
-        return FromPrimitive(buffer.ReadString());
+        return FromPrimitive(buffer.ReadString(MinecraftBuffer.MaximumJsonStringLength));
     }
 
     /// <summary>
