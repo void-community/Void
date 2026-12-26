@@ -220,7 +220,7 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            throw;
+            // The proxy stops. Passing this on would log an error for each player that was about to move.
         }
         catch (Exception exception)
         {
