@@ -64,5 +64,5 @@ public class LongTag : NumericTag<long>
     public static implicit operator ulong(LongTag tag) => unchecked((ulong)tag.Value);
 
     /// <inheritdoc />
-    public override string Stringify(bool named = true) => named ? $"{StringifyName}:{Value}L" : $"{Value}L";
+    public override string Stringify(bool named = true) => Stringify(named, Value, "L");
 }

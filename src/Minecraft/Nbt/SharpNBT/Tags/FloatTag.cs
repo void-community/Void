@@ -40,5 +40,5 @@ public class FloatTag : NumericTag<float>
     public static implicit operator float(FloatTag tag) => tag.Value;
 
     /// <inheritdoc />
-    public override string Stringify(bool named = true) => named ? $"{StringifyName}:{Value}F" : $"{Value}F";
+    public override string Stringify(bool named = true) => Stringify(named, Value, "F");
 }

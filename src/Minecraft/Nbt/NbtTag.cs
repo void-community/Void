@@ -1,4 +1,5 @@
 using System;
+using System.Data;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
@@ -110,7 +111,8 @@ public abstract record NbtTag
     /// <summary>Parses an SNBT compound or list.</summary>
     /// <param name="data">The SNBT text.</param>
     /// <returns>The parsed compound or list tag.</returns>
-    /// <exception cref="FormatException">The trimmed input does not begin with <c>{</c> or <c>[</c>, or contains invalid SNBT.</exception>
+    /// <exception cref="FormatException">The trimmed input does not begin with <c>{</c> or <c>[</c>.</exception>
+    /// <exception cref="SyntaxErrorException">The input contains invalid SNBT.</exception>
     public static NbtTag Parse(string data)
     {
         ReadOnlySpan<char> span = data.AsSpan().TrimStart();

@@ -64,5 +64,5 @@ public class IntTag : NumericTag<int>
     public static implicit operator uint(IntTag tag) => unchecked((uint)tag.Value);
 
     /// <inheritdoc />
-    public override string Stringify(bool named = true) => named ? $"{StringifyName}:{Value}" : $"{Value}";
+    public override string Stringify(bool named = true) => Stringify(named, Value, "");
 }
