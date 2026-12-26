@@ -10,12 +10,14 @@ using Void.Minecraft.Commands.Brigadier;
 using Void.Minecraft.Commands.Brigadier.ArgumentTypes;
 using Void.Minecraft.Commands.Brigadier.Builder;
 using Void.Minecraft.Commands.Brigadier.Registry;
+using Void.Minecraft.Commands.Brigadier.Suggestion;
 using Void.Minecraft.Commands.Brigadier.Tree;
 using Void.Minecraft.Commands.Brigadier.Tree.Nodes;
 using Void.Minecraft.Events.Chat;
 using Void.Minecraft.Network;
 using Void.Proxy.Plugins.Common.Services.Commands;
 using Xunit;
+using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
 
 namespace Void.Unit.Tests.Commands;
 
@@ -144,6 +146,55 @@ public class CommandTreeTests
         byte[] tree = [0x02, 0x01, 0x00, 0x04, (byte)'h', (byte)'e', (byte)'l', (byte)'p', 0x00, 0x01, 0x00, 0x01];
 
         Assert.Null(new CommandTreeSerializer(ProtocolVersion.MINECRAFT_1_21).Splice(tree, new RootCommandNode()));
+    }
+
+    [Fact]
+    public void LeavesOutAnArgumentEverywhere()
+    {
+        // The argument is a command of its own, follows another, and is redirected to.
+        var color = RequiredArgumentBuilder.Create("color", StandIn.Create<IArgumentType>((_, _) => null)).Then(LiteralArgumentBuilder.Create("fast")).Build();
+        var paint = LiteralArgumentBuilder.Create("paint").Build();
+        paint.AddChild(color);
+
+        var commands = new RootCommandNode();
+        commands.AddChild(color);
+        commands.AddChild(paint);
+        commands.AddChild(LiteralArgumentBuilder.Create("dye").Redirect(color).Build());
+
+        var leftOut = new List<CommandNode>();
+        var serializer = new CommandTreeSerializer(ProtocolVersion.MINECRAFT_1_21);
+        byte[] withoutColor = [0x01, 0, 5, .. "paint"u8, 0x01, 0, 3, .. "dye"u8, 0];
+
+        Assert.Equal([3, 0x00, 2, 1, 2, .. withoutColor], serializer.Serialize(commands, (argument, reason) => leftOut.Add(argument)));
+        Assert.Same(color, Assert.Single(leftOut));
+
+        Assert.Equal([4, 0x00, 3, 1, 2, 3, 0x01, 0, 4, .. "help"u8, .. withoutColor], serializer.Splice([2, 0x00, 1, 1, 0x01, 0, 4, .. "help"u8, 0], commands, (argument, reason) => leftOut.Add(argument)));
+        Assert.Equal([color, color], leftOut);
+    }
+
+    // A plugin that loads or unloads adds or removes its commands and their suggestions
+    [Fact]
+    public async Task WritesCommandsWhilePluginsChangeThem()
+    {
+        SuggestionProvider suggestNothing = (context, builder, cancellationToken) => Suggestions.EmptyAsync();
+        var argument = (ArgumentCommandNode)RequiredArgumentBuilder.Create("enabled", BoolArgumentType.Bool()).Build();
+        var commands = new RootCommandNode();
+
+        var plugins = Task.Run(() =>
+        {
+            for (var i = 0; i < 1_000_000; i++)
+            {
+                commands.AddChild(argument);
+                argument.CustomSuggestions = suggestNothing;
+                argument.CustomSuggestions = null;
+                commands.RemoveChild(argument.Name);
+            }
+        }, TestContext.Current.CancellationToken);
+
+        while (!plugins.IsCompleted)
+            Deserialize(Serialize(commands, ProtocolVersion.MINECRAFT_1_21), ProtocolVersion.MINECRAFT_1_21);
+
+        await plugins;
     }
 
     [Fact]
