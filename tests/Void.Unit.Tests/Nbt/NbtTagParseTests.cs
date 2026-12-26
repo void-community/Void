@@ -31,4 +31,10 @@ public class NbtTagParseTests
     {
         Assert.Throws<EndOfStreamException>(() => NbtTag.Parse(Tag.AsMemory(0, 3), out _, readName: false));
     }
+
+    [Fact]
+    public void ReadsTheLastTagOfAName()
+    {
+        Assert.Equal("{a:2,b:3}", NbtTag.Parse("{a:1,b:3,a:2}").ToString());
+    }
 }

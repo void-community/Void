@@ -92,7 +92,7 @@ public static class StringNbt
             // Move to and parse the tag value
             scanner.MoveNext(true, true);
             var tag = ParseTag(childName, ref scanner);
-            result.Add(tag);
+            result[childName] = tag;
             scanner.MoveNext(true, true);
 
             // Comma encountered, read another tag.
