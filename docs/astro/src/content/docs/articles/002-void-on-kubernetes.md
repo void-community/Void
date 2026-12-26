@@ -58,6 +58,7 @@ spec:
       labels:
         app: void
     spec:
+      terminationGracePeriodSeconds: 3600   # how long players may take to leave
       containers:
         - name: void
           image: caunt/void:latest
@@ -98,9 +99,9 @@ spec:
             periodSeconds: 10
           lifecycle:
             preStop:
-              httpGet:
-                path: /slow-stop
-                port: watchdog
+              exec:
+                # Kubernetes stops the pod when this hook ends, so it waits until the proxy has stopped itself
+                command: ["bash", "-c", "printf 'GET /slow-stop HTTP/1.0\\r\\n\\r\\n' > /dev/tcp/127.0.0.1/80; sleep infinity"]
           resources:
             requests:
               cpu: "100m"
@@ -114,7 +115,8 @@ A few notes that matter more than they look:
 
 * **Readiness uses `/bound`**. It flips to ready only when Void has bound the player port and is accepting new connections. That prevents premature traffic during startup.
 * **Liveness uses `/health`**. If the process wedges, Kubernetes restarts it quickly. I keep the probe gentle; Void itself is fast.
-* **`preStop` calls `/slow-stop`**. That tells Void to stop accepting new connections and wait for current players to leave cleanly before the pod is terminated. It’s a small touch that prevents “everyone got kicked” incidents during rolling updates.
+* **`preStop` calls `/slow-stop` and then waits**. That tells Void to stop accepting new connections and wait for current players to leave cleanly before the pod is terminated. The waiting matters: as soon as the hook ends, Kubernetes sends a SIGTERM, and Void kicks everyone. When the last player has left, Void stops itself, and the hook ends with it. It’s a small touch that prevents “everyone got kicked” incidents during rolling updates.
+* **`terminationGracePeriodSeconds` limits the wait**. The default is 30 seconds. Here players get an hour before Kubernetes ends the pod regardless.
 
 ---
 
@@ -207,10 +209,10 @@ Here’s what actually happens during `kubectl rollout restart` with the spec ab
 * The new pod starts and stays unready until `/bound` returns OK.
 * The Service keeps sending players to the old pod.
 * When the new pod is ready, traffic equalizes.
-* Kubernetes sends a SIGTERM to the old pod, and `preStop` hits `/slow-stop`.
+* Kubernetes starts to terminate the old pod, and `preStop` hits `/slow-stop`.
 * Old pod pauses new joins, waits for players to exit naturally, then shuts down.
 
-If you need to force the cutover, you can call `/stop` against `void-watchdog` and it will kick sessions immediately. I reach for that only when I must.
+If you need to force the cutover, stop the old pod with `kubectl exec <old-pod> -- bash -c "kill 1"` and it will kick sessions immediately. Don’t call `/stop` against `void-watchdog` for that, because it can reach the new pod. I reach for that only when I must.
 
 ---
 
@@ -290,7 +292,7 @@ I tag images carefully (`latest` for stable, separate channels for development).
 
 * **Pod is “ready” but players can’t join**: check `/bound`. If it’s `503`, the socket isn’t accepting yet—investigate port collisions or security policies. Your Service might also be pointing at the wrong `targetPort`.
 * **Liveness keeps restarting the pod**: if `/health` flaps under load, look at CPU limits first. Then check GC pressure. Increase memory limit by a notch and retest.
-* **Rolling restart still kicked players**: confirm that `preStop` executed. If your node was evicted hard, the lifecycle hook may not run; consider PodDisruptionBudgets to avoid simultaneous evictions.
+* **Rolling restart still kicked players**: confirm that `preStop` executed, and that `terminationGracePeriodSeconds` gives players enough time. If your node was evicted hard, the lifecycle hook may not run; consider PodDisruptionBudgets to avoid simultaneous evictions.
 * **Plugins didn’t load**: verify URLs and that the [**container**](/docs/containers/) has egress. If dependencies are private, set `VOID_NUGET_REPOSITORIES` to reachable feeds.
 
 ---
