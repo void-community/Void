@@ -335,7 +335,10 @@ internal sealed partial class GameRuntime
         if (downloadsFound && downloads.TryGetProperty(propertyName: "artifact", out var artifact))
             downloadUrl = artifact.TryGetProperty(propertyName: "url", out var url) ? url.GetString() : null;
 
-        return new LwjglLibrary(parts[1], parts[2], parts.Length > 3 ? parts[3] : null, downloadUrl);
+        // Mojang's own builds, such as 3.4.3-mojang, have no Linux ARM64 natives, so each counts as the LWJGL release it is based on.
+        string version = parts[2].Split(separator: '-')[0];
+
+        return new LwjglLibrary(parts[1], version, parts.Length > 3 ? parts[3] : null, downloadUrl);
     }
 
     private static async Task<JsonDocument> ReadVersionMetadataAsync(HttpClient httpClient, string minecraftDirectory, string minecraftVersion, CancellationToken cancellationToken)

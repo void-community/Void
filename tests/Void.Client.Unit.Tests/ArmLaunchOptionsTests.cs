@@ -32,10 +32,12 @@ public sealed class ArmLaunchOptionsTests
     [Fact]
     public void CapturesUnsafeOnlyLwjglCore()
     {
+        // Minecraft 26.2 lists Mojang's build of FreeType first
         var plan = CreatePlan("""
             {
               "javaVersion": { "majorVersion": 25 },
               "libraries": [
+                { "name": "org.lwjgl:lwjgl-freetype:3.4.1-mojang-2.15.0.3" },
                 { "name": "org.lwjgl:lwjgl:3.4.1:unsafe", "downloads": { "artifact": { "url": "https://libraries.minecraft.net/org/lwjgl/lwjgl/3.4.1/lwjgl-3.4.1-unsafe.jar" } } },
                 { "name": "org.lwjgl:lwjgl-glfw:3.4.1" },
                 { "name": "org.lwjgl:lwjgl-opengl:3.4.1" }
@@ -44,11 +46,12 @@ public sealed class ArmLaunchOptionsTests
             """);
 
         Assert.Equal("3.4.1", plan.FixVersion);
-        Assert.Equal(["lwjgl-glfw", "lwjgl-opengl"], plan.Modules);
+        Assert.Equal(["lwjgl-freetype", "lwjgl-glfw", "lwjgl-opengl"], plan.Modules);
         Assert.Equal(new Uri("https://libraries.minecraft.net/org/lwjgl/lwjgl/3.4.1/lwjgl-3.4.1-unsafe.jar"), plan.UnsafeCoreDownloadUri);
     }
 
     [Theory]
+    [InlineData("3.4.3-mojang", 25, "3.4.3")]
     [InlineData("3.3.3", 21, "3.3.3")]
     [InlineData("3.3.2", 17, "3.3.2")]
     [InlineData("3.3.1", 17, "3.3.1")]
@@ -56,7 +59,8 @@ public sealed class ArmLaunchOptionsTests
     [InlineData("3.1.6", 8, "3.3.3")]
     public void UsesMinecraftLwjglVersionWhereArmNativesExist(string lwjglVersion, int javaMajorVersion, string expectedFixVersion)
     {
-        // Issue #1620: Sodium for 1.20.1 exits the game unless it runs on LWJGL 3.3.1, which has ARM64 natives. 3.2.2 and older have none.
+        // Issue #1620: Sodium for 1.20.1 exits the game unless it runs on LWJGL 3.3.1, which has Linux ARM64 natives. 3.2.2 and older have none,
+        // and neither do Mojang's own builds, which every module of Minecraft 26.4 is.
         var plan = CreatePlan($$"""
             {
               "javaVersion": { "majorVersion": {{javaMajorVersion}} },
