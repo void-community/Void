@@ -154,6 +154,9 @@ public static class ComponentNbtSerializer
                     case CopyToClipboard copyToClipboard:
                         clickEventTag["value"] = new NbtString(copyToClipboard.Value);
                         break;
+                    case UnknownEvent unknownEvent:
+                        clickEventTag = new NbtCompound(unknownEvent.Data.Fields.ToDictionary(field => field.Key, field => field.Value with { }));
+                        break;
                 }
 
                 tag["click_event"] = clickEventTag;
@@ -195,6 +198,9 @@ public static class ComponentNbtSerializer
                     if (showEntity.Name is not null)
                         hoverEventTag["name"] = Serialize(showEntity.Name);
                 }
+
+                if (hoverEvent.Content is UnknownEvent { } unknownEvent)
+                    hoverEventTag = new NbtCompound(unknownEvent.Data.Fields.ToDictionary(field => field.Key, field => field.Value with { }));
 
                 tag["hover_event"] = hoverEventTag;
             }
@@ -276,7 +282,7 @@ public static class ComponentNbtSerializer
             {
                 { Type: NbtTagType.Compound or NbtTagType.String } value => Deserialize(value),
                 _ => null
-            }).Where(component => component is not null).Cast<Component>();
+            }).Where(component => component is not null).Cast<Component>().ToArray();
 
             component = component with { Content = new TranslatableContent(translateNbtString.Value, fallbackNbtString?.Value, withComponents) };
         }
@@ -337,7 +343,7 @@ public static class ComponentNbtSerializer
             {
                 { Type: NbtTagType.Compound or NbtTagType.String } value => Deserialize(value),
                 _ => null
-            }).Where(component => component is not null).Cast<Component>();
+            }).Where(component => component is not null).Cast<Component>().ToArray();
 
             if (extraComponents is not null)
                 component = component with { Children = component.Children with { Extra = extraComponents } };
@@ -387,52 +393,71 @@ public static class ComponentNbtSerializer
             component = component with { Interactivity = component.Interactivity with { Insertion = insertionNbtString.Value } };
 
         if (TryGetAs<NbtCompound>(compound, "click_event") is { } clickEventNbtCompound)
-        {
-            var actionNbtString = GetAs<NbtString>(clickEventNbtCompound, "action");
-
-            var action = actionNbtString.Value switch
-            {
-                "open_url" => new OpenUrl(GetAs<NbtString>(clickEventNbtCompound, "url").Value) as IClickEventAction,
-                "open_file" => new OpenFile(GetAs<NbtString>(clickEventNbtCompound, "value").Value),
-                "run_command" => new RunCommand(GetAs<NbtString>(clickEventNbtCompound, "command").Value),
-                "suggest_command" => new SuggestCommand(GetAs<NbtString>(clickEventNbtCompound, "command").Value),
-                "change_page" => new ChangePage(GetAs<NbtInt>(clickEventNbtCompound, "page").Value),
-                "copy_to_clipboard" => new CopyToClipboard(GetAs<NbtString>(clickEventNbtCompound, "value").Value),
-                var value => throw new NotSupportedException(value)
-            };
-
-            component = component with { Interactivity = component.Interactivity with { ClickEvent = new ClickEvent(action) } };
-        }
+            component = component with { Interactivity = component.Interactivity with { ClickEvent = new ClickEvent(DeserializeEvent(clickEventNbtCompound, DeserializeClickEvent) ?? new UnknownEvent(clickEventNbtCompound)) } };
 
         if (TryGetAs<NbtCompound>(compound, "hover_event") is { } hoverEventNbtCompound)
+            component = component with { Interactivity = component.Interactivity with { HoverEvent = new HoverEvent(DeserializeEvent(hoverEventNbtCompound, DeserializeHoverEvent) ?? new UnknownEvent(hoverEventNbtCompound)) } };
+    }
+
+    private static T? DeserializeEvent<T>(NbtCompound compound, Func<NbtCompound, T?> deserialize) where T : class
+    {
+        try
         {
-            var actionNbtString = GetAs<NbtString>(hoverEventNbtCompound, "action");
-
-            var content = actionNbtString.Value switch
-            {
-                "show_text" => GetAs<NbtTag>(hoverEventNbtCompound, "value") switch
-                {
-                    NbtString value => new ShowText(Deserialize(value)),
-                    NbtCompound value => new ShowText(Deserialize(value)),
-                    var value => throw new NbtException(value)
-                } as IHoverEventAction,
-                "show_item" => new ShowItem(GetAs<NbtString>(hoverEventNbtCompound, "id").Value, TryGetAs<NbtInt>(hoverEventNbtCompound, "type")?.Value, TryGetAs<NbtCompound>(hoverEventNbtCompound, "components")),
-                "show_entity" => new ShowEntity(GetAs<NbtTag>(hoverEventNbtCompound, "uuid") switch
-                {
-                    NbtString idNbtString => Uuid.Parse(idNbtString.Value),
-                    NbtIntArray idNbtIntArray => Uuid.FromIntArray(idNbtIntArray.Data),
-                    var value => throw new NbtException(value)
-                },
-                TryGetAs<NbtString>(hoverEventNbtCompound, "id")?.Value,
-                TryGetAs<NbtTag>(hoverEventNbtCompound, "name") switch
-                {
-                    { } nameTag => Deserialize(nameTag),
-                    _ => null
-                }),
-                var value => throw new NotSupportedException(value)
-            };
-
-            component = component with { Interactivity = component.Interactivity with { HoverEvent = new HoverEvent(content) } };
+            return deserialize(compound);
         }
+        catch (Exception)
+        {
+            // An event that can't be read must not disconnect the player.
+            return null;
+        }
+    }
+
+    // JSON doesn't tell the types of numbers apart, so a small one is read as a byte or short.
+    internal static int? ReadInteger(NbtTag? tag)
+    {
+        return tag switch
+        {
+            NbtByte value => value.Value,
+            NbtShort value => value.Value,
+            NbtInt value => value.Value,
+            _ => null
+        };
+    }
+
+    private static IClickEventAction? DeserializeClickEvent(NbtCompound compound)
+    {
+        return GetAs<NbtString>(compound, "action").Value switch
+        {
+            "open_url" => new OpenUrl(GetAs<NbtString>(compound, "url").Value),
+            "open_file" => new OpenFile(GetAs<NbtString>(compound, "value").Value),
+            "run_command" => new RunCommand(GetAs<NbtString>(compound, "command").Value),
+            "suggest_command" => new SuggestCommand(GetAs<NbtString>(compound, "command").Value),
+            "change_page" => new ChangePage(ReadInteger(compound["page"]) ?? throw new NbtException(compound)),
+            "copy_to_clipboard" => new CopyToClipboard(GetAs<NbtString>(compound, "value").Value),
+            _ => null
+        };
+    }
+
+    private static IHoverEventAction? DeserializeHoverEvent(NbtCompound compound)
+    {
+        return GetAs<NbtString>(compound, "action").Value switch
+        {
+            "show_text" => new ShowText(Deserialize(GetAs<NbtTag>(compound, "value"))),
+            // Servers before 1.20.5 describe an item with other fields than components, which ShowItem can't hold.
+            "show_item" when compound.Fields.Keys.All(key => key is "action" or "id" or "count" or "components") => new ShowItem(GetAs<NbtString>(compound, "id").Value, ReadInteger(compound["count"]), TryGetAs<NbtCompound>(compound, "components")),
+            "show_entity" => new ShowEntity(GetAs<NbtTag>(compound, "uuid") switch
+            {
+                NbtString idNbtString => Uuid.Parse(idNbtString.Value),
+                NbtIntArray idNbtIntArray => Uuid.FromIntArray(idNbtIntArray.Data),
+                var value => throw new NbtException(value)
+            },
+            TryGetAs<NbtString>(compound, "id")?.Value,
+            TryGetAs<NbtTag>(compound, "name") switch
+            {
+                { } nameTag => Deserialize(nameTag),
+                _ => null
+            }),
+            _ => null
+        };
     }
 }

@@ -2,8 +2,8 @@
 using System.Linq;
 using System.Text.Json.Nodes;
 using Void.Minecraft.Components.Text.Colors;
+using Void.Minecraft.Components.Text.Serializers;
 using Void.Minecraft.Nbt;
-using Void.Minecraft.Nbt.Serializers.String;
 using Void.Minecraft.Nbt.Tags;
 using Void.Minecraft.Network;
 using Void.Minecraft.Network.Registries.Transformations.Mappings;
@@ -15,8 +15,6 @@ namespace Void.Minecraft.Components.Text.Transformers;
 /// <summary>Applies version-specific schema migrations to NBT text components.</summary>
 public static class ComponentNbtTransformers
 {
-    private const string ShowAchievementMarker = "!1.11.1=>1.12!";
-
     /// <summary>Reads, migrates, and rewrites one NBT component property using the naming convention required by the endpoint versions.</summary>
     /// <param name="wrapper">The packet wrapper whose cursor is advanced by one property.</param>
     /// <param name="from">The source protocol version.</param>
@@ -121,24 +119,12 @@ public static class ComponentNbtTransformers
         if (from > ProtocolVersion.MINECRAFT_1_15_2 && to <= ProtocolVersion.MINECRAFT_1_15_2)
             tag = Downgrade_v1_16_to_v1_15_2(tag);
 
-        if (from > ProtocolVersion.MINECRAFT_1_11_1 && to <= ProtocolVersion.MINECRAFT_1_11_1)
-            tag = Downgrade_v1_12_to_v1_11_1(tag);
-
-        if (from > ProtocolVersion.MINECRAFT_1_8 && to <= ProtocolVersion.MINECRAFT_1_8)
-            tag = Downgrade_v1_9_to_v1_8(tag);
-
         return tag;
     }
 
     [Obsolete("Rewrite properties yourself instead.")]
     private static NbtTag Upgrade(NbtTag tag, ProtocolVersion from, ProtocolVersion to)
     {
-        if (from <= ProtocolVersion.MINECRAFT_1_8 && to > ProtocolVersion.MINECRAFT_1_8)
-            tag = Upgrade_v1_8_to_v1_9(tag);
-
-        if (from <= ProtocolVersion.MINECRAFT_1_11_1 && to > ProtocolVersion.MINECRAFT_1_11_1)
-            tag = Upgrade_v1_11_1_to_v1_12(tag);
-
         if (from <= ProtocolVersion.MINECRAFT_1_15_2 && to > ProtocolVersion.MINECRAFT_1_15_2)
             tag = Upgrade_v1_15_2_to_v1_16(tag);
 
@@ -186,30 +172,6 @@ public static class ComponentNbtTransformers
         property = NbtProperty.FromNbtTag(tag);
         wrapper.Write(property);
     }
-
-    /// <summary>Reads, downgrades, and rewrites one NBT component property from 1.12 to 1.11.1 format.</summary>
-    /// <param name="wrapper">The packet wrapper whose cursor is advanced by one property.</param>
-    [Obsolete("Rewrite properties yourself instead.")]
-    public static void Passthrough_v1_12_to_v1_11_1(IMinecraftBinaryPacketWrapper wrapper)
-    {
-        var property = wrapper.Read<NbtProperty>();
-        var tag = Downgrade_v1_12_to_v1_11_1(property.AsNbtTag);
-
-        property = NbtProperty.FromNbtTag(tag);
-        wrapper.Write(property);
-    }
-
-    /// <summary>Reads, downgrades, and rewrites one NBT component property from 1.9 to 1.8 format.</summary>
-    /// <param name="wrapper">The packet wrapper whose cursor is advanced by one property.</param>
-    [Obsolete("Rewrite properties yourself instead.")]
-    public static void Passthrough_v1_9_to_v1_8(IMinecraftBinaryPacketWrapper wrapper)
-    {
-        var property = wrapper.Read<NbtProperty>();
-        var tag = Downgrade_v1_9_to_v1_8(property.AsNbtTag);
-
-        property = NbtProperty.FromNbtTag(tag);
-        wrapper.Write(property);
-    }
     #endregion
 
     #region Upgrade
@@ -247,30 +209,6 @@ public static class ComponentNbtTransformers
         property = NbtProperty.FromNbtTag(tag);
         wrapper.Write(property);
     }
-
-    /// <summary>Reads, upgrades, and rewrites one NBT component property from 1.11.1 to 1.12 format.</summary>
-    /// <param name="wrapper">The packet wrapper whose cursor is advanced by one property.</param>
-    [Obsolete("Rewrite properties yourself instead.")]
-    public static void Passthrough_v1_11_1_to_v1_12(IMinecraftBinaryPacketWrapper wrapper)
-    {
-        var property = wrapper.Read<NbtProperty>();
-        var tag = Upgrade_v1_11_1_to_v1_12(property.AsNbtTag);
-
-        property = NbtProperty.FromNbtTag(tag);
-        wrapper.Write(property);
-    }
-
-    /// <summary>Reads, upgrades, and rewrites one NBT component property from 1.8 to 1.9 format.</summary>
-    /// <param name="wrapper">The packet wrapper whose cursor is advanced by one property.</param>
-    [Obsolete("Rewrite properties yourself instead.")]
-    public static void Passthrough_v1_8_to_v1_9(IMinecraftBinaryPacketWrapper wrapper)
-    {
-        var property = wrapper.Read<NbtProperty>();
-        var tag = Upgrade_v1_8_to_v1_9(property.AsNbtTag);
-
-        property = NbtProperty.FromNbtTag(tag);
-        wrapper.Write(property);
-    }
     #endregion
 
     /// <summary>Converts snake-case 1.21.5 interaction fields to the nested 1.21.4 component schema.</summary>
@@ -289,31 +227,19 @@ public static class ComponentNbtTransformers
                     switch (action.Value)
                     {
                         case "show_text":
-                            hoverEvent.RenameKey("value", "contents");
+                            hoverEvent.TryRenameKey("value", "contents");
                             break;
-                        case "show_item":
+                        case "show_item" when hoverEvent.ContainsKey("id"):
                             var contents = new NbtCompound();
-
                             foreach (var (key, value) in hoverEvent.Fields)
                             {
-                                if (key is "action")
-                                    continue;
-
-                                if (key == "id")
-                                {
-                                    hoverEvent.RenameKey("id", "contents");
-                                    break;
-                                }
-                                else
-                                {
+                                if (key is not "action")
                                     contents[key] = value;
-                                }
                             }
 
-                            if (contents.Fields.Count > 0)
-                                hoverEvent["contents"] = contents;
+                            root["hoverEvent"] = new NbtCompound { ["action"] = action, ["contents"] = contents };
                             break;
-                        case "show_entity":
+                        case "show_entity" when hoverEvent.ContainsKey("uuid"):
                             var entityContents = new NbtCompound();
                             foreach (var (key, value) in hoverEvent.Fields)
                             {
@@ -328,7 +254,7 @@ public static class ComponentNbtTransformers
                                     entityContents[key] = value;
                             }
 
-                            hoverEvent["contents"] = entityContents;
+                            root["hoverEvent"] = new NbtCompound { ["action"] = action, ["contents"] = entityContents };
                             break;
                     }
                 }
@@ -343,13 +269,14 @@ public static class ComponentNbtTransformers
                     switch (action.Value)
                     {
                         case "open_url":
-                            clickEvent.RenameKey("url", "value");
+                            clickEvent.TryRenameKey("url", "value");
                             break;
                         case "run_command" or "suggest_command":
-                            clickEvent.RenameKey("command", "value");
+                            clickEvent.TryRenameKey("command", "value");
                             break;
-                        case "change_page" when clickEvent["page"] is NbtInt page:
-                            clickEvent.RenameKey("page", "value");
+                        case "change_page" when ComponentNbtSerializer.ReadInteger(clickEvent["page"]) is { } page:
+                            clickEvent.Fields.Remove("page");
+                            clickEvent["value"] = new NbtString(page.ToString());
                             break;
                     }
                 }
@@ -369,7 +296,6 @@ public static class ComponentNbtTransformers
     /// <summary>Converts entity-hover UUID integer arrays to strings for 1.20.2.</summary>
     /// <param name="tag">The component tag to mutate recursively.</param>
     /// <returns>The migrated tag.</returns>
-    /// <exception cref="NotSupportedException">An entity-hover identifier is neither an integer array nor a string.</exception>
     public static NbtTag Downgrade_v1_20_3_to_v1_20_2(NbtTag tag)
     {
         // Replace "show_entity" contents "id" int array value to string
@@ -379,16 +305,8 @@ public static class ComponentNbtTransformers
             {
                 if (hoverEvent["contents"] is NbtCompound contentsCompound)
                 {
-                    if (contentsCompound["action"] is NbtString action)
-                    {
-                        if (action.Value is "show_entity")
-                        {
-                            if (contentsCompound["id"] is NbtIntArray idIntArray)
-                                contentsCompound["id"] = new NbtString(Uuid.FromIntArray(idIntArray.Data).ToString());
-                            else if (contentsCompound["id"] is not NbtString)
-                                throw new NotSupportedException($"Non-string id value found: {contentsCompound["id"]}");
-                        }
-                    }
+                    if (hoverEvent["action"] is NbtString { Value: "show_entity" } && contentsCompound["id"] is NbtIntArray { Data.Length: 4 } idIntArray)
+                        contentsCompound["id"] = new NbtString(Uuid.FromIntArray(idIntArray.Data).ToString());
                 }
             }
 
@@ -417,21 +335,15 @@ public static class ComponentNbtTransformers
             // Replace the "contents" field with "value" field
             if (rootCompound["hoverEvent"] is NbtCompound hoverEvent)
             {
-                if (hoverEvent["contents"] is NbtCompound contentsCompound)
+                if (hoverEvent["contents"] is { } contents)
                 {
                     hoverEvent.Fields.Remove("contents");
 
-                    if (contentsCompound["action"] is NbtString action)
-                    {
-                        if (action.Value is "show_text" or "show_achievement")
-                        {
-                            hoverEvent["value"] = contentsCompound;
-                        }
-                        else if (action.Value is "show_item" or "show_entity")
-                        {
-                            hoverEvent["value"] = new NbtString(contentsCompound.ToString());
-                        }
-                    }
+                    // These games expect an item or entity as SNBT
+                    if (hoverEvent["action"] is NbtString { Value: "show_text" })
+                        hoverEvent["value"] = Downgrade_v1_16_to_v1_15_2(contents);
+                    else
+                        rootCompound.Fields.Remove("hoverEvent");
                 }
             }
 
@@ -446,86 +358,6 @@ public static class ComponentNbtTransformers
         // De-compact text component
         if (tag is NbtString rootString)
             tag = new NbtCompound { ["text"] = rootString };
-
-        return tag;
-    }
-
-    /// <summary>Restores marked achievement hover events when downgrading to 1.11.1.</summary>
-    /// <param name="tag">The component tag to mutate recursively.</param>
-    /// <returns>The migrated tag.</returns>
-    public static NbtTag Downgrade_v1_12_to_v1_11_1(NbtTag tag)
-    {
-        if (tag is NbtCompound rootCompound)
-        {
-            // Replace the "show_text" action back to "show_achievement"
-            if (rootCompound["hoverEvent"] is NbtCompound hoverEvent)
-            {
-                if (hoverEvent["value"] is { } value)
-                {
-                    if (hoverEvent["action"] is { } action)
-                    {
-                        if (value is NbtString valueString)
-                        {
-                            if (valueString.Value.StartsWith(ShowAchievementMarker))
-                            {
-                                if (action is NbtString { Value: "show_text" })
-                                {
-                                    hoverEvent["action"] = new NbtString("show_achievement");
-                                    hoverEvent["value"] = new NbtCompound { ["text"] = new NbtString(valueString.Value[ShowAchievementMarker.Length..]) };
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Replace recursive text components
-            if (rootCompound["with"] is NbtList with)
-                rootCompound["with"] = new NbtList(with.Data.Select(Downgrade_v1_12_to_v1_11_1), with.DataType);
-
-            if (rootCompound["extra"] is NbtList extra)
-                rootCompound["extra"] = new NbtList(extra.Data.Select(Downgrade_v1_12_to_v1_11_1), extra.DataType);
-        }
-
-        return tag;
-    }
-
-    /// <summary>Converts structured legacy hover values to scalar values for 1.8.</summary>
-    /// <param name="tag">The component tag to mutate recursively.</param>
-    /// <returns>The migrated tag.</returns>
-    /// <exception cref="NotSupportedException">A supported structured hover action has no text value.</exception>
-    public static NbtTag Downgrade_v1_9_to_v1_8(NbtTag tag)
-    {
-        if (tag is NbtCompound rootCompound)
-        {
-            // Replace the "show_text" action back to "show_achievement"
-            if (rootCompound["hoverEvent"] is NbtCompound hoverEvent)
-            {
-                if (hoverEvent["value"] is { } value)
-                {
-                    if (hoverEvent["action"] is NbtString { } action)
-                    {
-                        if (value is NbtCompound valueCompound)
-                        {
-                            if (action.Value is "show_achievement" or "show_entity" or "show_item")
-                            {
-                                if (valueCompound["text"] is not { } text)
-                                    throw new NotSupportedException($"Text value not found: {value}");
-
-                                hoverEvent["value"] = text;
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Replace recursive text components
-            if (rootCompound["with"] is NbtList with)
-                rootCompound["with"] = new NbtList(with.Data.Select(Downgrade_v1_9_to_v1_8), with.DataType);
-
-            if (rootCompound["extra"] is NbtList extra)
-                rootCompound["extra"] = new NbtList(extra.Data.Select(Downgrade_v1_9_to_v1_8), extra.DataType);
-        }
 
         return tag;
     }
@@ -546,16 +378,18 @@ public static class ComponentNbtTransformers
                     switch (action.Value)
                     {
                         case "show_text":
-                            hoverEvent.RenameKey("contents", "value");
+                            hoverEvent.TryRenameKey("contents", "value");
                             break;
-                        case "show_item" when hoverEvent["contents"] is NbtString contents:
-                            hoverEvent["id"] = contents;
+                        case "show_item" when hoverEvent["contents"] is NbtString:
+                            hoverEvent.RenameKey("contents", "id");
                             break;
                         case "show_item" when hoverEvent["contents"] is NbtCompound contents:
+                            hoverEvent.Fields.Remove("contents");
                             foreach (var (key, value) in contents.Fields)
                                 hoverEvent[key] = value;
                             break;
                         case "show_entity" when hoverEvent["contents"] is NbtCompound contents:
+                            hoverEvent.Fields.Remove("contents");
                             foreach (var (key, value) in contents.Fields)
                             {
                                 var newKey = key switch
@@ -581,13 +415,14 @@ public static class ComponentNbtTransformers
                     switch (action.Value)
                     {
                         case "open_url":
-                            clickEvent.RenameKey("value", "url");
+                            clickEvent.TryRenameKey("value", "url");
                             break;
                         case "run_command" or "suggest_command":
-                            clickEvent.RenameKey("value", "command");
+                            clickEvent.TryRenameKey("value", "command");
                             break;
-                        case "change_page" when clickEvent["value"] is NbtString page:
-                            clickEvent["page"] = new NbtInt(int.Parse(page.Value));
+                        case "change_page" when clickEvent["value"] is NbtString page && int.TryParse(page.Value, out var number):
+                            clickEvent.Fields.Remove("value");
+                            clickEvent["page"] = new NbtInt(number);
                             break;
                     }
                 }
@@ -615,7 +450,6 @@ public static class ComponentNbtTransformers
     /// <summary>Upgrades hover values and compact strings to the 1.16 NBT component schema.</summary>
     /// <param name="tag">The component tag to mutate recursively.</param>
     /// <returns>The migrated tag.</returns>
-    /// <exception cref="NotSupportedException">An item or entity hover value has no SNBT text field.</exception>
     public static NbtTag Upgrade_v1_15_2_to_v1_16(NbtTag tag)
     {
         if (tag is NbtCompound root)
@@ -624,124 +458,27 @@ public static class ComponentNbtTransformers
             if (root["color"] is NbtString { Value: "reset" })
                 root["color"] = new NbtString("white");
 
-            // Replace the "value" field with "contents" field
-            if (root["hoverEvent"] is NbtCompound hoverEvent)
+            // Replace the "value" field with "contents" field. Newer games still read the "value" field of items and entities, which holds SNBT.
+            if (root["hoverEvent"] is NbtCompound hoverEvent && hoverEvent["value"] is { } value)
             {
-                if (hoverEvent["value"] is NbtTag value)
+                if (hoverEvent["action"] is NbtString { Value: "show_text" })
                 {
                     hoverEvent.Fields.Remove("value");
-
-                    if (hoverEvent["action"] is NbtString action)
-                    {
-                        var contents = (NbtTag?)null;
-
-                        if (action.Value is "show_text" or "show_achievement")
-                        {
-                            contents = value;
-                        }
-                        else if (action.Value is "show_item" or "show_entity")
-                        {
-                            if (value is not NbtCompound compoundValue)
-                                throw new NotSupportedException($"Non-compound value found: {value}");
-
-                            if (compoundValue["text"] is not { } text)
-                                throw new NotSupportedException("Text in value not found");
-
-                            if (text is not NbtString textValue)
-                                throw new NotSupportedException($"Non-string text value found: {text}");
-
-                            contents = NbtStringSerializer.Deserialize(textValue.Value);
-                        }
-
-                        hoverEvent["contents"] = contents;
-                    }
+                    hoverEvent["contents"] = Upgrade_v1_15_2_to_v1_16(value);
                 }
-
-                // Replace recursive text components
-                if (root["with"] is NbtList with)
-                    root["with"] = new NbtList(with.Data.Select(Upgrade_v1_15_2_to_v1_16), with.DataType);
-
-                if (root["extra"] is NbtList extra)
-                    root["extra"] = new NbtList(extra.Data.Select(Upgrade_v1_15_2_to_v1_16), extra.DataType);
             }
+
+            // Replace recursive text components
+            if (root["with"] is NbtList with)
+                root["with"] = new NbtList(with.Data.Select(Upgrade_v1_15_2_to_v1_16), with.DataType is NbtTagType.String ? NbtTagType.Compound : with.DataType);
+
+            if (root["extra"] is NbtList extra)
+                root["extra"] = new NbtList(extra.Data.Select(Upgrade_v1_15_2_to_v1_16), extra.DataType is NbtTagType.String ? NbtTagType.Compound : extra.DataType);
         }
 
         // De-compact text component
         if (tag is NbtString rootString)
             tag = new NbtCompound { ["text"] = rootString };
-
-        return tag;
-    }
-
-    /// <summary>Converts achievement hover events to marked text hover events for 1.12.</summary>
-    /// <param name="tag">The component tag to mutate recursively.</param>
-    /// <returns>The migrated tag.</returns>
-    public static NbtTag Upgrade_v1_11_1_to_v1_12(NbtTag tag)
-    {
-        if (tag is NbtCompound root)
-        {
-            // Replace the "show_achievement" action with "show_text"
-            if (root["hoverEvent"] is NbtCompound hoverEvent)
-            {
-                if (hoverEvent["value"] is NbtCompound { } value)
-                {
-                    if (hoverEvent["action"] is { } action)
-                    {
-                        if (action is NbtString { Value: "show_achievement" })
-                        {
-                            hoverEvent["action"] = new NbtString("show_text");
-
-                            if (value["text"] is not NbtString { } text)
-                                throw new NotSupportedException($"Text value not found: {value}");
-
-                            hoverEvent["value"] = new NbtString(ShowAchievementMarker + text.Value);
-                        }
-                    }
-                }
-            }
-
-            // Replace recursive text components
-            if (root["with"] is NbtList with)
-                root["with"] = new NbtList(with.Data.Select(Upgrade_v1_11_1_to_v1_12), with.DataType);
-
-            if (root["extra"] is NbtList extra)
-                root["extra"] = new NbtList(extra.Data.Select(Upgrade_v1_11_1_to_v1_12), extra.DataType);
-        }
-
-        return tag;
-    }
-
-    /// <summary>Wraps supported scalar hover values in text compounds for 1.9.</summary>
-    /// <param name="tag">The component tag to mutate recursively.</param>
-    /// <returns>The migrated tag.</returns>
-    public static NbtTag Upgrade_v1_8_to_v1_9(NbtTag tag)
-    {
-        if (tag is NbtCompound root)
-        {
-            if (root["hoverEvent"] is NbtCompound hoverEvent)
-            {
-                if (hoverEvent["value"] is { } value)
-                {
-                    if (hoverEvent["action"] is NbtString { } action)
-                    {
-                        if (action.Value is "show_achievement" or "show_entity" or "show_item")
-                        {
-                            if (value is NbtCompound valueAsCompound && valueAsCompound.ContainsKey("text"))
-                                hoverEvent["value"] = value; // Minecraft Console Clients sends NbtCompound as value
-                            else
-                                hoverEvent["value"] = new NbtCompound { ["text"] = value }; // Vanilla behavior
-                        }
-                    }
-                }
-            }
-
-            // Replace recursive text components
-            if (root["with"] is NbtList with)
-                root["with"] = new NbtList(with.Data.Select(Upgrade_v1_8_to_v1_9), with.DataType);
-
-            if (root["extra"] is NbtList extra)
-                root["extra"] = new NbtList(extra.Data.Select(Upgrade_v1_8_to_v1_9), extra.DataType);
-        }
 
         return tag;
     }
