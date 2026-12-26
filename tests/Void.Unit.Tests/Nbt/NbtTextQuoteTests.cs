@@ -19,4 +19,18 @@ public class NbtTextQuoteTests
         var name = Assert.IsType<NbtCompound>(NbtTag.Parse(text))["Name"];
         Assert.Equal("""{"text":"a\\b"}""", Assert.IsType<NbtString>(name).Value);
     }
+
+    [Theory]
+    [InlineData("""{a:[";x"]}""")]
+    [InlineData("""{a:[';x']}""")]
+    public void ReadsAListWhoseFirstTextStartsWithASemicolon(string text)
+    {
+        Assert.Equal("""{a:[";x"]}""", NbtTag.Parse(text).ToString());
+    }
+
+    [Fact]
+    public void ReadsAnArrayOfNumbers()
+    {
+        Assert.IsType<NbtIntArray>(Assert.IsType<NbtCompound>(NbtTag.Parse("{a:[I;1]}"))["a"]);
+    }
 }
