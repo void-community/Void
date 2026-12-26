@@ -1,4 +1,5 @@
 ﻿using Void.Minecraft.Buffers;
+using Void.Minecraft.Buffers.Exceptions;
 using Void.Minecraft.Nbt;
 using Void.Minecraft.Network;
 using Void.Minecraft.Network.Messages.Packets;
@@ -144,9 +145,7 @@ public class JoinGamePacket : IMinecraftClientboundPacket<JoinGamePacket>
 
         var previousGamemode = buffer.ReadUnsignedByte();
 
-        var levelNames = new string[buffer.ReadVarInt()];
-        for (var i = 0; i < levelNames.Length; i++)
-            levelNames[i] = buffer.ReadString();
+        var levelNames = ReadLevelNames(ref buffer);
 
         var bufferPosition = buffer.Position;
         var registryLength = NbtTag.Parse(buffer.ReadToEnd().ToArray(), out var registry, true);
@@ -230,14 +229,28 @@ public class JoinGamePacket : IMinecraftClientboundPacket<JoinGamePacket>
         };
     }
 
+    private static string[] ReadLevelNames(ref MinecraftBuffer buffer)
+    {
+        var count = buffer.ReadVarInt();
+
+        // Each name takes at least one byte
+        if (count > buffer.Length - buffer.Position)
+            throw new EndOfBufferException(buffer.Length, buffer.Position, count);
+
+        var levelNames = new string[count];
+
+        for (var i = 0; i < levelNames.Length; i++)
+            levelNames[i] = buffer.ReadString();
+
+        return levelNames;
+    }
+
     private static JoinGamePacket Decode1202Up(ref MinecraftBuffer buffer, ProtocolVersion protocolVersion)
     {
         var entityId = buffer.ReadInt();
         var isHardcore = buffer.ReadBoolean();
 
-        var levelNames = new string[buffer.ReadVarInt()];
-        for (var i = 0; i < levelNames.Length; i++)
-            levelNames[i] = buffer.ReadString();
+        var levelNames = ReadLevelNames(ref buffer);
 
         var maxPlayers = buffer.ReadVarInt();
         var viewDistance = buffer.ReadVarInt();

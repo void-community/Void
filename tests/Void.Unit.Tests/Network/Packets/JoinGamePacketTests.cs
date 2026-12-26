@@ -1,7 +1,9 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using Void.Minecraft.Buffers;
+using Void.Minecraft.Buffers.Exceptions;
 using Void.Minecraft.Nbt.Tags;
 using Void.Minecraft.Network;
 using Void.Minecraft.World;
@@ -25,6 +27,32 @@ public class JoinGamePacketTests
 
         Assert.False(buffer.HasData);
         Assert.Equal(written, Encode(read, protocolVersion));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AllocatesNothingForMoreLevelsThanThePacketHolds(bool is1_20_2)
+    {
+        var protocolVersion = is1_20_2 ? ProtocolVersion.MINECRAFT_1_20_2 : ProtocolVersion.MINECRAFT_1_20;
+        var packet = CreatePacket(protocolVersion);
+        packet.LevelNames = [];
+
+        // The packet starts with the entity ID and hardcore, and before 1.20.2 with both game modes. Then follows the number of levels.
+        var bytes = Encode(packet, protocolVersion);
+        var countIndex = is1_20_2 ? 5 : 7;
+        Assert.Equal(0, bytes[countIndex]);
+        byte[] hugeCount = [.. bytes[..countIndex], 0xFF, 0xFF, 0xFF, 0x7F, .. bytes[(countIndex + 1)..]];
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+
+        Assert.Throws<EndOfBufferException>(() =>
+        {
+            var buffer = new MinecraftBuffer(new MemoryStream(hugeCount));
+            JoinGamePacket.Decode(ref buffer, protocolVersion);
+        });
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1024 * 1024);
     }
 
     [Fact]

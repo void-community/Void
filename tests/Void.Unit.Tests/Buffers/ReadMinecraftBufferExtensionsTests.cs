@@ -1,5 +1,7 @@
 using System;
+using System.IO;
 using Void.Minecraft.Buffers;
+using Void.Minecraft.Buffers.Exceptions;
 using Void.Minecraft.Buffers.Extensions;
 using Void.Minecraft.Components.Text;
 using Void.Minecraft.Components.Text.Properties;
@@ -12,6 +14,70 @@ namespace Void.Unit.Tests.Buffers;
 
 public class ReadMinecraftBufferExtensionsTests
 {
+    [Fact]
+    public void ReadIntArray_ReadsNoMoreThanTheBufferHolds()
+    {
+        Assert.Equal([1, 2], ReadIntArray([2, 0, 0, 0, 1, 0, 0, 0, 2]));
+        AssertRefusesWithoutAllocating(ReadIntArray, [3, 0, 0, 0, 1, 0, 0, 0, 2]);
+        AssertRefusesWithoutAllocating(ReadIntArray, [0xFF, 0xFF, 0xFF, 0x7F, 0, 0, 0, 1]);
+
+        static int[] ReadIntArray(byte[] bytes)
+        {
+            var buffer = new BufferSpan(bytes);
+            return buffer.ReadIntArray().ToArray();
+        }
+    }
+
+    [Fact]
+    public void ReadPropertyArray_ReadsNoMoreThanTheBufferHolds()
+    {
+        foreach (var readPropertyArray in new Func<byte[], Property[]>[] { ReadFromSpan, ReadFromStream })
+        {
+            // The end of Login Success for a player without properties
+            Assert.Empty(readPropertyArray([0]));
+
+            // Properties with an empty name and value, and without a signature
+            Assert.Equal(2, readPropertyArray([2, 0, 0, 0, 0, 0, 0]).Length);
+            AssertRefusesWithoutAllocating(readPropertyArray, [3, 0, 0, 0, 0, 0, 0]);
+            AssertRefusesWithoutAllocating(readPropertyArray, [0xFF, 0xFF, 0xFF, 0x7F, 0, 0, 0]);
+        }
+
+        static Property[] ReadFromSpan(byte[] bytes)
+        {
+            var buffer = new BufferSpan(bytes);
+            return buffer.ReadPropertyArray().ToArray();
+        }
+
+        static Property[] ReadFromStream(byte[] bytes)
+        {
+            var buffer = new MinecraftBuffer(new MemoryStream(bytes));
+            return buffer.ReadPropertyArray();
+        }
+    }
+
+    // Packets from the network are read from a stream
+    [Fact]
+    public void ReadFromStream_ReadsNoMoreThanTheBufferHolds()
+    {
+        Assert.Equal("ab", ReadString([2, (byte)'a', (byte)'b']));
+        AssertRefusesWithoutAllocating(ReadString, [3, (byte)'a', (byte)'b']);
+        AssertRefusesWithoutAllocating(ReadString, [0xFF, 0xFF, 0xFF, 0x7F, (byte)'a', (byte)'b']);
+
+        static string ReadString(byte[] bytes)
+        {
+            var buffer = new MinecraftBuffer(new MemoryStream(bytes));
+            return buffer.ReadString();
+        }
+    }
+
+    private static void AssertRefusesWithoutAllocating<T>(Func<byte[], T> read, byte[] bytes)
+    {
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.Throws<EndOfBufferException>(() => { read(bytes); });
+
+        Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - before, 0, 1024 * 1024);
+    }
+
     [Fact]
     public void ReadUnsignedByte_ReturnsExpected()
     {
