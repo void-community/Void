@@ -260,6 +260,11 @@ public class HandshakeService(IPlayerContext context) : IEventListener
                     },
                     PacketIdDefinitions.ClientboundPlayPluginMessage);
                 break;
+
+            // Servers sync their registries during configuration.
+            case { Phase: Phase.Configuration, Side: Side.Server }:
+                @event.Player.RegisterPacket<PluginMessagePacket>(@event.Channel, Operation.Read, PacketIdDefinitions.ClientboundConfigurationPluginMessage);
+                break;
         }
     }
 

@@ -8,7 +8,7 @@ namespace Void.Minecraft.Commands.Brigadier.ArgumentTypes;
 /// An argument of a type the proxy doesn't know, such as one a mod registers. It reaches the player exactly as the server sent it, so a
 /// client with the same mods reads it as it would on a direct connection.
 /// </summary>
-/// <param name="Mapping">The argument type as the server named it: its identifier before 1.19, or its numeric ID from 1.19.</param>
+/// <param name="Mapping">The argument type as the server named it: its identifier before 1.19, or its numeric ID from 1.19, with its identifier when the server syncs its argument types.</param>
 /// <param name="Properties">The argument type's properties as the server sent them.</param>
 public record UnknownArgumentType(ArgumentSerializerMapping Mapping, ReadOnlyMemory<byte> Properties) : IArgumentType
 {

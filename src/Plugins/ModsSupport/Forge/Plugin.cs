@@ -23,6 +23,7 @@ public class Plugin(IDependencyService dependencies) : IProtocolPlugin
         dependencies.Register(services =>
         {
             services.AddScoped<HandshakeService>();
+            services.AddScoped<ArgumentTypeIdsService>();
         });
     }
 }

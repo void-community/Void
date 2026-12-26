@@ -23,6 +23,7 @@
 
 	<ItemGroup>
 	  <None Include="Commands\Fixtures\*.bin" CopyToOutputDirectory="PreserveNewest" />
+	  <None Include="Commands\Fixtures\*.txt" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 
 	<ItemGroup>

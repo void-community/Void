@@ -178,6 +178,13 @@ public static class PacketIdDefinitions
 
     #region Configuration - Clientbound
 
+    /// <summary>Mappings for the clientbound configuration plugin message packet.</summary>
+    public static readonly MinecraftPacketIdMapping[] ClientboundConfigurationPluginMessage =
+    [
+        new(0x00, ProtocolVersion.MINECRAFT_1_20_2),
+        new(0x01, ProtocolVersion.MINECRAFT_1_20_5)
+    ];
+
     /// <summary>Mappings for the clientbound configuration disconnect packet.</summary>
     public static readonly MinecraftPacketIdMapping[] ClientboundConfigurationDisconnect =
     [
