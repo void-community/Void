@@ -46,15 +46,20 @@ public class FailoverService(IServerService servers) : IEventListener
     }
 
     [Subscribe]
-    public void OnPlayerKick(PlayerKickEvent @event)
+    public ValueTask OnPlayerKick(PlayerKickEvent @event, CancellationToken cancellationToken)
     {
         if (_kick is not var (_, reason))
-            return;
+            return ValueTask.CompletedTask;
 
         _kick = null;
         @event.Text = reason.SerializeLegacy();
 
-        if (@event is MinecraftPlayerKickEvent minecraftPlayerKick)
-            minecraftPlayerKick.Reason = reason;
+        // The proxy's own kicks only have a plain text, which can't hold the reason as the server sent it.
+        // Nothing here waits for the second kick: it lasts until the player left, and a plugin whose code still waits can't unload.
+        if (@event is not MinecraftPlayerKickEvent minecraftPlayerKick)
+            return @event.Player.KickAsync(reason, cancellationToken);
+
+        minecraftPlayerKick.Reason = reason;
+        return ValueTask.CompletedTask;
     }
 }
