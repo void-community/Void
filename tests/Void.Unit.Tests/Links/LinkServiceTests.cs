@@ -110,6 +110,56 @@ public class LinkServiceTests
     }
 
     [Fact]
+    public async Task PlayerGoesBackAlthoughTheLinkItMovedFromStopped()
+    {
+        var test = new Proxy(closingAuthentications: 0);
+        await test.Links.ConnectAsync(test.Player, test.Server, TestContext.Current.CancellationToken);
+
+        // The next server closes the connection on both tries. The link that stops can cancel the token of the command that started the move.
+        test.ClosingAuthentications = 2;
+        using var command = new CancellationTokenSource();
+        test.ServerConnecting = command.Cancel;
+        await test.Links.ConnectAsync(test.Player, test.LastServer, command.Token);
+
+        Assert.Equal([(test.Server, true), (test.Server, false)], test.StartedLinks);
+    }
+
+    [Fact]
+    public async Task PlayerGetsTheNextServerAlthoughTheLinkItMovedFromStopped()
+    {
+        var test = new Proxy(closingAuthentications: 2);
+
+        using var command = new CancellationTokenSource();
+        test.ServerConnecting = command.Cancel;
+        await test.Links.ConnectAnywhereAsync(test.Player, command.Token);
+
+        Assert.Equal([(test.LastServer, false)], test.StartedLinks);
+    }
+
+    [Fact]
+    public async Task StoppingProxyTriesNoFurtherServer()
+    {
+        var test = new Proxy(closingAuthentications: 2);
+        test.ServerConnecting = test.Stopping.Cancel;
+
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await test.Links.ConnectAnywhereAsync(test.Player, TestContext.Current.CancellationToken));
+        Assert.Equal(1, test.ServerConnections);
+    }
+
+    [Fact]
+    public async Task MoveThatIsCanceledBeforeItStartsLeavesThePlayerOnItsServer()
+    {
+        var test = new Proxy(closingAuthentications: 0);
+        await test.Links.ConnectAsync(test.Player, test.Server, TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await test.Links.ConnectAsync(test.Player, test.LastServer, new CancellationToken(canceled: true)));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await test.Links.ConnectAnywhereAsync(test.Player, new CancellationToken(canceled: true)));
+
+        Assert.True(test.Links.HasLink(test.Player));
+        Assert.Equal([(test.Server, true)], test.StartedLinks);
+    }
+
+    [Fact]
     public async Task ServerThatClosesTheConnectionOfAJoiningPlayerIsJoinedOnceMore()
     {
         // A server can drop a player that joins it by a race of its own, which another try usually passes.
@@ -265,6 +315,7 @@ public class LinkServiceTests
                     return null;
 
                 ServerConnections++;
+                ServerConnecting?.Invoke();
                 return ValueTask.FromResult(StandIn.Create<INetworkChannel>((_, _) => null));
             });
 
@@ -309,12 +360,16 @@ public class LinkServiceTests
                 _ => null
             });
 
-            Links = new LinkService(NullLogger<LinkService>.Instance, StandIn.Create<IServerService>((method, _) => method.Name is "get_All" ? new[] { Server, LastServer } : null), events, StandIn.Create<IHostApplicationLifetime>((_, _) => null));
+            Links = new LinkService(NullLogger<LinkService>.Instance, StandIn.Create<IServerService>((method, _) => method.Name is "get_All" ? new[] { Server, LastServer } : null), events, StandIn.Create<IHostApplicationLifetime>((method, _) => method.Name is "get_ApplicationStopping" ? Stopping.Token : null));
         }
 
         public LinkService Links { get; }
 
         public Func<ValueTask<IServer?>> SearchServer { get; set; } = () => ValueTask.FromResult<IServer?>(null);
+
+        public CancellationTokenSource Stopping { get; } = new();
+
+        public Action? ServerConnecting { get; set; }
 
         public int ClosingAuthentications { get; set; }
 
