@@ -432,19 +432,25 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     }
 
     // A separate method, so that it has its own state machine. Otherwise the caller, which waits for the plugin to be collected, would
-    // hold the last plugin the events were raised for.
+    // hold the plugins the events were raised for.
     // An unload that has started can't be undone: the listeners already notified have let the plugin go. So nothing cancels it, and it
     // continues when a listener fails.
     private async ValueTask ThrowUnloadEventsAsync(WeakPluginContainer container)
     {
         using var _ = await _lock.LockAsync();
 
-        foreach (var plugin in container.Plugins)
+        // Once their listeners are gone, the plugins can be collected at any time. So this holds them until the last event.
+        IPlugin[] plugins = [.. container.Plugins];
+
+        foreach (var plugin in plugins)
         {
             logger.LogTrace("Unloading {PluginName} plugin", plugin.Name);
             await ThrowUnloadEventAsync(new PluginUnloadingEvent(plugin), plugin.Name);
-            await ThrowUnloadEventAsync(new PluginUnloadedEvent(plugin), plugin.Name);
         }
+
+        // Only now, because the first of these events removes the listeners of every plugin of the container
+        foreach (var plugin in plugins)
+            await ThrowUnloadEventAsync(new PluginUnloadedEvent(plugin), plugin.Name);
     }
 
     private async ValueTask ThrowUnloadEventAsync<TEvent>(TEvent @event, string pluginName) where TEvent : IEvent
