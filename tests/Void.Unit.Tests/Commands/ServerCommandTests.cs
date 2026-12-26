@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Commands.Brigadier;
 using Void.Proxy.Api.Commands;
 using Void.Proxy.Api.Console;
@@ -11,8 +13,10 @@ using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
 using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Api.Servers;
+using Void.Proxy.Api.Settings;
 using Void.Proxy.Plugins.Essentials;
 using Void.Proxy.Plugins.Essentials.Redirection;
+using Void.Proxy.Servers;
 using Xunit;
 using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
 
@@ -39,7 +43,28 @@ public class ServerCommandTests
     [Fact]
     public async Task WithoutAnotherServerThePlayerStays()
     {
-        Assert.Null(await ExecuteAsync(Lobby, Lobby));
+        var messages = new List<string>();
+
+        Assert.Null(await ExecuteAsync("server", messages, Lobby, Lobby));
+        Assert.Empty(messages);
+    }
+
+    [Fact]
+    public async Task MovesThePlayerToTheNamedServer()
+    {
+        // In Turkish, the small letter of I isn't i
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
+
+        Assert.Equal(Survival, await ExecuteAsync("server SURVIVAL", messages: [], Lobby, Lobby, Survival, Creative));
+    }
+
+    [Fact]
+    public async Task WithAnUnknownNameThePlayerStays()
+    {
+        var messages = new List<string>();
+
+        Assert.Null(await ExecuteAsync("server surviva", messages, Lobby, Lobby, Survival, Creative));
+        Assert.Equal(["No server is named surviva"], messages);
     }
 
     /// <summary>Runs <c>/server</c> often enough to see every server the player can be moved to.</summary>
@@ -57,6 +82,11 @@ public class ServerCommandTests
     /// <returns>The server the player is moved to, or <see langword="null"/> when the player stays.</returns>
     private static async Task<IServer?> ExecuteAsync(IServer current, params IServer[] all)
     {
+        return await ExecuteAsync("server", messages: [], current, all);
+    }
+
+    private static async Task<IServer?> ExecuteAsync(string command, List<string> messages, IServer current, params IServer[] all)
+    {
         IServer? target = null;
         var link = StandIn.Create<ILink>((_, _) => current);
         var links = StandIn.Create<ILinkService>((method, arguments) =>
@@ -73,13 +103,22 @@ public class ServerCommandTests
 
         var services = StandIn.Create<IServiceProvider>((_, _) => links);
         var context = StandIn.Create<IPlayerContext>((_, _) => services);
-        var player = StandIn.Create<IPlayer>((_, _) => context);
+        var player = StandIn.Create<IPlayer>((method, arguments) =>
+        {
+            if (method.Name is not nameof(IPlayer.SendMessageAsync))
+                return context;
+
+            messages.Add($"{arguments[0]}");
+            return ValueTask.CompletedTask;
+        });
+
         var dispatcher = new CommandDispatcher();
         var plugin = new Plugin(StandIn.Create<IDependencyService>((_, _) => null), StandIn.Create<IConsoleService>((_, _) => null));
-        var redirection = new RedirectionService(plugin, StandIn.Create<IServerService>((_, _) => all), StandIn.Create<ICommandService>((_, _) => dispatcher), links);
+        var servers = new ServerService(NullLogger<ServerService>.Instance, StandIn.Create<ISettings>((_, _) => all), StandIn.Create<IConsoleService>((_, _) => null));
+        var redirection = new RedirectionService(plugin, servers, StandIn.Create<ICommandService>((_, _) => dispatcher), links);
         redirection.OnPluginLoading(new PluginLoadingEvent(plugin));
 
-        await dispatcher.ExecuteAsync("server", player, TestContext.Current.CancellationToken);
+        await dispatcher.ExecuteAsync(command, player, TestContext.Current.CancellationToken);
         return target;
     }
 }
