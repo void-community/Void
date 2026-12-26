@@ -303,15 +303,17 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
 
     private void RemovePlugin(Assembly assembly)
     {
-        // Remove the container before the listeners. A listener that the container resolves in the meantime unregisters itself, because its
-        // plugin is gone.
-        var removed = _plugins.TryRemove(assembly, out var container);
-
         // The assemblies that the plugin depends on load into its context and unload with it. So their listeners are removed with the plugin too.
         var context = AssemblyLoadContext.GetLoadContext(assembly) is { IsCollectible: true } pluginContext ? pluginContext : null;
-
         var events = rootContainer.GetRequiredService<IEventService>();
-        events.UnregisterListeners(events.Listeners.Where(listener => IsOfPlugin(listener.GetType().Assembly)));
+
+        // Remove the listeners before the container, which tells which player a scoped listener belongs to. Without it, the listener would get
+        // the events of every player.
+        UnregisterListeners();
+        var removed = _plugins.TryRemove(assembly, out var container);
+
+        // And those that the container resolved in the meantime. A listener that it resolves later unregisters itself, because its plugin is gone.
+        UnregisterListeners();
 
         if (!removed || container is null)
             return;
@@ -327,6 +329,8 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         DropDisposedScopeMaps();
 
         return;
+
+        void UnregisterListeners() => events.UnregisterListeners(events.Listeners.Where(listener => IsOfPlugin(listener.GetType().Assembly)));
 
         bool IsOfPlugin(Assembly listenerAssembly) => listenerAssembly == assembly || (context is not null && AssemblyLoadContext.GetLoadContext(listenerAssembly) == context);
     }
