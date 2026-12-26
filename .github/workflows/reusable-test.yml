@@ -351,3 +351,7 @@ jobs:
       - name: Run unit tests
         if: ${{ matrix.test-kind == 'unit' }}
         run: dotnet test tests/Void.Unit.Tests --verbosity normal
+
+      - name: Run client unit tests
+        if: ${{ matrix.test-kind == 'unit' }}
+        run: dotnet test tests/Void.Client.Unit.Tests --configuration Release --no-build --verbosity normal

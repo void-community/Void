@@ -286,7 +286,7 @@ public class SessionDiagnosticsTests : IDisposable
 
         var files = await ReadArchiveAsync(diagnostics, id);
         Assert.EndsWith(new string(character, ((2 * 1024 * 1024) - 1) / Encoding.UTF8.GetByteCount(character.ToString())) + "a", files["logs-latest.log"]);
-        Assert.Contains("Truncated logs/latest.log", files["session.json"]);
+        Assert.Contains("latest.log to its last 2097152 bytes", files["session.json"]);
     }
 
     [Fact]
