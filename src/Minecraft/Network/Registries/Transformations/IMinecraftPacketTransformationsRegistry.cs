@@ -52,13 +52,14 @@ public interface IMinecraftPacketTransformationsRegistry
     /// <param name="mappings">Packet types keyed by their transformation mappings.</param>
     /// <param name="protocolVersion">The current protocol version used to filter mappings.</param>
     /// <returns>This registry.</returns>
-    /// <exception cref="ArgumentException">More than one mapping set attempts to register the same packet type.</exception>
+    /// <exception cref="ArgumentException">More than one mapping set attempts to register the same packet type with other transformations.</exception>
     public IMinecraftPacketTransformationsRegistry Replace(IReadOnlyDictionary<IEnumerable<MinecraftPacketTransformationMapping>, Type> mappings, ProtocolVersion protocolVersion);
     /// <summary>Adds ordered upgrade and downgrade pipelines applicable beyond a protocol version.</summary>
     /// <param name="mappings">Packet types keyed by their transformation mappings.</param>
     /// <param name="protocolVersion">The current protocol version used to filter mappings.</param>
     /// <returns>This registry.</returns>
-    /// <exception cref="ArgumentException">The packet type already has a registered pipeline.</exception>
+    /// <remarks>A packet type that is already registered with the same transformation delegates stays as it is.</remarks>
+    /// <exception cref="ArgumentException">The packet type already has a registered pipeline with other transformations.</exception>
     public IMinecraftPacketTransformationsRegistry Add(IReadOnlyDictionary<IEnumerable<MinecraftPacketTransformationMapping>, Type> mappings, ProtocolVersion protocolVersion);
     /// <summary>Removes every upgrade and downgrade pipeline.</summary>
     public void Clear();

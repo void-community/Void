@@ -15,7 +15,7 @@ public static class MinecraftPacketTransformationsExtensions
     /// <param name="registry">The registry to update.</param>
     /// <param name="protocolVersion">The current protocol version used to filter mappings.</param>
     /// <param name="mappings">A sequence containing the transformation mappings for <typeparamref name="T" />.</param>
-    /// <exception cref="ArgumentException"><typeparamref name="T" /> already has a registered transformation pipeline.</exception>
+    /// <exception cref="ArgumentException"><typeparamref name="T" /> already has a registered pipeline with other transformations.</exception>
     public static void RegisterTransformations<T>(this IMinecraftPacketTransformationsRegistry registry, ProtocolVersion protocolVersion, params IEnumerable<MinecraftPacketTransformationMapping> mappings) where T : IMinecraftPacket
     {
         registry.Add(new Dictionary<IEnumerable<MinecraftPacketTransformationMapping>, Type>()
