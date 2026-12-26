@@ -77,7 +77,7 @@ public interface IPluginService
 
     /// <summary>
     ///     Unloads the plugin with the given name. It fires <c>PluginUnloadingEvent</c> for every <see cref="IPlugin" /> implementation the
-    ///     plugin contains, then <c>PluginUnloadedEvent</c> for each of them, cancels the plugin's cancellation token, and unloads its
+    ///     plugin contains, cancels the plugin's cancellation token, then fires <c>PluginUnloadedEvent</c> for each of them, and unloads its
     ///     assemblies. Then it waits up to 10 seconds until nothing references the plugin's types or objects any more.
     /// </summary>
     /// <remarks>

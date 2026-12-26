@@ -27,7 +27,7 @@ However, in most cases, you must implement the [**IEventListener**](/reference/V
 :::
 
 ## Async Events
-Most player interactions happen asynchronously. Mark your event handlers `async` and accept a `CancellationToken` from the proxy. Pass this token to any async methods you call.
+Most player interactions happen asynchronously. Mark your event handlers `async` and accept a `CancellationToken` from the proxy. Pass this token to any async methods you call. It is also canceled when your plugin unloads, so a handler that is still waiting then doesn't keep your plugin loaded. Don't pass it to work that has to finish, such as saving a player's data.
 ```csharp
 [Subscribe]
 public async ValueTask OnPlayerConnected(PlayerConnectedEvent @event, CancellationToken cancellationToken)

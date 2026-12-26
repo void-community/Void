@@ -66,7 +66,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
             // The first plugin created from an assembly creates the assembly's container. The container is removed when a plugin of the assembly
             // unloads.
             var bringsContainer = !_plugins.ContainsKey(assembly);
-            var pluginContainers = GetPluginContainer(assembly);
+            var pluginContainers = GetPluginContainer(assembly, cancellationToken);
 
             // Plugin => Plugin
             pluginContainers.Root.Add(ServiceDescriptor.Singleton(serviceType, serviceType));
@@ -94,7 +94,8 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
             return instance;
 
         var events = rootContainer.Resolve<IEventService>();
-        events.RegisterListeners(cancellationToken, listener);
+        var unloading = FindPluginContainer(listener.GetType().Assembly)?.CancellationToken ?? CancellationToken.None;
+        events.RegisterListeners(cancellationToken.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, unloading).Token : unloading, listener);
 
         return instance;
     }
@@ -469,21 +470,22 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
     }
 
     // A plugin's listeners can also come from the assemblies it depends on. Those load into the plugin's context, next to its own assembly.
-    private bool IsOfLoadedPlugin(Assembly assembly)
+    private PluginContainer? FindPluginContainer(Assembly assembly)
     {
-        if (_plugins.ContainsKey(assembly))
-            return true;
+        if (_plugins.TryGetValue(assembly, out var pluginContainer))
+            return pluginContainer;
 
-        return AssemblyLoadContext.GetLoadContext(assembly) is { } context && _plugins.Keys.Any(pluginAssembly => AssemblyLoadContext.GetLoadContext(pluginAssembly) == context);
+        var context = AssemblyLoadContext.GetLoadContext(assembly);
+        return _plugins.FirstOrDefault(plugin => AssemblyLoadContext.GetLoadContext(plugin.Key) == context).Value;
     }
 
-    private PluginContainer GetPluginContainer(Assembly pluginAssembly)
+    private PluginContainer GetPluginContainer(Assembly pluginAssembly, CancellationToken cancellationToken = default)
     {
         if (_plugins.TryGetValue(pluginAssembly, out var pluginContainer))
             return pluginContainer;
 
         var emptyContainer = Combine();
-        pluginContainer = new PluginContainer(Root: emptyContainer, Scopes: []);
+        pluginContainer = new PluginContainer(Root: emptyContainer, Scopes: [], cancellationToken);
 
         // DryIoc keeps track of the transient services that are IDisposable, to dispose them with whatever they were created for, and gives them
         // another reuse. This does the same for the others that are IAsyncDisposable. Like DryIoc, it goes by the registered type and not by the
@@ -576,11 +578,11 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
 
                 if (service is IEventListener listener)
                 {
-                    events.RegisterListeners(listener);
+                    events.RegisterListeners(FindPluginContainer(listener.GetType().Assembly)?.CancellationToken ?? CancellationToken.None, listener);
 
                     // A player can connect while a plugin unloads. It then resolves the plugin's services after the plugin's listeners were unregistered.
                     // A player can also leave while its services are being activated. Its scopes, and their listeners, are disposed in the meantime.
-                    if ((listener.GetType().Assembly is { IsCollectible: true } listenerAssembly && !IsOfLoadedPlugin(listenerAssembly)) || (playerContext is { IsDisposed: true } && !IsSingletonService(serviceType)))
+                    if ((listener.GetType().Assembly is { IsCollectible: true } listenerAssembly && FindPluginContainer(listenerAssembly) is null) || (playerContext is { IsDisposed: true } && !IsSingletonService(serviceType)))
                         events.UnregisterListeners(listener);
                 }
 
@@ -693,6 +695,6 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         return null;
     }
 
-    // Players join and leave on threads of their own, each opening or disposing its scopes.
-    private record PluginContainer(IServiceProvider Root, ConcurrentDictionary<int, IResolverContext> Scopes);
+    // Players join and leave on threads of their own, each opening or disposing its scopes. The token is canceled when the plugin unloads.
+    private record PluginContainer(IServiceProvider Root, ConcurrentDictionary<int, IResolverContext> Scopes, CancellationToken CancellationToken);
 }

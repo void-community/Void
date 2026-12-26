@@ -394,7 +394,6 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
             // already be collected, with nothing left to unregister.
             events.UnregisterListeners(container.AlivePlugins);
 
-            await container.CancellationTokenSource.CancelAsync();
             container.Context.Unload();
 
             if (awaitCollection && !await WaitForCollectionAsync(() => IsCollected(pluginType), _unloadTimeout, cancellationToken))
@@ -455,6 +454,16 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         {
             logger.LogTrace("Unloading {PluginName} plugin", plugin.Name);
             await ThrowUnloadEventAsync(new PluginUnloadingEvent(plugin), plugin.Name);
+        }
+
+        // Before the services of the plugin are disposed, because listeners that still run use them
+        try
+        {
+            await container.CancellationTokenSource.CancelAsync();
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "A cancellation callback of {ContextName} failed, and the plugin unloads regardless", container.Context.Name);
         }
 
         // Only now, because the first of these events removes the listeners of every plugin of the container
