@@ -74,8 +74,7 @@ public class VoidEntryPointTests
         {
             Assert.Equal(0, exitCode);
 
-            Assert.Contains(logs.Lines, line => line.Contains("Connection listener started"));
-            Assert.Contains(logs.Lines, line => line.Contains("127.0.0.1"));
+            Assert.Contains(logs.Lines, line => line.Contains("Connection listener started") && line.Contains("127.0.0.1"));
         }
         catch (Exception exception)
         {
