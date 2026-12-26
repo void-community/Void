@@ -59,6 +59,8 @@ $ curl http://localhost:80/pause
 $ curl http://localhost:80/continue
 ```
 
+When the port is in use, this call waits until it is free. If something calls `/pause` in the meantime, the Void Proxy stays paused, although this call succeeds.
+
 ## Stop
 `/stop` endpoint is used to stop the Void Proxy. This will kick all players and shut down the Void Proxy immediately.
 ```bash

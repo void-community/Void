@@ -34,8 +34,12 @@ public class Platform(
 
     internal static readonly Option<int> PortOption = new("--port") { Description = "Sets the listening port" };
 
+    // TcpListener isn't thread-safe, and the status has to match what it does
+    private readonly Lock _listenerLock = new();
+
     private Task? _backgroundTask;
     private TcpListener? _listener;
+    private int _pauses;
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
@@ -72,8 +76,6 @@ public class Platform(
 
         await StartAcceptingConnectionsAsync(cancellationToken);
 
-        logger.LogInformation("Connection listener started on address {EndPoint}", _listener.Server.LocalEndPoint);
-
         _backgroundTask = ExecuteAsync(hostApplicationLifetime.ApplicationStopping);
 
         var totalTime = Stopwatch.GetElapsedTime(startTime);
@@ -82,7 +84,8 @@ public class Platform(
 
     public async Task StopAsync(CancellationToken cancellationToken)
     {
-        Status = ProxyStatus.Stopping;
+        lock (_listenerLock)
+            Status = ProxyStatus.Stopping;
 
         logger.LogInformation("Stopping proxy");
         await ThrowStopEventAsync<ProxyStoppingEvent>(cancellationToken);
@@ -103,7 +106,8 @@ public class Platform(
         if (_backgroundTask is not null)
             await _backgroundTask;
 
-        _listener?.Stop();
+        lock (_listenerLock)
+            _listener?.Stop();
 
         await ThrowStopEventAsync<ProxyStoppedEvent>(cancellationToken);
 
@@ -125,36 +129,60 @@ public class Platform(
 
     public IPAddress Interface => console.TryGetOptionValue(InterfaceOption, out var value) && IPAddress.TryParse(value, out var address) ? address : settings.Address;
 
-    public int Port => _listener switch
+    public int Port
     {
-        { LocalEndpoint: IPEndPoint ipEndPoint } => ipEndPoint.Port,
-        { LocalEndpoint: DnsEndPoint dnsEndPoint } => dnsEndPoint.Port,
-        _ when console.TryGetOptionValue(PortOption, out var value) => value,
-        _ => settings.Port
-    };
+        get
+        {
+            lock (_listenerLock)
+            {
+                return _listener switch
+                {
+                    { LocalEndpoint: IPEndPoint ipEndPoint } => ipEndPoint.Port,
+                    { LocalEndpoint: DnsEndPoint dnsEndPoint } => dnsEndPoint.Port,
+                    _ when console.TryGetOptionValue(PortOption, out var value) => value,
+                    _ => settings.Port
+                };
+            }
+        }
+    }
 
     public async ValueTask StartAcceptingConnectionsAsync(CancellationToken cancellationToken)
     {
         if (_listener is null)
             throw new InvalidOperationException("Listener is not created yet.");
 
-        if (Status is ProxyStatus.Stopping)
-            throw new InvalidOperationException("Proxy is stopping.");
+        int pauses;
+
+        lock (_listenerLock)
+            pauses = _pauses;
 
         while (!cancellationToken.IsCancellationRequested)
         {
             try
             {
-                // The listener has a new socket after a pause
-                if (!_listener.Server.IsBound)
+                lock (_listenerLock)
                 {
-                    if (_listener.Server.AddressFamily is AddressFamily.InterNetworkV6)
-                        _listener.Server.DualMode = true;
+                    if (Status is ProxyStatus.Stopping)
+                        throw new InvalidOperationException("Proxy is stopping.");
 
-                    _listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+                    // Something paused the proxy while this waited for the port
+                    if (_pauses != pauses)
+                        break;
+
+                    // The listener has a new socket after a pause
+                    if (!_listener.Server.IsBound)
+                    {
+                        if (_listener.Server.AddressFamily is AddressFamily.InterNetworkV6)
+                            _listener.Server.DualMode = true;
+
+                        _listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+                    }
+
+                    _listener.Start();
+                    logger.LogInformation("Connection listener started on address {EndPoint}", _listener.LocalEndpoint);
+                    Status = ProxyStatus.Alive;
                 }
 
-                _listener.Start();
                 break;
             }
             catch (SocketException exception)
@@ -166,8 +194,6 @@ public class Platform(
                 await Task.Delay(5_000, cancellationToken);
             }
         }
-
-        Status = ProxyStatus.Alive;
     }
 
     public void PauseAcceptingConnections()
@@ -175,11 +201,15 @@ public class Platform(
         if (_listener is null)
             throw new InvalidOperationException("Listener is not created yet.");
 
-        if (Status is ProxyStatus.Stopping)
-            throw new InvalidOperationException("Proxy is stopping.");
+        lock (_listenerLock)
+        {
+            if (Status is ProxyStatus.Stopping)
+                throw new InvalidOperationException("Proxy is stopping.");
 
-        Status = ProxyStatus.Paused;
-        _listener.Stop();
+            Status = ProxyStatus.Paused;
+            _listener.Stop();
+            _pauses++;
+        }
     }
 
     public void Stop(bool waitOnlinePlayers = false)
