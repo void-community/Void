@@ -143,6 +143,8 @@ public void OnPhaseChanged(PhaseChangedEvent @event)
 }
 ```
 
+Keep the transformations in a property or a field, as in this example. You can register the same transformations more than once, but a lambda that captures a local variable is a new transformation each time, and registering it again throws an exception.
+
 Now the Void proxy uses your transformations to match the player's version. If the player is on version **1.21**, the proxy upgrades the packet to your latest (**1.21.2**) version and passes it to the [**Events System**](/docs/developing-plugins/events/listening-to-events/). When the plugin sends a packet to a player on an older version, the proxy downgrades it to **1.21** before sending.
 
 :::tip

@@ -100,6 +100,10 @@ public class MinecraftPacketTransformationsRegistry : IMinecraftPacketTransforma
             if (!upgradeTransformers.Any() && !downgradeTransformers.Any())
                 continue;
 
+            // Plugins register transformations each time a player joins, which can be more than once on the same channel
+            if (_upgradeMappings.TryGetValue(type, out var upgrades) && upgrades.SequenceEqual(upgradeTransformers) && _downgradeMappings.TryGetValue(type, out var downgrades) && downgrades.SequenceEqual(downgradeTransformers))
+                continue;
+
             if (!_upgradeMappings.TryAdd(type, [.. upgradeTransformers]))
                 throw new ArgumentException($"Upgrade transformations for {type} are already registered");
 

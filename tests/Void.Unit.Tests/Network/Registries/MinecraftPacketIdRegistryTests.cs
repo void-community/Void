@@ -3,6 +3,7 @@ using System.IO;
 using Void.Minecraft.Buffers;
 using Void.Minecraft.Network;
 using Void.Minecraft.Network.Messages.Packets;
+using Void.Minecraft.Network.Registries.PacketId.Extensions;
 using Void.Minecraft.Network.Registries.PacketId.Mappings;
 using Void.Proxy.Plugins.Common.Network.Registries.PacketId;
 using Xunit;
@@ -21,6 +22,18 @@ public class MinecraftPacketIdRegistryTests
 
         var buffer = new MinecraftBuffer(new MemoryStream([42]));
         Assert.Equal(42, Assert.IsType<OverloadedPacket>(decoder(ref buffer, ProtocolVersion.Latest)).Value);
+    }
+
+    [Fact]
+    public void PacketCanBeRegisteredAgainWithTheSameId()
+    {
+        var registry = new MinecraftPacketIdRegistry();
+        registry.RegisterPacket<OverloadedPacket>(ProtocolVersion.Latest, new MinecraftPacketIdMapping(0x05, ProtocolVersion.Oldest));
+        registry.RegisterPacket<OverloadedPacket>(ProtocolVersion.Latest, new MinecraftPacketIdMapping(0x05, ProtocolVersion.Oldest));
+
+        Assert.Equal([typeof(OverloadedPacket)], registry.PacketTypes);
+        Assert.Throws<ArgumentException>(() => registry.RegisterPacket<OverloadedPacket>(ProtocolVersion.Latest, new MinecraftPacketIdMapping(0x06, ProtocolVersion.Oldest)));
+        Assert.Throws<ArgumentException>(() => registry.RegisterPacket<IMinecraftPacket>(ProtocolVersion.Latest, new MinecraftPacketIdMapping(0x05, ProtocolVersion.Oldest)));
     }
 
     private class OverloadedPacket : IMinecraftServerboundPacket<OverloadedPacket>

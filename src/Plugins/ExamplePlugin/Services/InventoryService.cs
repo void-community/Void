@@ -35,10 +35,6 @@ public class InventoryService(IPlayerContext context, ILogger<InventoryService> 
     {
         // This event triggers when player joins a game server and both sides are in Play phase.
 
-        // We want to register packet mappings only on first join, not on further redirects.
-        if (@event.IsRedirected)
-            return;
-
         // Many packet ids and their properties can be found here:
         // https://minecraft.wiki/w/Java_Edition_protocol
         // https://minecraft.wiki/w/Minecraft_Wiki:Projects/wiki.vg_merge/Protocol_version_numbers

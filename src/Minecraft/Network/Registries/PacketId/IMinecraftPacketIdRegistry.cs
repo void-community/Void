@@ -61,6 +61,7 @@ public interface IMinecraftPacketIdRegistry
     /// <param name="mappings">Packet types keyed by ordered identifier mapping arrays.</param>
     /// <param name="protocolVersion">The protocol version for which entries are selected.</param>
     /// <returns>This registry.</returns>
+    /// <remarks>A packet type that is already registered with the same identifier stays as it is.</remarks>
     /// <exception cref="ArgumentException">A mapping interval is reversed or a selected identifier or type conflicts with an existing entry.</exception>
     public IMinecraftPacketIdRegistry AddPackets(IReadOnlyDictionary<MinecraftPacketIdMapping[], Type> mappings, ProtocolVersion protocolVersion);
     /// <summary>Removes every forward and reverse packet mapping.</summary>
