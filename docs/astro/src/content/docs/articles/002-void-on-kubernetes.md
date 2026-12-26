@@ -175,7 +175,7 @@ kubectl run -it --rm test --image=curlimages/curl --restart=Never -- \
   curl -s http://void-watchdog.default.svc/bound && echo
 ```
 
-You’ll see `OK` when the proxy is up, `PAUSED` if you’ve paused it, or `STOPPING` during a controlled shutdown. The readiness gate follows bound state, so traffic only flows when it should.
+You’ll see `OK` when the proxy is up, `PAUSED` if you’ve paused it or it hasn’t opened its port yet, or `STOPPING` during a controlled shutdown. The readiness gate follows bound state, so traffic only flows when it should.
 
 ---
 
@@ -285,7 +285,8 @@ I tag images carefully (`latest` for stable, separate channels for development).
 
 ## Troubleshooting that pays rent
 
-* **Pod is “ready” but players can’t join**: check `/bound`. If it’s `503`, the socket isn’t accepting yet—investigate port collisions or security policies. Your Service might also be pointing at the wrong `targetPort`.
+* **Pod never becomes “ready”**: check `/bound`. If it’s `503`, the socket isn’t accepting yet—investigate port collisions.
+* **Pod is “ready” but players can’t join**: your Service might be pointing at the wrong `targetPort`, or a security policy blocks the port.
 * **Liveness keeps restarting the pod**: if `/health` flaps under load, look at CPU limits first. Then check GC pressure. Increase memory limit by a notch and retest.
 * **Rolling restart still kicked players**: confirm that `preStop` executed. If your node was evicted hard, the lifecycle hook may not run; consider PodDisruptionBudgets to avoid simultaneous evictions.
 * **Plugins didn’t load**: verify URLs and that the [**container**](/docs/containers/) has egress. If dependencies are private, set `VOID_NUGET_REPOSITORIES` to reachable feeds.

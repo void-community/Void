@@ -189,6 +189,7 @@ public class PlatformPauseTests
         var pausedStart = pausedPlatform.StartAsync(TestContext.Current.CancellationToken);
         var stoppedPlatform = CreatePlatform(logger, players, stopping.Token, port);
         var stoppedStart = stoppedPlatform.StartAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(ProxyStatus.Paused, stoppedPlatform.Status);
 
         pausedPlatform.PauseAcceptingConnections();
         var continued = pausedPlatform.StartAcceptingConnectionsAsync(TestContext.Current.CancellationToken);

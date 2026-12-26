@@ -125,7 +125,7 @@ public class Platform(
             logger.LogInformation("Proxy is {Status}", value);
             field = value;
         }
-    }
+    } = ProxyStatus.Paused;
 
     public IPAddress Interface => console.TryGetOptionValue(InterfaceOption, out var value) && IPAddress.TryParse(value, out var address) ? address : settings.Address;
 

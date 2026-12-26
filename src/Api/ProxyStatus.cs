@@ -11,7 +11,7 @@ public enum ProxyStatus
     Alive,
 
     /// <summary>
-    /// The proxy has temporarily paused accepting new connections.
+    /// The proxy is not accepting connections, because it is paused or has not started to listen yet.
     /// </summary>
     Paused,
 
