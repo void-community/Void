@@ -149,6 +149,7 @@ metadata:
     app: void
 spec:
   type: ClusterIP
+  publishNotReadyAddresses: true   # a paused pod isn't ready, but must still receive /continue
   selector:
     app: void
   ports:
@@ -235,10 +236,10 @@ The [**watchdog**](/docs/watchdog) answers a handful of HTTP calls:
 
 * `GET /health` tells you if the process is healthy.
 * `GET /bound` tells you if player sockets are being accepted.
-* `POST /pause` stops accepting new connections (current players keep playing).
-* `POST /continue` resumes accepting new connections.
-* `POST /stop` kicks everyone and shuts down.
-* `POST /slow-stop` drains new joins and waits for players to leave, then exits.
+* `GET /pause` stops accepting new connections (current players keep playing).
+* `GET /continue` resumes accepting new connections.
+* `GET /stop` kicks everyone and shuts down.
+* `GET /slow-stop` drains new joins and waits for players to leave, then exits.
 
 That’s enough for probes, runbooks, and safe restarts. You don’t need a dozen sidecars. If you already run Prometheus, scrape the HTTP endpoints via a blackbox exporter and alert if `bound` flips for too long.
 
@@ -254,16 +255,18 @@ kubectl -n default describe deploy/void | grep Image:
 
 # Pause new joins during a backend migration
 kubectl run -it --rm tmp --image=curlimages/curl --restart=Never -- \
-  curl -X POST http://void-watchdog.default.svc/pause
+  curl http://void-watchdog.default.svc/pause
 
 # Resume when ready
 kubectl run -it --rm tmp --image=curlimages/curl --restart=Never -- \
-  curl -X POST http://void-watchdog.default.svc/continue
+  curl http://void-watchdog.default.svc/continue
 
 # Nudge a stuck pod (rare)
 kubectl run -it --rm tmp --image=curlimages/curl --restart=Never -- \
-  curl -X POST http://void-watchdog.default.svc/stop
+  curl http://void-watchdog.default.svc/stop
 ```
+
+With more than one replica, each call reaches only one of the pods, so check `kubectl get pods -l app=void` afterwards.
 
 It’s simple muscle memory: pause, adjust, continue. Less stress for you and your players.
 
