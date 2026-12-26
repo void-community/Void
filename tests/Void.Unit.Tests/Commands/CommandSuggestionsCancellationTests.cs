@@ -48,7 +48,7 @@ public class CommandSuggestionsCancellationTests
         Assert.Equal(canceledBefore, @event.Result);
     }
 
-    private class CommandService(ICommandService commands) : AbstractCommandService(NullLogger.Instance, StandIn.Create<IEventService>((_, _) => null), commands)
+    internal class CommandService(ICommandService commands) : AbstractCommandService(NullLogger.Instance, StandIn.Create<IEventService>((_, _) => null), commands)
     {
         protected override ValueTask<bool> SendChatCommandAsync(IPlayer player, string command, CancellationToken cancellationToken) => ValueTask.FromResult(false);
 
