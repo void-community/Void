@@ -454,9 +454,11 @@ internal ref struct MinecraftBackingBuffer
             case BufferType.ReadOnlySpan or BufferType.ReadOnlySequence:
                 throw new ReadOnlyException();
             case BufferType.MemoryStream:
-                Span<byte> utf8 = stackalloc byte[length];
+                // A text can be too long for the stack
+                var utf8 = ArrayPool<byte>.Shared.Rent(length);
                 Encoding.UTF8.GetBytes(value, utf8);
-                _memoryStreamBackingBuffer.Write(utf8);
+                _memoryStreamBackingBuffer.Write(utf8.AsSpan(0, length));
+                ArrayPool<byte>.Shared.Return(utf8);
                 break;
             default:
                 throw new NotSupportedException(_bufferType.ToString());

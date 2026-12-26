@@ -2,6 +2,7 @@
 using System.Buffers;
 using System.IO;
 using System.Numerics;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Void.Minecraft.Components.Text;
@@ -18,9 +19,15 @@ namespace Void.Minecraft.Buffers;
 /// </remarks>
 public ref struct MinecraftBuffer
 {
-    private static readonly JsonSerializerOptions _defaultJsonSerializerOptions = new()
+    // The most characters that the game reads for a text since 1.13
+    internal const int MaximumJsonStringLength = 262144;
+
+    // Writes most letters as they are, like the game. The default would write six characters for every letter that isn't ASCII, and games up
+    // to 1.12.2 read only 32767.
+    internal static readonly JsonSerializerOptions DefaultJsonSerializerOptions = new()
     {
-        WriteIndented = false
+        WriteIndented = false,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
     private MinecraftBackingBuffer _backingBuffer;
@@ -537,7 +544,7 @@ public ref struct MinecraftBuffer
     /// <exception cref="InvalidDataException">Parsing produces a null JSON node.</exception>
     public JsonNode ReadJsonString()
     {
-        return JsonNode.Parse(ReadString()) ?? throw new InvalidDataException("Failed to parse JsonNode from buffer string.");
+        return JsonNode.Parse(ReadString(MaximumJsonStringLength)) ?? throw new InvalidDataException("Failed to parse JsonNode from buffer string.");
     }
 
     /// <summary>
@@ -547,7 +554,7 @@ public ref struct MinecraftBuffer
     /// <param name="jsonSerializerOptions">Optional serializer options; <see langword="null" /> uses compact default output.</param>
     public void WriteJsonString(JsonNode node, JsonSerializerOptions? jsonSerializerOptions = null)
     {
-        WriteString(node.ToJsonString(jsonSerializerOptions ?? _defaultJsonSerializerOptions));
+        WriteString(node.ToJsonString(jsonSerializerOptions ?? DefaultJsonSerializerOptions));
     }
 
     /// <summary>
