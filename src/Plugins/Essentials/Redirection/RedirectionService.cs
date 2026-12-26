@@ -40,14 +40,17 @@ public class RedirectionService(Plugin plugin, IServerService servers, ICommandS
         }
 
         var previousServer = player.Server;
-        var targetServer = context.TryGetArgument<string>("server", out var serverText) switch
-        {
-            true when servers.All.FirstOrDefault(server => server.Name.Equals(serverText, StringComparison.CurrentCultureIgnoreCase)) is { } found => found,
-            _ => servers.All.Except([previousServer]).ElementAt(Random.Shared.Next(servers.All.Count() - 1))
-        };
+        var targetServer = context.TryGetArgument<string>("server", out var name)
+            ? servers.GetByName(name)
+            : servers.All.Except([previousServer]).Shuffle().FirstOrDefault();
 
         if (targetServer is null)
+        {
+            if (name is not null)
+                await context.Source.SendMessageAsync($"No server is named {name}", cancellationToken);
+
             return 1;
+        }
 
         var result = await links.ConnectAsync(player, targetServer, cancellationToken);
 
