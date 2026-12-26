@@ -63,13 +63,13 @@ public interface IEventService
     /// Registers subscribed methods from a sequence of listener objects.
     /// </summary>
     /// <param name="listeners">The listeners to inspect and register.</param>
-    /// <param name="cancellationToken">A token linked to handler invocations for these registrations.</param>
+    /// <param name="cancellationToken">A token linked to handler invocations for these registrations. When it cancels an invocation, the event continues with the next handler.</param>
     public void RegisterListeners(IEnumerable<IEventListener> listeners, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Registers subscribed methods from listener objects with an invocation cancellation token.
     /// </summary>
-    /// <param name="cancellationToken">A token linked to handler invocations for these registrations.</param>
+    /// <param name="cancellationToken">A token linked to handler invocations for these registrations. When it cancels an invocation, the event continues with the next handler.</param>
     /// <param name="listeners">The listeners to inspect and register.</param>
     public void RegisterListeners(CancellationToken cancellationToken = default, params IEventListener[] listeners);
 

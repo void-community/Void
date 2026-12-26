@@ -238,6 +238,10 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
 
                 await handle;
             }
+            catch (OperationCanceledException) when (entry.CancellationToken.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+            {
+                // The listener's plugin unloads, which doesn't concern whoever raised the event
+            }
             catch (TargetInvocationException exception)
             {
                 logger.LogError(exception.InnerException, "{EventName} cannot be invoked on {ListenerName}", eventType.Name, entry.Listener);
