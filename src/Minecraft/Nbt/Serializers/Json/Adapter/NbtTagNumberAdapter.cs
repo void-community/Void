@@ -19,9 +19,9 @@ public class NbtTagNumberAdapter
         [6] = NbtTagType.Double,
     };
 
-    /// <summary>Reads the current JSON number into the narrowest supported NBT numeric type.</summary>
+    /// <summary>Reads the current JSON number into the narrowest NBT integer type that holds it, or into a double when it has decimals.</summary>
     /// <param name="reader">The reader positioned on a number.</param>
-    /// <returns>An NBT byte, short, integer, long, float, or double tag.</returns>
+    /// <returns>An NBT byte, short, integer, long, or double tag.</returns>
     /// <exception cref="JsonException">The token cannot be represented by an NBT numeric type.</exception>
     public static NbtTag DeserializeNumber(ref Utf8JsonReader reader)
     {
@@ -36,9 +36,6 @@ public class NbtTagNumberAdapter
 
         if (reader.TryGetInt64(out var longValue))
             return new NbtLong(longValue);
-
-        if (reader.TryGetSingle(out var floatValue) && floatValue is not float.PositiveInfinity and not float.NegativeInfinity)
-            return new NbtFloat(floatValue);
 
         if (reader.TryGetDouble(out var doubleValue))
             return new NbtDouble(doubleValue);
