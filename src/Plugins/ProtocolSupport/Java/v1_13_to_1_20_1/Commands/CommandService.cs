@@ -55,6 +55,10 @@ public class CommandService(ILogger<CommandService> logger, IEventService events
                 break;
             case IChatCommand chatCommand:
                 @event.Result = await HandleCommandAsync(@event.Link, chatCommand.Command, chatCommand.IsSigned, cancellationToken);
+
+                if (@event.Result && chatCommand is SignedChatCommandPacket signedChatCommand)
+                    await AcknowledgeMessagesAsync(@event.Link, signedChatCommand.MessageCount, cancellationToken);
+
                 break;
         }
     }
