@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Buffers.Binary;
 using System.Text;
+using Void.Minecraft.Buffers.Exceptions;
 using Void.Minecraft.Components.Text;
 using Void.Minecraft.Nbt;
 using Void.Minecraft.Profiles;
@@ -410,6 +411,11 @@ public static class ReadMinecraftBufferExtensions
     private static ReadOnlyMemory<int> ReadVarIntArrayCore<TBuffer>(ref this TBuffer buffer) where TBuffer : struct, IMinecraftBuffer<TBuffer>, allows ref struct
     {
         var size = buffer.ReadVarInt();
+
+        // Each number takes at least one byte, so a size read at a wrong position doesn't allocate more than the buffer can hold.
+        if (size > buffer.Remaining)
+            throw new EndOfBufferException(buffer.Length, buffer.Position, size);
+
         var ints = new int[size];
 
         for (var i = 0; i < size; i++)

@@ -189,14 +189,17 @@ internal sealed class CommandTreeLayout
             if ((flags & ~KnownFlags) != 0 || nodeType == 3 || (nodeType == 0) != (index == 0))
                 return null;
 
-            var children = new int[buffer.ReadVarInt()];
+            var childrenCount = buffer.ReadVarInt();
 
-            if (children.Length > _nodes.Length)
+            if (childrenCount < 0 || childrenCount > _nodes.Length)
                 return null;
 
-            for (var i = 0; i < children.Length; i++)
+            // Read at a wrong position, the count can be as high as the number of nodes, so no room is reserved for it.
+            var children = new List<int>();
+
+            for (var i = 0; i < childrenCount; i++)
             {
-                children[i] = buffer.ReadVarInt();
+                children.Add(buffer.ReadVarInt());
 
                 if (children[i] <= 0 || children[i] >= _nodes.Length)
                     return null;
@@ -212,7 +215,7 @@ internal sealed class CommandTreeLayout
                     return null;
             }
 
-            var node = new CommandNodeLayout(position, -1) { Children = children, Redirect = redirect };
+            var node = new CommandNodeLayout(position, -1) { Children = [.. children], Redirect = redirect };
 
             if (nodeType == 0)
                 return (node with { End = buffer.Position }, -1);
