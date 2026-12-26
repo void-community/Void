@@ -548,7 +548,7 @@ public sealed class GameCoordinatorTests
         Assert.Equal(OperationState.Failed, coordinator.Status.OperationState);
 
         var nextConnection = coordinator.ConnectAsync(new("available-server", 25565), CancellationToken.None);
-        await WaitForOperationStateAsync(coordinator, OperationState.Running);
+        await WaitForOperationAsync(coordinator, "connect");
         runtime.CompleteConnect();
         Assert.Equal("available-server", (await nextConnection).Server.Host);
         Assert.Equal(GameState.Connected, coordinator.Status.State);
@@ -1054,10 +1054,19 @@ public sealed class GameCoordinatorTests
                 runtime.ExitGame(137, true);
             }
             await WaitForStateAsync(coordinator, GameState.Failed);
-            var session = Assert.Single((await diagnostics.ListAsync(TestContext.Current.CancellationToken)));
+
+            // The session ends after the status says that the game failed.
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            var session = Assert.Single(await diagnostics.ListAsync(timeout.Token));
+
+            while (session.EndedAt is null)
+            {
+                await Task.Delay(10, timeout.Token);
+                session = Assert.Single(await diagnostics.ListAsync(timeout.Token));
+            }
+
             Assert.Equal(launch.SessionId, session.SessionId);
             Assert.NotNull(session.LastFailure);
-            Assert.NotNull(session.EndedAt);
             await coordinator.StopAsync(CancellationToken.None);
         }
         finally
@@ -1096,6 +1105,9 @@ public sealed class GameCoordinatorTests
 
         while (coordinator.Status.Operation != operation || coordinator.Status.OperationState is not OperationState.Running)
             await Task.Delay(10, timeout.Token);
+
+        // The status says that an operation runs before the runtime is called. The coordinator answers this only after that call.
+        await coordinator.GetPlayersAsync(timeout.Token);
     }
 
     private sealed class FakeGameRuntime : IGameRuntime
