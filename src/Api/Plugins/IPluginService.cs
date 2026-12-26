@@ -76,9 +76,9 @@ public interface IPluginService
     ValueTask UnloadPluginsAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     Unloads the plugin with the given name. It fires <c>PluginUnloadingEvent</c> and <c>PluginUnloadedEvent</c> for every
-    ///     <see cref="IPlugin" /> implementation the plugin contains, cancels the plugin's cancellation token, and unloads its assemblies.
-    ///     Then it waits up to 10 seconds until nothing references the plugin's types or objects any more.
+    ///     Unloads the plugin with the given name. It fires <c>PluginUnloadingEvent</c> for every <see cref="IPlugin" /> implementation the
+    ///     plugin contains, then <c>PluginUnloadedEvent</c> for each of them, cancels the plugin's cancellation token, and unloads its
+    ///     assemblies. Then it waits up to 10 seconds until nothing references the plugin's types or objects any more.
     /// </summary>
     /// <remarks>
     ///     If something still references the plugin after that, the plugin refuses to unload. The exception then tells what references
