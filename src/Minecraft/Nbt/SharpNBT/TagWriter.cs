@@ -329,7 +329,7 @@ public class TagWriter : TagIO
         }
         else
         {
-            var utf8 = Encoding.UTF8.GetBytes(value);
+            var utf8 = FormatOptions.HasFlag(FormatOptions.Java) ? ModifiedUtf8.GetBytes(value) : Encoding.UTF8.GetBytes(value);
             if (UseVarInt)
                 VarInt.Write(BaseStream, utf8.Length);
             else
