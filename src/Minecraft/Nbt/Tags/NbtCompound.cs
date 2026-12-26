@@ -86,12 +86,11 @@ public record NbtCompound(Dictionary<string, NbtTag> Fields) : NbtTag
 
     private bool TrySetValue(string name, NbtTag value)
     {
-        value.Name = name;
-
         // Prevent adding the same NbtTag instance more than once
-        if (Fields.ContainsValue(value))
+        if (Fields.Any(field => field.Key != name && ReferenceEquals(field.Value, value)))
             return false;
 
+        value.Name = name;
         Fields[name] = value;
         return true;
     }
