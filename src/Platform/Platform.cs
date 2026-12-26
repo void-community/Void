@@ -202,7 +202,8 @@ public class Platform(
     private async Task ExecuteAsync(CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(_listener);
-        await events.ThrowAsync<ProxyStartedEvent>(cancellationToken);
+
+        await ThrowStartedEventAsync(cancellationToken);
 
         try
         {
@@ -256,5 +257,23 @@ public class Platform(
             OperationCanceledException or SocketException { SocketErrorCode: SocketError.OperationAborted } => true,
             _ => false
         };
+    }
+
+    // A separate method, so that it has its own state machine. Otherwise the caller, which runs until the proxy stops, would hold the exception in
+    // a debug build, and with it the plugin that threw it.
+    private async ValueTask ThrowStartedEventAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await events.ThrowAsync<ProxyStartedEvent>(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The proxy stopped while a listener was still working.
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "A listener of {EventName} failed, and the proxy accepts players regardless", nameof(ProxyStartedEvent));
+        }
     }
 }
