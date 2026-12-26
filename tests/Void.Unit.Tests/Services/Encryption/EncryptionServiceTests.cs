@@ -59,13 +59,21 @@ public class EncryptionServiceTests
     [Fact]
     public async Task OversizedTokenIsRefused()
     {
-        await Assert.ThrowsAnyAsync<CryptographicException>(() => VerifyAsync((rsa, _) => new EncryptionResponse(Encrypt(rsa, new byte[16]), new byte[OversizedLength])));
+        Assert.Null(await VerifyAsync((rsa, _) => new EncryptionResponse(Encrypt(rsa, new byte[16]), new byte[OversizedLength])));
     }
 
     [Fact]
     public async Task OversizedSharedSecretIsRefused()
     {
-        await Assert.ThrowsAnyAsync<CryptographicException>(() => VerifyAsync((rsa, verifyToken) => new EncryptionResponse(new byte[OversizedLength], Encrypt(rsa, verifyToken))));
+        Assert.Null(await VerifyAsync((rsa, verifyToken) => new EncryptionResponse(new byte[OversizedLength], Encrypt(rsa, verifyToken))));
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(32)]
+    public async Task SharedSecretThatIsNoKeyIsRefused(int length)
+    {
+        Assert.Null(await VerifyAsync((rsa, verifyToken) => new EncryptionResponse(Encrypt(rsa, new byte[length]), Encrypt(rsa, verifyToken))));
     }
 
     private static byte[] Encrypt(RSA rsa, byte[] data)
