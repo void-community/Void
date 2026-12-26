@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Void.Proxy.Api.Events.Authentication;
 using Void.Proxy.Api.Events.Channels;
 using Void.Proxy.Api.Events.Links;
+using Void.Proxy.Api.Events.Player;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Network.Channels;
@@ -26,6 +27,138 @@ namespace Void.Unit.Tests.Links;
 
 public class LinkServiceTests
 {
+    [Fact]
+    public async Task OnlyTheFirstServerIsAPlayersFirstLink()
+    {
+        // The player joins its first server on the second try, moves to another one on the second try, and goes back there when a third
+        // one doesn't let it in.
+        var test = new Proxy(closingAuthentications: 1);
+        await test.Links.ConnectAsync(test.Player, test.Server, TestContext.Current.CancellationToken);
+
+        var secondServer = StandIn.Create<IServer>((_, _) => null);
+        test.ClosingAuthentications = 1;
+        await test.Links.ConnectAsync(test.Player, secondServer, TestContext.Current.CancellationToken);
+
+        test.ClosingAuthentications = 2;
+        await test.Links.ConnectAsync(test.Player, StandIn.Create<IServer>((_, _) => null), TestContext.Current.CancellationToken);
+
+        Assert.Equal([(test.Server, true), (secondServer, false), (secondServer, false)], test.StartedLinks);
+    }
+
+    [Fact]
+    public async Task FirstServerThatLetsAConnectingPlayerInIsItsFirstLink()
+    {
+        var test = new Proxy(closingAuthentications: 0, isConnecting: true);
+        await test.Links.ConnectAnywhereAsync(test.Player, TestContext.Current.CancellationToken);
+
+        Assert.Equal([(test.Server, true)], test.StartedLinks);
+    }
+
+    [Fact]
+    public async Task ServerAPlayerJoinsAfterItsFirstChoiceRefusedIsItsFirstLink()
+    {
+        // The first server closes the connection on both tries, and the second one lets the player in.
+        var test = new Proxy(closingAuthentications: 2, isConnecting: true);
+        await test.Links.ConnectAnywhereAsync(test.Player, TestContext.Current.CancellationToken);
+
+        Assert.Equal([(test.LastServer, true)], test.StartedLinks);
+    }
+
+    [Fact]
+    public async Task ServerAPluginSelectsForAConnectingPlayerIsItsFirstLink()
+    {
+        var test = new Proxy(closingAuthentications: 0, isConnecting: true);
+        test.SearchServer = () => ValueTask.FromResult<IServer?>(test.LastServer);
+
+        await test.Links.ConnectAnywhereAsync(test.Player, TestContext.Current.CancellationToken);
+
+        Assert.Equal([(test.LastServer, true)], test.StartedLinks);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ServerAfterOneAPluginConnectedThePlayerToIsNotItsFirstLink(bool isServerSelected)
+    {
+        var pluginServer = StandIn.Create<IServer>((_, _) => null);
+        var test = new Proxy(closingAuthentications: 0, isConnecting: true);
+
+        test.SearchServer = async () =>
+        {
+            await test.Links.ConnectAsync(test.Player, pluginServer, TestContext.Current.CancellationToken);
+            return isServerSelected ? test.Server : null;
+        };
+
+        await test.Links.ConnectAnywhereAsync(test.Player, TestContext.Current.CancellationToken);
+
+        Assert.Equal([(pluginServer, true), (test.Server, false)], test.StartedLinks);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ServerAfterOneThatStoppedIsNotAPlayersFirstLink(bool isLastServerLeft)
+    {
+        var test = new Proxy(closingAuthentications: 0);
+        await test.Links.ConnectAsync(test.Player, test.Server, TestContext.Current.CancellationToken);
+
+        Assert.True(test.Links.TryGetLink(test.Player, out var link));
+        await test.Links.OnLinkStopped(new LinkStoppedEvent(link, test.Player, LinkStopReason.Requested), TestContext.Current.CancellationToken);
+        await test.Links.ConnectAnywhereAsync(test.Player, isLastServerLeft ? [test.Server] : [], TestContext.Current.CancellationToken);
+
+        Assert.Equal([(test.Server, true), (isLastServerLeft ? test.LastServer : test.Server, false)], test.StartedLinks);
+    }
+
+    [Fact]
+    public async Task PlayerGoesBackAlthoughTheLinkItMovedFromStopped()
+    {
+        var test = new Proxy(closingAuthentications: 0);
+        await test.Links.ConnectAsync(test.Player, test.Server, TestContext.Current.CancellationToken);
+
+        // The next server closes the connection on both tries. The link that stops can cancel the token of the command that started the move.
+        test.ClosingAuthentications = 2;
+        using var command = new CancellationTokenSource();
+        test.ServerConnecting = command.Cancel;
+        await test.Links.ConnectAsync(test.Player, test.LastServer, command.Token);
+
+        Assert.Equal([(test.Server, true), (test.Server, false)], test.StartedLinks);
+    }
+
+    [Fact]
+    public async Task PlayerGetsTheNextServerAlthoughTheLinkItMovedFromStopped()
+    {
+        var test = new Proxy(closingAuthentications: 2);
+
+        using var command = new CancellationTokenSource();
+        test.ServerConnecting = command.Cancel;
+        await test.Links.ConnectAnywhereAsync(test.Player, command.Token);
+
+        Assert.Equal([(test.LastServer, false)], test.StartedLinks);
+    }
+
+    [Fact]
+    public async Task StoppingProxyTriesNoFurtherServer()
+    {
+        var test = new Proxy(closingAuthentications: 2);
+        test.ServerConnecting = test.Stopping.Cancel;
+
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await test.Links.ConnectAnywhereAsync(test.Player, TestContext.Current.CancellationToken));
+        Assert.Equal(1, test.ServerConnections);
+    }
+
+    [Fact]
+    public async Task MoveThatIsCanceledBeforeItStartsLeavesThePlayerOnItsServer()
+    {
+        var test = new Proxy(closingAuthentications: 0);
+        await test.Links.ConnectAsync(test.Player, test.Server, TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await test.Links.ConnectAsync(test.Player, test.LastServer, new CancellationToken(canceled: true)));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await test.Links.ConnectAnywhereAsync(test.Player, new CancellationToken(canceled: true)));
+
+        Assert.True(test.Links.HasLink(test.Player));
+        Assert.Equal([(test.Server, true)], test.StartedLinks);
+    }
+
     [Fact]
     public async Task ServerThatClosesTheConnectionOfAJoiningPlayerIsJoinedOnceMore()
     {
@@ -67,6 +200,7 @@ public class LinkServiceTests
         INetworkChannel? channel = null;
         IServiceProvider? services = null;
         PlayerProxy? player = null;
+        LinkService? links = null;
 
         var context = StandIn.Create<IPlayerContext>((method, arguments) => method.Name switch
         {
@@ -106,12 +240,13 @@ public class LinkServiceTests
         {
             Type type when type == typeof(IChannelBuilderService) => new SimpleMinecraftChannelBuilderService(NullLogger<SimpleMinecraftChannelBuilderService>.Instance, events),
             Type type when type == typeof(IEventService) => events,
+            Type type when type == typeof(ILinkService) => links,
             Type type when type == typeof(IPlayerService) => StandIn.Create<IPlayerService>((_, _) => null),
             _ => null
         });
 
         var servers = StandIn.Create<IServerService>((method, _) => method.Name is "get_All" ? Array.Empty<IServer>() : null);
-        var links = new LinkService(NullLogger<LinkService>.Instance, servers, events, StandIn.Create<IHostApplicationLifetime>((_, _) => null));
+        links = new LinkService(NullLogger<LinkService>.Instance, servers, events, StandIn.Create<IHostApplicationLifetime>((_, _) => null));
 
         player = new PlayerProxy(CreatePlayer());
         await links.ConnectAnywhereAsync(player, TestContext.Current.CancellationToken);
@@ -141,29 +276,56 @@ public class LinkServiceTests
     /// </summary>
     private sealed class Proxy
     {
-        private int _authentications;
-
-        public Proxy(int closingAuthentications)
+        public Proxy(int closingAuthentications, bool isConnecting = false)
         {
+            ClosingAuthentications = closingAuthentications;
+
+            ILink CreateLink(CreateLinkEvent @event)
+            {
+                ILink? link = null;
+
+                return link = StandIn.Create<ILink>((method, _) => method.Name switch
+                {
+                    "get_Player" => Player,
+                    "get_Server" => @event.Server,
+                    "get_ServerChannel" => @event.ServerChannel,
+                    nameof(ILink.StopAsync) when link is not null => Links.OnLinkStopped(new LinkStoppedEvent(link, Player, LinkStopReason.Requested), TestContext.Current.CancellationToken),
+                    _ => null
+                });
+            }
+
+            ValueTask OnLinkStarted(LinkStartedEvent @event)
+            {
+                StartedLinks = [.. StartedLinks, (@event.Link.Server, @event.IsFirstLink)];
+                return ValueTask.CompletedTask;
+            }
+
             var playerChannel = StandIn.Create<INetworkChannel>((method, _) => method.Name is "get_IsAlive" ? true : null);
+            var contextChannel = isConnecting ? null : playerChannel;
 
             var channelBuilder = StandIn.Create<IChannelBuilderService>((method, _) =>
             {
                 if (method.Name is nameof(IChannelBuilderService.BuildPlayerChannelAsync))
+                {
                     PlayerChannelsBuilt++;
-                else if (method.Name is nameof(IChannelBuilderService.BuildServerChannelAsync))
-                    ServerConnections++;
-                else
+                    return ValueTask.FromResult(playerChannel);
+                }
+
+                if (method.Name is not nameof(IChannelBuilderService.BuildServerChannelAsync))
                     return null;
 
+                ServerConnections++;
+                ServerConnecting?.Invoke();
                 return ValueTask.FromResult(StandIn.Create<INetworkChannel>((_, _) => null));
             });
 
             var events = StandIn.Create<IEventService>((_, arguments) => arguments[0] switch
             {
-                CreateLinkEvent => ValueTask.FromResult<ILink?>(StandIn.Create<ILink>((linkMethod, _) => linkMethod.Name is "get_Player" ? Player : null)),
+                CreateLinkEvent createLink => ValueTask.FromResult<ILink?>(CreateLink(createLink)),
+                LinkStartedEvent linkStarted => OnLinkStarted(linkStarted),
+                PlayerSearchServerEvent => SearchServer(),
                 AuthenticationStartingEvent => ValueTask.FromResult(AuthenticationSide.Server),
-                AuthenticationStartedEvent => ++_authentications <= closingAuthentications
+                AuthenticationStartedEvent => ClosingAuthentications-- > 0
                     ? ValueTask.FromException<AuthenticationResult?>(new StreamClosedException())
                     : ValueTask.FromResult<AuthenticationResult?>(AuthenticationResult.Authenticated),
                 _ => null
@@ -178,11 +340,17 @@ public class LinkServiceTests
                 _ => null
             });
 
-            var context = StandIn.Create<IPlayerContext>((method, _) => method.Name switch
+            var context = StandIn.Create<IPlayerContext>((method, methodArguments) =>
             {
-                "get_Channel" => playerChannel,
-                "get_Services" => services,
-                _ => null
+                if (method.Name is "set_Channel")
+                    contextChannel = (INetworkChannel?)methodArguments[0];
+
+                return method.Name switch
+                {
+                    "get_Channel" => contextChannel,
+                    "get_Services" => services,
+                    _ => null
+                };
             });
 
             Player = StandIn.Create<IPlayer>((method, _) => method.Name switch
@@ -192,14 +360,26 @@ public class LinkServiceTests
                 _ => null
             });
 
-            Links = new LinkService(NullLogger<LinkService>.Instance, StandIn.Create<IServerService>((method, _) => method.Name is "get_All" ? new[] { Server } : null), events, StandIn.Create<IHostApplicationLifetime>((_, _) => null));
+            Links = new LinkService(NullLogger<LinkService>.Instance, StandIn.Create<IServerService>((method, _) => method.Name is "get_All" ? new[] { Server, LastServer } : null), events, StandIn.Create<IHostApplicationLifetime>((method, _) => method.Name is "get_ApplicationStopping" ? Stopping.Token : null));
         }
 
         public LinkService Links { get; }
 
+        public Func<ValueTask<IServer?>> SearchServer { get; set; } = () => ValueTask.FromResult<IServer?>(null);
+
+        public CancellationTokenSource Stopping { get; } = new();
+
+        public Action? ServerConnecting { get; set; }
+
+        public int ClosingAuthentications { get; set; }
+
+        public (IServer Server, bool IsFirst)[] StartedLinks { get; private set; } = [];
+
         public IPlayer Player { get; }
 
         public IServer Server { get; } = StandIn.Create<IServer>((method, _) => method.Name is "get_Name" ? "args-server-1" : null);
+
+        public IServer LastServer { get; } = StandIn.Create<IServer>((_, _) => null);
 
         public int ServerConnections { get; private set; }
 
