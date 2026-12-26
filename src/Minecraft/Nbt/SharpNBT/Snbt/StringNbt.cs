@@ -287,8 +287,8 @@ public static class StringNbt
         if (scanner.Current == ']')
             return new ListTag(name, TagType.End);
 
-        // No type-prefix, must be a ListTag
-        if (scanner.Peek() != ';')
+        // No type-prefix, must be a ListTag. A semicolon after a quote belongs to the text of its first tag.
+        if (scanner.Current is '"' or '\'' || scanner.Peek() != ';')
             return ParseList(name, ref scanner);
 
         // This is an array of integral values

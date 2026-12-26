@@ -220,7 +220,14 @@ public abstract class Tag : IEquatable<Tag>, ICloneable
         {
             if (string.IsNullOrEmpty(Name))
                 return string.Empty;
-            return Name.All(c => c.IsValidUnquoted()) ? Name : $"\"{Name}\"";
+            return Name.All(c => c.IsValidUnquoted()) ? Name : Quote(Name);
         }
     }
+
+    /// <summary>
+    /// Puts a text in quotes for SNBT, with a backslash in front of each quote and backslash in it.
+    /// </summary>
+    /// <param name="text">The text to quote.</param>
+    /// <returns>The quoted text.</returns>
+    private protected static string Quote(string text) => $"\"{text.Replace(@"\", @"\\").Replace("\"", "\\\"")}\"";
 }
