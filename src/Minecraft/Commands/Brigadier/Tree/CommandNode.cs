@@ -34,8 +34,22 @@ public abstract class CommandNode(CommandExecutor? executor = null, CommandRequi
     public CommandNode? RedirectTarget { get; set; } = redirectTarget;
     /// <summary>Gets or sets the redirected-source modifier.</summary>
     public RedirectModifier? RedirectModifier { get; set; } = redirectModifier;
-    /// <summary>Gets the child nodes in the order they were added.</summary>
-    public IEnumerable<CommandNode> Children => Volatile.Read(ref _children);
+    /// <summary>Gets or sets the child nodes, in order. Setting them replaces all children and keeps nodes of the same name apart. Use <see cref="AddChild"/> and <see cref="RemoveChild"/> for a node that others change too.</summary>
+    /// <exception cref="InvalidOperationException">One of the nodes is a root node.</exception>
+    public IEnumerable<CommandNode> Children
+    {
+        get => Volatile.Read(ref _children);
+        set
+        {
+            CommandNode[] children = [.. value];
+
+            if (Array.Exists(children, child => child is RootCommandNode))
+                throw new InvalidOperationException("A root command node cannot be a child of another node.");
+
+            Volatile.Write(ref _children, children);
+        }
+    }
+
     /// <summary>Gets the name used to index this node under its parent.</summary>
     public abstract string Name { get; }
     /// <summary>Gets the fragment displayed in command usage.</summary>
@@ -117,7 +131,7 @@ public abstract class CommandNode(CommandExecutor? executor = null, CommandRequi
         }
     }
 
-    /// <summary>Gets a child by exact name.</summary>
+    /// <summary>Gets the first child of an exact name.</summary>
     /// <param name="name">The child name.</param>
     /// <returns>The child node.</returns>
     /// <exception cref="KeyNotFoundException">No child has that name.</exception>
@@ -126,7 +140,7 @@ public abstract class CommandNode(CommandExecutor? executor = null, CommandRequi
         return Array.Find(Volatile.Read(ref _children), child => child.Name == name) ?? throw new KeyNotFoundException($"No child is named {name}.");
     }
 
-    /// <summary>Removes a child. Parsing no longer matches it after that.</summary>
+    /// <summary>Removes every child of a name. Parsing no longer matches them after that.</summary>
     /// <param name="name">The child name.</param>
     /// <returns>Whether the node had a child of that name.</returns>
     public bool RemoveChild(string name)
