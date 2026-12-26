@@ -43,6 +43,18 @@ public class Platform(
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        try
+        {
+            await StartProxyAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (hostApplicationLifetime.ApplicationStopping.IsCancellationRequested)
+        {
+            logger.LogInformation("Proxy was stopped before it started");
+        }
+    }
+
+    private async Task StartProxyAsync(CancellationToken cancellationToken)
+    {
 #if RELEASE
         logLevelSwitch.Level = settings.LogLevel;
 #else
@@ -75,6 +87,7 @@ public class Platform(
         _listener = new TcpListener(Interface.Equals(IPAddress.Any) ? IPAddress.IPv6Any : Interface, Port);
 
         await StartAcceptingConnectionsAsync(cancellationToken);
+        hostApplicationLifetime.ApplicationStopping.ThrowIfCancellationRequested();
 
         _backgroundTask = ExecuteAsync(hostApplicationLifetime.ApplicationStopping);
 
