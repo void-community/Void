@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using Void.Minecraft.Components.Text.Colors;
 using Void.Minecraft.Components.Text.Events;
@@ -271,10 +272,21 @@ public static class ComponentNbtSerializer
         {
             var translateNbtString = GetAs<NbtString>(compound, "translate");
             var fallbackNbtString = TryGetAs<NbtString>(compound, "fallback");
-            var withNbtList = TryGetAs<NbtList>(compound, "with");
-            var withComponents = withNbtList?.Data.Select(dataTag => dataTag switch
+
+            // The game also reads an array of numbers here. Servers from 1.20.3 to 1.21.4 send it, and Velocity to newer versions too.
+            IEnumerable<NbtTag>? withNbtTags = compound["with"] switch
+            {
+                NbtList list => list.Data,
+                NbtByteArray array => array.Data.Select(value => new NbtByte(value)),
+                NbtIntArray array => array.Data.Select(value => new NbtInt(value)),
+                NbtLongArray array => array.Data.Select(value => new NbtLong(value)),
+                _ => null
+            };
+
+            var withComponents = withNbtTags?.Select(dataTag => dataTag switch
             {
                 { Type: NbtTagType.Compound or NbtTagType.String } value => Deserialize(value),
+                { Type: >= NbtTagType.Byte and <= NbtTagType.Double } value => Component.Default with { Content = new LiteralContent(value) },
                 _ => null
             }).Where(component => component is not null).Cast<Component>();
 
