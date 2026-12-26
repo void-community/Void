@@ -101,15 +101,16 @@ public abstract class AbstractCommandService(ILogger logger, IEventService event
             
             // Not when another plugin canceled the request, or already answered it
             case CommandSuggestionsRequestPacket packet when !@event.Result:
-                // TODO: Suggest player names if completing not command
-                var isCommand = packet.AssumeCommand == true || packet.Command.StartsWith('/');
+                // The proxy's commands don't work in chat messages and command blocks. Only 1.9 to 1.12.2 say when a command with a slash is in a command block.
+                if (packet.AssumeCommand is true || !packet.Command.StartsWith('/'))
+                    return;
 
-                var suggestions = await commands.SuggestAsync(packet.Command.TrimStart('/'), @event.Player, cancellationToken);
+                var suggestions = await commands.SuggestAsync(packet.Command[1..], @event.Player, cancellationToken);
                 var materialized = suggestions.ToArray();
                 
                 var startPosition = materialized.Select(suggestion => suggestion.Start).DefaultIfEmpty(-1).Min();
                 var length = packet.Command.Length - startPosition - 1;
-                var offers = materialized.ToDictionary(suggestion => suggestion.Text, suggestion => string.IsNullOrWhiteSpace(suggestion.Tooltip) ? null : Component.Default with { Content = new TextContent(suggestion.Tooltip)});
+                var offers = materialized.ToDictionary(GetOfferText, suggestion => string.IsNullOrWhiteSpace(suggestion.Tooltip) ? null : Component.Default with { Content = new TextContent(suggestion.Tooltip)});
                 
                 if (offers.Count is 0)
                     return;
@@ -177,4 +178,9 @@ public abstract class AbstractCommandService(ILogger logger, IEventService event
 
     protected abstract ValueTask<bool> SendChatCommandAsync(IPlayer player, string command, CancellationToken cancellationToken);
     protected abstract bool IsSupportedVersion(ProtocolVersion version);
+
+    protected virtual string GetOfferText(ICommandSuggestion suggestion)
+    {
+        return suggestion.Text;
+    }
 }

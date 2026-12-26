@@ -21,6 +21,12 @@ public class CommandService(ILogger<CommandService> logger, IEventService events
         return Plugin.SupportedVersions.Contains(protocolVersion);
     }
 
+    // An offer replaces the whole word before the cursor, which includes the slash of the command
+    protected override string GetOfferText(ICommandSuggestion suggestion)
+    {
+        return suggestion.Start is 0 ? $"/{suggestion.Text}" : suggestion.Text;
+    }
+
     protected override async ValueTask<bool> SendChatCommandAsync(IPlayer player, string command, CancellationToken cancellationToken)
     {
         if (!await player.IsPlayingAsync(cancellationToken))
