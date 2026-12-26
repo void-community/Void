@@ -38,11 +38,12 @@ public class VoidEntryPointTests
     [Fact]
     public async Task EntryPoint_UsesPortOption()
     {
+        // Below the ports that a system hands out to connections and containers, so nothing has it by chance
         var logs = new CollectingTextWriter();
         var exitCode = await RunVoidAsync(new VoidEntryPoint.RunOptions
         {
             LogWriter = logs,
-            Arguments = ["--port", "50000"],
+            Arguments = ["--port", "25570"],
             WorkingDirectory = nameof(EntryPoint_UsesPortOption)
         }, EarlyExitString);
 
@@ -50,8 +51,7 @@ public class VoidEntryPointTests
         {
             Assert.Equal(0, exitCode);
 
-            Assert.Contains(logs.Lines, line => line.Contains("Connection listener started"));
-            Assert.Contains(logs.Lines, line => line.Contains("50000"));
+            Assert.Contains(logs.Lines, line => line.Contains("Connection listener started") && line.Contains("25570"));
         }
         catch (Exception exception)
         {
