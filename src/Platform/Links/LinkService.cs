@@ -28,7 +28,10 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
 
     public async ValueTask<ConnectionResult> ConnectAsync(IPlayer player, IServer server, CancellationToken cancellationToken = default)
     {
-        return await ConnectOrKickAsync(player, server, firstConnection: player.Server is null, anonymous: false, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // The caller's token can be the one of the player's link, which the move stops. So from here on only a stopping proxy ends the move.
+        return await ConnectOrKickAsync(player, server, firstConnection: player.Server is null, anonymous: false, hostApplicationLifetime.ApplicationStopping);
     }
 
     public async ValueTask<ConnectionResult> ConnectAnywhereAsync(IPlayer player, CancellationToken cancellationToken = default)
@@ -38,6 +41,9 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
 
     public async ValueTask<ConnectionResult> ConnectAnywhereAsync(IPlayer player, IEnumerable<IServer> ignoredServers, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        cancellationToken = hostApplicationLifetime.ApplicationStopping;
+
         logger.LogTrace("Looking for a server for {Player} player", player);
 
         var firstConnection = player.Context.Channel is null;
@@ -209,11 +215,6 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
     private async ValueTask<ConnectionResult> ConnectCoreAsync(INetworkChannel playerChannel, IPlayer player, IServer server, bool firstConnection, bool anonymous, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-
-        // Since cancellationToken might be coming from ILink, it will be canceled after link is destroyed.
-        // All further events should have application lifetime tokens in order to know when they are forced to stop.
-        // Also stopping token is used for all events triggered by link.
-        cancellationToken = hostApplicationLifetime.ApplicationStopping;
 
         var unwrappedPlayer = player.Unwrap();
 

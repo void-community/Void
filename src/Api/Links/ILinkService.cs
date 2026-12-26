@@ -22,7 +22,7 @@ public interface ILinkService
     /// If no plugin selects a server, every configured server is tried in order until one accepts the player.
     /// </summary>
     /// <param name="player">The player to connect.</param>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <param name="cancellationToken">A token that keeps the move from starting. Once it has started, only a stopping proxy ends it.</param>
     /// <returns>
     /// <see cref="ConnectionResult.Connected"/> if a server was found and the player authenticated successfully;
     /// <see cref="ConnectionResult.NotConnected"/> if no available server accepted the player.
@@ -38,7 +38,7 @@ public interface ILinkService
     /// </summary>
     /// <param name="player">The player to connect.</param>
     /// <param name="ignoredServers">Servers that must not be considered during this connection attempt.</param>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <param name="cancellationToken">A token that keeps the move from starting. Once it has started, only a stopping proxy ends it.</param>
     /// <returns>
     /// <see cref="ConnectionResult.Connected"/> if a server was found and the player authenticated successfully;
     /// <see cref="ConnectionResult.NotConnected"/> if no available server accepted the player.
@@ -53,7 +53,7 @@ public interface ILinkService
     /// </summary>
     /// <param name="player">The player to connect.</param>
     /// <param name="server">The target backend server.</param>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <param name="cancellationToken">A token that keeps the move from starting. Once it has started, only a stopping proxy ends it.</param>
     /// <returns>
     /// <see cref="ConnectionResult.Connected"/> if the player connected to the target or the previous server;
     /// <see cref="ConnectionResult.NotConnected"/> if neither the target nor the previous server could be reached.
