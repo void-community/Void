@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Proxy.Api.Events.Links;
 using Void.Proxy.Api.Events.Network;
@@ -11,6 +13,7 @@ using Void.Proxy.Api.Network.Channels;
 using Void.Proxy.Api.Network.Exceptions;
 using Void.Proxy.Api.Network.Messages;
 using Void.Proxy.Api.Players;
+using Void.Proxy.Api.Players.Contexts;
 using Void.Proxy.Api.Servers;
 using Void.Proxy.Links;
 using Xunit;
@@ -106,6 +109,64 @@ public class LinkTests
             stopped.TrySetResult();
             return null;
         }
+    }
+
+    public static TheoryData<Exception> KickFailures => [new TaskCanceledException(), new InvalidOperationException()];
+
+    [Theory]
+    [MemberData(nameof(KickFailures))]
+    public async Task LinkWhoseKickFailsStops(Exception failure)
+    {
+        // The player sent something unreadable and left. The kick waits for the player, and the link cancels it when that takes too long.
+        var kicked = new TaskCompletionSource();
+        var stopped = new TaskCompletionSource();
+        var logged = new TaskCompletionSource();
+        var logger = StandIn.Create<ILogger>((_, arguments) =>
+        {
+            if (arguments is [LogLevel.Error, _, { } state, ..] && $"{state}".Contains(failure.Message, StringComparison.Ordinal))
+                logged.TrySetResult();
+
+            return null;
+        });
+
+        var events = StandIn.Create<IEventService>((_, arguments) =>
+        {
+            if (arguments is [LinkStoppedEvent, ..])
+                stopped.TrySetResult();
+
+            return null;
+        });
+
+        var players = StandIn.Create<IPlayerService>((_, _) =>
+        {
+            kicked.TrySetResult();
+            return ValueTask.FromException(failure);
+        });
+
+        var services = StandIn.Create<IServiceProvider>((_, _) => players);
+        var context = StandIn.Create<IPlayerContext>((_, _) => services);
+        var playerChannel = StandIn.Create<INetworkChannel>((method, _) => method.Name switch
+        {
+            "get_CanRead" or "get_CanWrite" => true,
+            nameof(INetworkChannel.ReadMessageAsync) => ValueTask.FromException<INetworkMessage>(new InvalidDataException()),
+            _ => null
+        });
+
+        // The server closes the connection once the player is being kicked
+        var serverChannel = StandIn.Create<INetworkChannel>((method, _) => method.Name switch
+        {
+            "get_CanRead" or "get_CanWrite" => true,
+            nameof(INetworkChannel.ReadMessageAsync) => new ValueTask<INetworkMessage>(kicked.Task.ContinueWith<INetworkMessage>(_ => throw new StreamException(), TaskScheduler.Default)),
+            _ => null
+        });
+
+        var link = new Link(StandIn.Create<IPlayer>((_, _) => context), StandIn.Create<IServer>((_, _) => null), playerChannel, serverChannel, logger, events, CancellationToken.None);
+        await link.StartAsync(TestContext.Current.CancellationToken);
+
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+
+        if (failure is InvalidOperationException)
+            await logged.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
     }
 
     private static INetworkChannel Channel(bool left)
