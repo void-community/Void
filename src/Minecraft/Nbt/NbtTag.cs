@@ -69,6 +69,7 @@ public abstract record NbtTag
     /// <param name="formatOptions">The byte-order, integer-encoding and text-encoding options.</param>
     /// <param name="writeName">Whether to include the tag-name field.</param>
     /// <returns>A new stream positioned at zero.</returns>
+    /// <remarks>A text of more than 65,535 bytes is written empty, unless <paramref name="formatOptions"/> contains <see cref="NbtFormatOptions.VarIntegers"/>.</remarks>
     public MemoryStream AsStream(NbtFormatOptions formatOptions = NbtFormatOptions.Java, bool writeName = true)
     {
         var stream = new MemoryStream();

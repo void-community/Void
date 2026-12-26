@@ -1,6 +1,7 @@
 using System;
 using System.Text;
 using Void.Minecraft.Nbt;
+using Void.Minecraft.Nbt.SharpNBT.Tags;
 using Void.Minecraft.Nbt.Tags;
 using Xunit;
 
@@ -38,6 +39,37 @@ public class NbtStringEncodingTests
 
         NbtTag.Parse((byte[])[(byte)NbtTagType.String, 0, (byte)text.Length, .. text], out var tag, readName: false);
         Assert.Equal("\ud55c\U0001F600", Assert.IsType<NbtString>(tag).Value);
+    }
+
+    // The length of a text has two bytes, except in the network format of Bedrock
+    [Theory]
+    [InlineData('a', 65535, 65535)]
+    [InlineData('a', 65536, 0)]
+    [InlineData('\u00e9', 32768, 0)]
+    [InlineData('\0', 32768, 0)]
+    [InlineData('a', 65536, 0, NbtFormatOptions.BedrockFile)]
+    [InlineData('a', 65536, 65536, NbtFormatOptions.BedrockNetwork)]
+    public void TextThatIsTooLongIsLeftEmpty(char letter, int length, int writtenLength, NbtFormatOptions formatOptions = NbtFormatOptions.Java)
+    {
+        var compound = new NbtCompound { ["text"] = new NbtString(new string(letter, length)), ["next"] = new NbtString("b") };
+
+        NbtTag.Parse(compound.AsStream(formatOptions, writeName: false).ToArray(), out var tag, readName: false, formatOptions);
+        var written = Assert.IsType<NbtCompound>(tag);
+
+        Assert.Equal(new string(letter, writtenLength), Assert.IsType<NbtString>(written["text"]).Value);
+        Assert.Equal("b", Assert.IsType<NbtString>(written["next"]).Value);
+    }
+
+    [Fact]
+    public void CopyKeepsATextThatIsTooLongToWrite()
+    {
+        var text = new string('a', 65536);
+        var compound = new CompoundTag("copied") { new StringTag("text", text), new IntTag("number", -5), new LongArrayTag("numbers", [long.MinValue, 300]) };
+
+        var copy = Assert.IsType<CompoundTag>(compound.Clone());
+
+        Assert.Equal(text, Assert.IsType<StringTag>(copy["text"]).Value);
+        Assert.Equal(compound.Stringify(), copy.Stringify());
     }
 
     [Fact]

@@ -175,10 +175,9 @@ public abstract class Tag : IEquatable<Tag>, ICloneable
         // Serialize then deserialize to make a deep-copy
         using var stream = new MemoryStream();
 
-        // Use native endian 
-        var opts = BitConverter.IsLittleEndian ? FormatOptions.LittleEndian : FormatOptions.BigEndian;
-        using var writer = new TagWriter(stream, opts, true);
-        using var reader = new TagReader(stream, opts, true);
+        // The other formats can't hold a text of more than 65,535 bytes
+        using var writer = new TagWriter(stream, FormatOptions.BedrockNetwork, true);
+        using var reader = new TagReader(stream, FormatOptions.BedrockNetwork, true);
 
         writer.WriteTag(this);
         stream.Seek(0, SeekOrigin.Begin);

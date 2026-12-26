@@ -330,6 +330,11 @@ public class TagWriter : TagIO
         else
         {
             var utf8 = FormatOptions.HasFlag(FormatOptions.Java) ? ModifiedUtf8.GetBytes(value) : Encoding.UTF8.GetBytes(value);
+
+            // The game also saves an empty text when the length of one doesn't fit
+            if (!UseVarInt && utf8.Length > ushort.MaxValue)
+                utf8 = [];
+
             if (UseVarInt)
                 VarInt.Write(BaseStream, utf8.Length);
             else
