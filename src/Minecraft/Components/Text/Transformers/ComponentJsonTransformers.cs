@@ -207,13 +207,8 @@ public static class ComponentJsonTransformers
         if (node is JsonObject rootObject)
         {
             // Downsample colors to a list of compatible colors
-            if (rootObject["color"] is { } colorTag)
-            {
-                var color = TextColor.FromString(colorTag.GetValue<string>());
-                var downsampled = color.Downsample();
-
-                rootObject["color"] = downsampled.Name;
-            }
+            if (rootObject["color"] is { } colorTag && TextColor.TryFromString(colorTag.ToString(), out var color))
+                rootObject["color"] = color.Downsample().Name;
 
             // Replace the "contents" field with "value" field
             if (rootObject["hoverEvent"] is JsonObject hoverEvent)
@@ -341,6 +336,10 @@ public static class ComponentJsonTransformers
     {
         if (node is JsonObject root)
         {
+            // Only games up to 1.15.2 have this color, which sets the default color again
+            if (root["color"]?.ToString() is "reset")
+                root["color"] = "white";
+
             // Replace the "value" field with "contents" field
             if (root["hoverEvent"] is JsonObject hoverEvent)
             {
