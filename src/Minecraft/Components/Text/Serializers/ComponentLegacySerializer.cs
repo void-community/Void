@@ -222,7 +222,7 @@ public static class ComponentLegacySerializer
         var length = 6 * 2; // prefix before each digit
         result = null;
 
-        if (sourceIndex + length - 1 >= source.Length)
+        if (sourceIndex + length >= source.Length)
             return false;
 
         var builder = new StringBuilder();
@@ -238,7 +238,7 @@ public static class ComponentLegacySerializer
             }
             else
             {
-                break;
+                return false;
             }
         }
 
