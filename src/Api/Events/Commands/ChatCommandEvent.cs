@@ -13,7 +13,8 @@ namespace Void.Proxy.Api.Events.Commands;
 public record ChatCommandEvent(ILink Link, IPlayer Player, string Command, bool IsSigned) : IScopedEventWithResult<bool>
 {
     /// <summary>
-    /// Gets or sets whether forwarding the command to the destination server is suppressed.
+    /// Gets or sets whether forwarding the command to the destination server is suppressed. The proxy looks for the command among its own ones
+    /// with <see cref="PostOrder.Last" />, and doesn't run a command that a listener has suppressed by then.
     /// </summary>
     /// <value><see langword="true" /> to consume the command at the proxy; otherwise, <see langword="false" />.</value>
     public bool Result { get; set; }
