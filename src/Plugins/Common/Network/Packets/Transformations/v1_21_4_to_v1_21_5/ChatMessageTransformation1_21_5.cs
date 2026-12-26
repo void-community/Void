@@ -1,6 +1,4 @@
 using Void.Minecraft.Components.Text.Transformers;
-using Void.Minecraft.Nbt;
-using Void.Minecraft.Nbt.Serializers.Json;
 using Void.Minecraft.Network;
 using Void.Minecraft.Network.Registries.Transformations.Mappings;
 using Void.Minecraft.Network.Registries.Transformations.Properties;
@@ -14,19 +12,14 @@ public record ChatMessageTransformation1_21_5() : PacketTransformation(ProtocolV
 {
     public override void Upgrade(IMinecraftBinaryPacketWrapper wrapper)
     {
-        Passthrough(wrapper, ComponentNbtTransformers.Upgrade_v1_21_4_to_v1_21_5);
+        ComponentJsonTransformers.Passthrough_v1_21_4_to_v1_21_5(wrapper);
+        wrapper.Passthrough<ByteProperty>();
+        wrapper.Passthrough<UuidProperty>();
     }
 
     public override void Downgrade(IMinecraftBinaryPacketWrapper wrapper)
     {
-        Passthrough(wrapper, ComponentNbtTransformers.Downgrade_v1_21_5_to_v1_21_4);
-    }
-
-    private static void Passthrough(IMinecraftBinaryPacketWrapper wrapper, Func<NbtTag, NbtTag> transform)
-    {
-        var tag = transform(NbtJsonSerializer.Deserialize(wrapper.Read<StringProperty>().AsPrimitive));
-
-        wrapper.Write(StringProperty.FromJsonNode(NbtJsonSerializer.Serialize(tag)));
+        ComponentJsonTransformers.Passthrough_v1_21_5_to_v1_21_4(wrapper);
         wrapper.Passthrough<ByteProperty>();
         wrapper.Passthrough<UuidProperty>();
     }
