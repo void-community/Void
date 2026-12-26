@@ -19,7 +19,10 @@ public class ServerService(ILogger<ServerService> logger, ISettings settings, IC
 
     internal static readonly Option<string[]> ServersOption = new("--server") { Description = "Registers an additional server in format <host>:<port> or <host> (port defaults to 25565)" };
 
-    public IEnumerable<IServer> All => GetArgumentsServers().Concat(console.GetOptionValue(IgnoreFileServersOption) ? [] : settings.Servers);
+    // Some callers compare servers by reference, so the command line always has to give the same ones
+    private RuntimeServer[]? _argumentsServers;
+
+    public IEnumerable<IServer> All => LazyInitializer.EnsureInitialized(ref _argumentsServers, () => [.. GetArgumentsServers()]).Concat(console.GetOptionValue(IgnoreFileServersOption) ? [] : settings.Servers);
 
     public bool TryGetByName(string name, [MaybeNullWhen(false)] out IServer server)
     {
