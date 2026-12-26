@@ -3,7 +3,7 @@ using Void.Minecraft.Buffers.Extensions;
 using Void.Minecraft.Commands.Brigadier.Registry;
 using Void.Minecraft.Network;
 
-namespace Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
+namespace Void.Proxy.Plugins.Common.Services.Commands;
 
 /// <summary>Where one node of a command tree lies, and for an argument of an unknown type, where its properties lie.</summary>
 /// <param name="Start">The node's first byte.</param>

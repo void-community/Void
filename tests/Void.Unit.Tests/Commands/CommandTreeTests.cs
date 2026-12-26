@@ -14,7 +14,7 @@ using Void.Minecraft.Commands.Brigadier.Tree;
 using Void.Minecraft.Commands.Brigadier.Tree.Nodes;
 using Void.Minecraft.Events.Chat;
 using Void.Minecraft.Network;
-using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
+using Void.Proxy.Plugins.Common.Services.Commands;
 using Xunit;
 
 namespace Void.Unit.Tests.Commands;
@@ -57,12 +57,11 @@ public class CommandTreeTests
     public void ReadsCommandsWithArgumentTypesTheProxyDoesNotKnow(string fixture, int protocol, string commandWithUnknownArguments)
     {
         var protocolVersion = ProtocolVersion.Range().First(version => version.Value == protocol);
-        var packet = Decode(ReadFixture(fixture), protocolVersion);
+        var root = Deserialize(ReadFixture(fixture), protocolVersion);
 
-        Assert.NotNull(packet.RootNode);
-        Assert.Contains("help", packet.RootNode.Children.Select(command => command.Name));
+        Assert.Contains("help", root.Children.Select(command => command.Name));
 
-        var availableCommands = new AvailableCommandsEvent(null!, null!, packet.RootNode);
+        var availableCommands = new AvailableCommandsEvent(null!, null!, root);
         Assert.Contains(commandWithUnknownArguments, availableCommands.CommandsWithUnknownArguments.Select(command => command.Name));
         Assert.DoesNotContain("help", availableCommands.CommandsWithUnknownArguments.Select(command => command.Name));
     }
@@ -74,7 +73,7 @@ public class CommandTreeTests
         var protocolVersion = ProtocolVersion.Range().First(version => version.Value == protocol);
         var tree = ReadFixture(fixture);
 
-        Assert.Equal(tree, Encode(Decode(tree, protocolVersion), protocolVersion));
+        Assert.Equal(tree, Serialize(Deserialize(tree, protocolVersion), protocolVersion));
     }
 
     [Theory]
@@ -82,15 +81,14 @@ public class CommandTreeTests
     public void AddsCommandsInsideCommandsWithUnknownArguments(string fixture, int protocol, string commandWithUnknownArguments)
     {
         var protocolVersion = ProtocolVersion.Range().First(version => version.Value == protocol);
-        var packet = Decode(ReadFixture(fixture), protocolVersion);
-        var serverCommands = packet.RootNode!.Children.Select(command => command.Name).ToArray();
+        var root = Deserialize(ReadFixture(fixture), protocolVersion);
+        var serverCommands = root.Children.Select(command => command.Name).ToArray();
 
-        packet.RootNode.AddChild(VoidCommand("voidtest"));
-        packet.RootNode.GetChild(commandWithUnknownArguments).AddChild(VoidCommand("voidchild"));
+        root.AddChild(VoidCommand("voidtest"));
+        root.GetChild(commandWithUnknownArguments).AddChild(VoidCommand("voidchild"));
 
-        var reread = Decode(Encode(packet, protocolVersion), protocolVersion).RootNode;
+        var reread = Deserialize(Serialize(root, protocolVersion), protocolVersion);
 
-        Assert.NotNull(reread);
         Assert.Equal([.. serverCommands, "voidtest"], reread.Children.Select(command => command.Name));
         Assert.Contains("voidchild", reread.GetChild(commandWithUnknownArguments).Children.Select(child => child.Name));
         Assert.Contains(commandWithUnknownArguments, new AvailableCommandsEvent(null!, null!, reread).CommandsWithUnknownArguments.Select(command => command.Name));
@@ -106,7 +104,7 @@ public class CommandTreeTests
         var commands = new RootCommandNode();
         commands.AddChild(VoidCommand("voidtest"));
 
-        var spliced = CommandsPacket.Splice(tree, commands, protocolVersion);
+        var spliced = new CommandTreeSerializer(protocolVersion).Splice(tree, commands);
 
         Assert.NotNull(spliced);
 
@@ -127,15 +125,14 @@ public class CommandTreeTests
         var server = new RootCommandNode();
         server.AddChild(VoidCommand("list"));
         server.AddChild(LiteralArgumentBuilder.Create("help").Executes(ExecuteNothing).Build());
-        var tree = Encode(new CommandsPacket { RootNode = server }, ProtocolVersion.MINECRAFT_1_21);
+        var tree = Serialize(server, ProtocolVersion.MINECRAFT_1_21);
 
         var commands = new RootCommandNode();
         commands.AddChild(VoidCommand("voidtest"));
 
-        var spliced = CommandsPacket.Splice(tree, commands, ProtocolVersion.MINECRAFT_1_21);
-        var root = Decode(spliced!, ProtocolVersion.MINECRAFT_1_21).RootNode;
+        var spliced = new CommandTreeSerializer(ProtocolVersion.MINECRAFT_1_21).Splice(tree, commands);
+        var root = Deserialize(spliced!, ProtocolVersion.MINECRAFT_1_21);
 
-        Assert.NotNull(root);
         Assert.Equal(["list", "help", "voidtest"], root.Children.Select(command => command.Name));
         Assert.Equal("target", Assert.Single(root.GetChild("voidtest").Children).Name);
     }
@@ -146,7 +143,7 @@ public class CommandTreeTests
         // Two nodes: a literal first, then the root pointing at it.
         byte[] tree = [0x02, 0x01, 0x00, 0x04, (byte)'h', (byte)'e', (byte)'l', (byte)'p', 0x00, 0x01, 0x00, 0x01];
 
-        Assert.Null(CommandsPacket.Splice(tree, new RootCommandNode(), ProtocolVersion.MINECRAFT_1_21));
+        Assert.Null(new CommandTreeSerializer(ProtocolVersion.MINECRAFT_1_21).Splice(tree, new RootCommandNode()));
     }
 
     [Fact]
@@ -154,9 +151,7 @@ public class CommandTreeTests
     {
         // As Minestom sends a command that takes either an integer or a word called target, with its root last.
         byte[] tree = [0x04, 0x02, 0x00, 6, .. "target"u8, 0x03, 0x00, 0x02, 0x00, 6, .. "target"u8, 0x05, 0x00, 0x01, 0x02, 0x00, 0x01, 4, .. "give"u8, 0x00, 0x01, 0x02, 0x03];
-        var root = Decode(tree, ProtocolVersion.MINECRAFT_1_21).RootNode;
-
-        Assert.NotNull(root);
+        var root = Deserialize(tree, ProtocolVersion.MINECRAFT_1_21);
         var give = root.GetChild("give");
         var arguments = give.Children.Cast<ArgumentCommandNode>().ToArray();
 
@@ -174,17 +169,16 @@ public class CommandTreeTests
     {
         byte[] tree = [0x02, 0x00, 0x02, 0x01, 0x01, 0x21, 0x00, 2, .. "op"u8, 0x00];
 
-        Assert.Equal(tree, Encode(Decode(tree, ProtocolVersion.MINECRAFT_1_21), ProtocolVersion.MINECRAFT_1_21));
+        Assert.Equal(tree, Serialize(Deserialize(tree, ProtocolVersion.MINECRAFT_1_21), ProtocolVersion.MINECRAFT_1_21));
     }
 
     [Fact]
-    public void KeepsATreeWithItsRootAsAChildAsSent()
+    public void DoesNotReadATreeWithItsRootAsAChild()
     {
         byte[] tree = [0x02, 0x00, 0x01, 0x01, 0x01, 0x01, 0x00, 1, .. "a"u8, 0x00];
-        var packet = Decode(tree, ProtocolVersion.MINECRAFT_1_21);
 
-        Assert.Null(packet.RootNode);
-        Assert.Equal(tree, packet.FallbackNode.ToArray());
+        // One failure with the types the proxy knows, and one with others
+        Assert.Equal(2, Assert.Throws<AggregateException>(() => Deserialize(tree, ProtocolVersion.MINECRAFT_1_21)).InnerExceptions.Count);
     }
 
     [Fact]
@@ -236,42 +230,34 @@ public class CommandTreeTests
     }
 
     [Fact]
-    public void KeepsATreeAsSentWhenItCannotBeRead()
+    public void DoesNotReadATreeThatIsCutShort()
     {
-        var tree = ReadFixture("atm10-8.3");
+        // No layout of its nodes ends with the root index.
+        var damaged = ReadFixture("atm10-8.3")[..^100];
 
-        // Cut the tree short, so no layout of its nodes ends with the root index.
-        var damaged = tree[..^100];
-        var packet = Decode(damaged, ProtocolVersion.MINECRAFT_1_21);
-
-        Assert.Null(packet.RootNode);
-        Assert.NotNull(packet.FallbackReason);
-        Assert.Equal(damaged, packet.FallbackNode.ToArray());
+        Assert.Throws<AggregateException>(() => Deserialize(damaged, ProtocolVersion.MINECRAFT_1_21));
     }
 
     [Fact]
     public void GivesUpQuicklyOnATreeNoLayoutFits()
     {
         // Every one of these arguments has lengths to try, and none of them makes the wrong root index fit.
-        var tree = Encode(TreeWithUnknownArguments(2000), ProtocolVersion.MINECRAFT_1_21);
+        var tree = Serialize(TreeWithUnknownArguments(2000), ProtocolVersion.MINECRAFT_1_21);
         tree[^1] = 1;
 
         var stopwatch = Stopwatch.StartNew();
-        var packet = Decode(tree, ProtocolVersion.MINECRAFT_1_21);
 
-        Assert.Null(packet.RootNode);
+        Assert.Throws<AggregateException>(() => Deserialize(tree, ProtocolVersion.MINECRAFT_1_21));
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(5), $"Giving up took {stopwatch.Elapsed}");
     }
 
     [Fact]
-    public void KeepsATreeWithTooManyUnknownArgumentsAsSent()
+    public void DoesNotReadATreeWithTooManyUnknownArguments()
     {
-        // Each unknown argument is read one call deeper, so a tree with more of them than the search allows stays as the server sent it.
-        var tree = Encode(TreeWithUnknownArguments(3000), ProtocolVersion.MINECRAFT_1_21);
-        var packet = Decode(tree, ProtocolVersion.MINECRAFT_1_21);
+        // Each unknown argument is read one call deeper, so the search allows only so many of them.
+        var tree = Serialize(TreeWithUnknownArguments(3000), ProtocolVersion.MINECRAFT_1_21);
 
-        Assert.Null(packet.RootNode);
-        Assert.Equal(tree, packet.FallbackNode.ToArray());
+        Assert.Throws<AggregateException>(() => Deserialize(tree, ProtocolVersion.MINECRAFT_1_21));
     }
 
     [Theory]
@@ -279,7 +265,7 @@ public class CommandTreeTests
     public void AllocatesNoMoreThanATreeCanHold(int protocol, byte[] tree)
     {
         var allocated = GC.GetAllocatedBytesForCurrentThread();
-        Decode(tree, ProtocolVersion.Get(protocol));
+        Record.Exception(() => Deserialize(tree, ProtocolVersion.Get(protocol)));
         allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
 
         Assert.InRange(allocated, 0, 16 * 1024 * 1024);
@@ -298,16 +284,15 @@ public class CommandTreeTests
             for (var j = 0; j < 99; j++)
                 group.Then(LiteralArgumentBuilder.Create($"literal{j}"));
 
-            tree.RootNode!.AddChild(group.Build());
+            tree.AddChild(group.Build());
         }
 
-        var encoded = Encode(tree, ProtocolVersion.MINECRAFT_1_21);
+        var encoded = Serialize(tree, ProtocolVersion.MINECRAFT_1_21);
 
         var allocated = GC.GetAllocatedBytesForCurrentThread();
-        var packet = Decode(encoded, ProtocolVersion.MINECRAFT_1_21);
+        Deserialize(encoded, ProtocolVersion.MINECRAFT_1_21);
         allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
 
-        Assert.Null(packet.FallbackReason);
         Assert.InRange(allocated, 0, 48 * 1024 * 1024);
     }
 
@@ -315,10 +300,9 @@ public class CommandTreeTests
     public void ReadsATreeWhoseArgumentLooksLikeAHugeSize()
     {
         // Read as a node, these properties are a literal with 2,147,483,647 children, more than an array can have.
-        var packet = Decode(TreeWithArgument(ProtocolVersion.MINECRAFT_1_21, argumentTypeId: 500, properties: [1, 0xFF, 0xFF, 0xFF, 0xFF, 7]), ProtocolVersion.MINECRAFT_1_21);
+        var root = Deserialize(TreeWithArgument(ProtocolVersion.MINECRAFT_1_21, argumentTypeId: 500, properties: [1, 0xFF, 0xFF, 0xFF, 0xFF, 7]), ProtocolVersion.MINECRAFT_1_21);
 
-        Assert.Null(packet.FallbackReason);
-        Assert.NotNull(packet.RootNode);
+        Assert.Equal("sampler", Assert.Single(root.Children).Name);
     }
 
     [Fact]
@@ -337,10 +321,7 @@ public class CommandTreeTests
             0
         ];
 
-        var packet = Decode(tree, ProtocolVersion.MINECRAFT_1_21);
-
-        Assert.Null(packet.FallbackReason);
-        Assert.Equal(["a", "b"], packet.RootNode!.Children.Select(child => child.Name));
+        Assert.Equal(["a", "b"], Deserialize(tree, ProtocolVersion.MINECRAFT_1_21).Children.Select(child => child.Name));
     }
 
     [Fact]
@@ -350,36 +331,33 @@ public class CommandTreeTests
         var root = new RootCommandNode();
         root.AddChild(RequiredArgumentBuilder.Create("value", argumentType).Executes(ExecuteNothing).Build());
 
-        var packet = Decode(Encode(new CommandsPacket { RootNode = root }, ProtocolVersion.MINECRAFT_1_21), ProtocolVersion.MINECRAFT_1_21);
+        var reread = Deserialize(Serialize(root, ProtocolVersion.MINECRAFT_1_21), ProtocolVersion.MINECRAFT_1_21);
 
-        Assert.Null(packet.FallbackReason);
-        Assert.Equal("value", Assert.Single(packet.RootNode!.Children).Name);
+        Assert.Equal("value", Assert.Single(reread.Children).Name);
     }
 
     [Fact]
-    public void EncodesTreesLargerThan128KiB()
+    public void WritesTreesLargerThan128KiB()
     {
         var root = new RootCommandNode();
 
         for (var i = 0; i < 5000; i++)
             root.AddChild(LiteralArgumentBuilder.Create($"command-with-a-long-name-for-a-large-modpack-number-{i}").Executes(ExecuteNothing).Build());
 
-        var encoded = Encode(new CommandsPacket { RootNode = root }, ProtocolVersion.MINECRAFT_1_21);
+        var tree = Serialize(root, ProtocolVersion.MINECRAFT_1_21);
 
-        Assert.True(encoded.Length > 128 * 1024);
-        Assert.Equal(5000, Decode(encoded, ProtocolVersion.MINECRAFT_1_21).RootNode!.Children.Count());
+        Assert.True(tree.Length > 128 * 1024);
+        Assert.Equal(5000, Deserialize(tree, ProtocolVersion.MINECRAFT_1_21).Children.Count());
     }
 
     /// <summary>The tree the official 26.4 server encodes for its dedicated server commands, which has an argument of nearly every type.</summary>
     [Fact]
     public void ReadsEveryArgumentOfTheVanilla26_4Tree()
     {
-        var packet = Decode(ReadFixture("vanilla-26.4"), ProtocolVersion.MINECRAFT_26_4);
+        var root = Deserialize(ReadFixture("vanilla-26.4"), ProtocolVersion.MINECRAFT_26_4);
 
-        Assert.Null(packet.FallbackReason);
-        Assert.NotNull(packet.RootNode);
-        Assert.Contains("gamemode", packet.RootNode.Children.Select(command => command.Name));
-        Assert.Empty(new AvailableCommandsEvent(null!, null!, packet.RootNode).CommandsWithUnknownArguments);
+        Assert.Contains("gamemode", root.Children.Select(command => command.Name));
+        Assert.Empty(new AvailableCommandsEvent(null!, null!, root).CommandsWithUnknownArguments);
     }
 
     [Fact]
@@ -387,7 +365,7 @@ public class CommandTreeTests
     {
         var tree = ReadFixture("vanilla-26.4");
 
-        Assert.Equal(tree, Encode(Decode(tree, ProtocolVersion.MINECRAFT_26_4), ProtocolVersion.MINECRAFT_26_4));
+        Assert.Equal(tree, Serialize(Deserialize(tree, ProtocolVersion.MINECRAFT_26_4), ProtocolVersion.MINECRAFT_26_4));
     }
 
     [Fact]
@@ -434,13 +412,12 @@ public class CommandTreeTests
     [Fact]
     public void AddsCommandsToTheVanilla26_4Tree()
     {
-        var packet = Decode(ReadFixture("vanilla-26.4"), ProtocolVersion.MINECRAFT_26_4);
-        packet.RootNode!.AddChild(VoidCommand("voidtest"));
+        var root = Deserialize(ReadFixture("vanilla-26.4"), ProtocolVersion.MINECRAFT_26_4);
+        root.AddChild(VoidCommand("voidtest"));
 
-        var reread = Decode(Encode(packet, ProtocolVersion.MINECRAFT_26_4), ProtocolVersion.MINECRAFT_26_4);
+        var reread = Deserialize(Serialize(root, ProtocolVersion.MINECRAFT_26_4), ProtocolVersion.MINECRAFT_26_4);
 
-        Assert.Null(reread.FallbackReason);
-        Assert.IsType<StringArgumentType>(Assert.IsType<ArgumentCommandNode>(reread.RootNode!.GetChild("voidtest").GetChild("target")).Type);
+        Assert.IsType<StringArgumentType>(Assert.IsType<ArgumentCommandNode>(reread.GetChild("voidtest").GetChild("target")).Type);
     }
 
     [Theory]
@@ -449,24 +426,20 @@ public class CommandTreeTests
     public void WritesSuggestionsBackAsTheServerSentThemSince26_4(byte[] suggestions)
     {
         var tree = TreeWithSuggestions(suggestions);
-        var packet = Decode(tree, ProtocolVersion.MINECRAFT_26_4);
 
-        Assert.Null(packet.FallbackReason);
-        Assert.Equal(tree, Encode(packet, ProtocolVersion.MINECRAFT_26_4));
+        Assert.Equal(tree, Serialize(Deserialize(tree, ProtocolVersion.MINECRAFT_26_4), ProtocolVersion.MINECRAFT_26_4));
     }
 
     [Theory]
     [InlineData(new byte[] { 0x04, 0xFF, 0xFF, 0xFF, 0x7F })] // 268,435,455 values
     [InlineData(new byte[] { 0x04, 0xFF, 0xFF, 0xFF, 0xFF, 0x07 })] // int.MaxValue values
-    public void KeepsATreeAsSentWhenItsLiteralSuggestionsRunPastItsEnd(byte[] suggestions)
+    public void DoesNotReadATreeWhoseLiteralSuggestionsRunPastItsEnd(byte[] suggestions)
     {
         var tree = TreeWithSuggestions(suggestions);
         var allocated = GC.GetAllocatedBytesForCurrentThread();
-        var packet = Decode(tree, ProtocolVersion.MINECRAFT_26_4);
 
+        Assert.Throws<AggregateException>(() => Deserialize(tree, ProtocolVersion.MINECRAFT_26_4));
         Assert.True(GC.GetAllocatedBytesForCurrentThread() - allocated < 1024 * 1024, "The count of values sized an allocation");
-        Assert.Null(packet.RootNode);
-        Assert.Equal(tree, packet.FallbackNode.ToArray());
     }
 
     /// <summary>A 26.4 tree of the root and one executable <c>minecraft:word</c> argument named a, which has the suggestions given.</summary>
@@ -483,7 +456,7 @@ public class CommandTreeTests
             .Build();
     }
 
-    private static CommandsPacket TreeWithUnknownArguments(int count, byte[]? properties = null)
+    private static RootCommandNode TreeWithUnknownArguments(int count, byte[]? properties = null)
     {
         var root = new RootCommandNode();
         var argumentType = new UnknownArgumentType(new ArgumentSerializerMapping("unknown:300", ProtocolVersion.MINECRAFT_1_21, 300), properties ?? [4, 5]);
@@ -491,7 +464,7 @@ public class CommandTreeTests
         for (var i = 0; i < count; i++)
             root.AddChild(LiteralArgumentBuilder.Create($"command{i}").Then(RequiredArgumentBuilder.Create("value", argumentType).Executes(ExecuteNothing)).Build());
 
-        return new CommandsPacket { RootNode = root };
+        return root;
     }
 
     private static (int Count, int[] Children, int ServerNodesStart) ReadRoot(byte[] tree)
@@ -519,33 +492,26 @@ public class CommandTreeTests
         var root = new RootCommandNode();
         root.AddChild(LiteralArgumentBuilder.Create("sampler").Then(RequiredArgumentBuilder.Create("type", argumentType).Then(isExecutable ? start.Executes(ExecuteNothing) : start)).Build());
 
-        return Encode(new CommandsPacket { RootNode = root }, protocolVersion);
+        return Serialize(root, protocolVersion);
     }
 
-    private static CommandsPacket Decode(byte[] tree, ProtocolVersion protocolVersion)
+    private static RootCommandNode Deserialize(byte[] tree, ProtocolVersion protocolVersion)
     {
-        var buffer = new MinecraftBuffer(new ReadOnlySpan<byte>(tree));
-        return CommandsPacket.Decode(ref buffer, protocolVersion);
+        return new CommandTreeSerializer(protocolVersion).Deserialize(tree);
     }
 
-    private static byte[] Encode(CommandsPacket packet, ProtocolVersion protocolVersion)
+    private static byte[] Serialize(RootCommandNode root, ProtocolVersion protocolVersion)
     {
-        var output = new byte[4 * 1024 * 1024];
-        var buffer = new MinecraftBuffer(output.AsSpan());
-        packet.Encode(ref buffer, protocolVersion);
-        return output[..(int)buffer.Position];
+        return new CommandTreeSerializer(protocolVersion).Serialize(root);
     }
 
     /// <summary>Reads a tree that no usual server sends, which must neither end the proxy nor keep it busy.</summary>
     private static async Task AssertReadAsync(byte[] tree)
     {
-        var packet = await Task.Run(() => Decode(tree, ProtocolVersion.MINECRAFT_1_21)).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
-
-        Assert.Null(packet.FallbackReason);
-        Assert.NotNull(packet.RootNode);
+        var root = await Task.Run(() => Deserialize(tree, ProtocolVersion.MINECRAFT_1_21)).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
 
         // The nodes are numbered anew when they are written, but none is lost.
-        Assert.Equal(ReadNodeCount(tree), ReadNodeCount(Encode(packet, ProtocolVersion.MINECRAFT_1_21)));
+        Assert.Equal(ReadNodeCount(tree), ReadNodeCount(Serialize(root, ProtocolVersion.MINECRAFT_1_21)));
 
         static int ReadNodeCount(byte[] tree)
         {
@@ -563,16 +529,16 @@ public class CommandTreeTests
 
         foreach (var (name, children) in nodes)
         {
-            WriteNode(ref buffer, CommandsPacket.ProtocolCommandNodeType.Literal, children);
+            WriteNode(ref buffer, CommandTreeSerializer.ProtocolCommandNodeType.Literal, children);
             buffer.WriteString(name);
         }
 
-        WriteNode(ref buffer, CommandsPacket.ProtocolCommandNodeType.Root, rootChildren);
+        WriteNode(ref buffer, CommandTreeSerializer.ProtocolCommandNodeType.Root, rootChildren);
         buffer.WriteVarInt(nodes.Length);
 
         return stream.ToArray();
 
-        static void WriteNode(ref MinecraftBuffer buffer, CommandsPacket.ProtocolCommandNodeType type, int[] children)
+        static void WriteNode(ref MinecraftBuffer buffer, CommandTreeSerializer.ProtocolCommandNodeType type, int[] children)
         {
             buffer.WriteUnsignedByte((byte)type);
             buffer.WriteVarInt(children.Length);

@@ -2,7 +2,7 @@
 using Void.Minecraft.Buffers.Extensions;
 using Void.Minecraft.Network;
 
-namespace Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
+namespace Void.Proxy.Plugins.Common.Services.Commands;
 
 /// <summary>
 /// The suggestions a server names for a command argument. Before 26.4 they are named by an identifier, and since 26.4 by an ID of the

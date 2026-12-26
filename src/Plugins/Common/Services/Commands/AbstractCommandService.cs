@@ -32,36 +32,43 @@ public abstract class AbstractCommandService(ILogger logger, IEventService event
         switch (@event.Message)
         {
             case CommandsPacket packet:
-                if (packet.RootNode is null)
+                var serializer = new CommandTreeSerializer(@event.Player.ProtocolVersion);
+                RootCommandNode rootNode;
+
+                try
+                {
+                    rootNode = serializer.Deserialize(packet.Tree);
+                }
+                catch (Exception exception)
                 {
                     // The tree can't be read, so the proxy's commands are added beside the server's without plugins seeing it.
                     var proxyCommands = new RootCommandNode();
                     await commands.CopyToAsync(proxyCommands, @event.Player, cancellationToken);
 
-                    if (CommandsPacket.Splice(packet.FallbackNode.Span, proxyCommands, @event.Player.ProtocolVersion) is { } splicedTree)
+                    if (serializer.Splice(packet.Tree, proxyCommands) is { } splicedTree)
                     {
-                        packet.FallbackNode = splicedTree;
-                        logger.LogWarning(packet.FallbackReason, "Player {Player} will see the proxy's commands beside the server's, but plugins can't change them because the command tree can't be read", @event.Player);
+                        packet.Tree = splicedTree;
+                        logger.LogWarning(exception, "Player {Player} will see the proxy's commands beside the server's, but plugins can't change them because the command tree can't be read", @event.Player);
                     }
                     else
                     {
-                        logger.LogWarning(packet.FallbackReason, "Player {Player} will not see the proxy's commands because the command tree can't be read", @event.Player);
+                        logger.LogWarning(exception, "Player {Player} will not see the proxy's commands because the command tree can't be read", @event.Player);
                     }
-                }
-                else
-                {
-                    foreach (var (node, reason) in CommandsPacket.RemoveUnserializableArguments(packet.RootNode, @event.Player.ProtocolVersion))
-                        logger.LogWarning(reason, "Player {Player} will not see command argument {Argument} because it can't be encoded for their protocol version", @event.Player, node.Name);
 
-                    var availableCommandsEvent = new AvailableCommandsEvent(@event.Link, @event.Player, packet.RootNode);
-
-                    // Finding them walks the whole tree, which only this debug line needs
-                    if (logger.IsEnabled(LogLevel.Debug) && availableCommandsEvent.CommandsWithUnknownArguments is { Count: > 0 } commandsWithUnknownArguments)
-                        logger.LogDebug("Player {Player} commands {Commands} have arguments of types the proxy doesn't know, which reach the player as the server sent them", @event.Player, string.Join(", ", commandsWithUnknownArguments.Select(command => command.Name)));
-
-                    await events.ThrowAsync(availableCommandsEvent, cancellationToken);
+                    break;
                 }
 
+                foreach (var (node, reason) in serializer.RemoveUnserializableArguments(rootNode))
+                    logger.LogWarning(reason, "Player {Player} will not see command argument {Argument} because it can't be encoded for their protocol version", @event.Player, node.Name);
+
+                var availableCommandsEvent = new AvailableCommandsEvent(@event.Link, @event.Player, rootNode);
+
+                // Finding them walks the whole tree, which only this debug line needs
+                if (logger.IsEnabled(LogLevel.Debug) && availableCommandsEvent.CommandsWithUnknownArguments is { Count: > 0 } commandsWithUnknownArguments)
+                    logger.LogDebug("Player {Player} commands {Commands} have arguments of types the proxy doesn't know, which reach the player as the server sent them", @event.Player, string.Join(", ", commandsWithUnknownArguments.Select(command => command.Name)));
+
+                await events.ThrowAsync(availableCommandsEvent, cancellationToken);
+                packet.Tree = serializer.Serialize(rootNode);
                 break;
             
             case CommandSuggestionsRequestPacket packet:
