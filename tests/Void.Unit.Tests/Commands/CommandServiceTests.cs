@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
 using DryIoc;
@@ -10,13 +12,16 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Commands.Brigadier;
 using Void.Minecraft.Commands.Brigadier.ArgumentTypes;
 using Void.Minecraft.Commands.Brigadier.Builder;
+using Void.Minecraft.Commands.Brigadier.Context;
 using Void.Minecraft.Commands.Brigadier.Extensions;
 using Void.Minecraft.Commands.Brigadier.Suggestion;
 using Void.Minecraft.Commands.Brigadier.Tree.Nodes;
 using Void.Proxy.Api.Commands;
+using Void.Proxy.Api.Events.Plugins;
 using Void.Proxy.Api.Network;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
+using Void.Proxy.Api.Plugins;
 using Void.Proxy.Commands;
 using Void.Proxy.Events;
 using Xunit;
@@ -26,6 +31,9 @@ namespace Void.Unit.Tests.Commands;
 
 public class CommandServiceTests
 {
+    // A compiled expression belongs to no assembly, and so not to the plugin
+    private static readonly CommandExecutorSync ExecutorOfTheProxy = Expression.Lambda<CommandExecutorSync>(Expression.Constant(0), Expression.Parameter(typeof(CommandContext))).Compile();
+
     [Theory]
     [InlineData(1)]
     [InlineData(16)]
@@ -223,12 +231,120 @@ public class CommandServiceTests
         Assert.False(logger.FirstLevel.Task.IsCompleted);
     }
 
+    [Fact]
+    public void RedirectsThatLeadToNothingAreRemovedWithTheirCommand()
+    {
+        var root = UnloadPlugin((commands, root) =>
+        {
+            commands.Register(builder => builder.Literal("paint").Then(builder => builder.Argument("layers", Arguments.Integer()).Executes(_ => 0)));
+            commands.Register(builder => builder.Literal("dye").Redirect(root.GetChild("paint")));
+            commands.Register(builder => builder.Literal("tint").Redirect(root.GetChild("paint").GetChild("layers")));
+            commands.Register(builder => builder.Literal("color").Then(builder => builder.Literal("all").Redirect(root.GetChild("dye"))));
+
+            // Two redirects that lead to each other, and one to all commands
+            commands.Register(builder => builder.Literal("again").Redirect(root.GetChild("color")));
+            root.GetChild("color").AddChild(new LiteralCommandNode("loop", null, null, root.GetChild("again"), null, false));
+            commands.Register(builder => builder.Literal("run").Redirect(root));
+        });
+
+        Assert.Empty(root.Children);
+    }
+
+    [Fact]
+    public void CommandsWithCodeOfThePluginAreRemoved()
+    {
+        var root = UnloadPlugin((commands, root) =>
+        {
+            RegisterCommandOfTheProxy(commands);
+            commands.Register(builder => builder.Literal("allowed").Requires((_, _) => ValueTask.FromResult(true)).Redirect(root.GetChild("stays")));
+            commands.Register(builder => builder.Literal("single").Redirect(root.GetChild("stays"), context => context.Source));
+            commands.Register(builder => builder.Literal("fork").Fork(root.GetChild("stays"), context => [context.Source]));
+            commands.Register(builder => builder.Literal("allowed-all").Requires((_, _) => ValueTask.FromResult(true)).Then(builder => builder.Literal("run").Redirect(root)));
+            commands.Register(builder => builder.Literal("allowed-shared").Requires((_, _) => ValueTask.FromResult(true)).Executes(_ => 0));
+            commands.Register(builder => builder.Literal("allowed-shared").Executes(ExecutorOfTheProxy));
+            commands.Register(builder => builder.Literal("typed").Then(builder => builder.Argument("value", new ArgumentTypeOfThePlugin()).Redirect(root)));
+        });
+
+        Assert.Equal("stays", Assert.Single(root.Children).Name);
+    }
+
+    [Fact]
+    public void SubcommandsAreRemovedFromCommandsThatStay()
+    {
+        var root = UnloadPlugin((commands, root) =>
+        {
+            RegisterCommandOfTheProxy(commands);
+            commands.Register(builder => builder.Literal("stays").Then(builder => builder.Literal("more").Executes(_ => 0)));
+        });
+
+        Assert.Equal("layers", Assert.Single(root.GetChild("stays").Children).Name);
+    }
+
+    [Fact]
+    public void RedirectsToCommandsThatStayAreKept()
+    {
+        var root = UnloadPlugin((commands, root) =>
+        {
+            RegisterCommandOfTheProxy(commands);
+            commands.Register(builder => builder.Literal("alias").Redirect(root.GetChild("stays")));
+            commands.Register(builder => builder.Literal("run").Redirect(root));
+        });
+
+        Assert.Equal(["stays", "alias", "run"], root.Children.Select(child => child.Name));
+        Assert.Same(root.GetChild("stays"), root.GetChild("alias").RedirectTarget);
+    }
+
+    [Fact]
+    public void CommandsThatOnlyARedirectLeadsToAreCleared()
+    {
+        // Such as a subcommand that another plugin added to a command that was removed
+        var paint = LiteralArgumentBuilder.Create("paint").Executes(ExecutorOfTheProxy).Then(LiteralArgumentBuilder.Create("more").Executes(_ => 0)).Build();
+
+        var root = UnloadPlugin((commands, root) =>
+        {
+            commands.Register(builder => builder.Literal("alias").Redirect(paint));
+            commands.Register(builder => builder.Literal("dye").Redirect(LiteralArgumentBuilder.Create("color").Executes(_ => 0).Build()));
+        });
+
+        Assert.Same(paint, Assert.Single(root.Children).RedirectTarget);
+        Assert.Empty(paint.Children);
+    }
+
     private static CommandService CreateCommand(CapturingLogger logger, SuggestionProvider suggestions)
     {
         var commands = new CommandService(logger, new EventService(NullLogger<EventService>.Instance, new Container()), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
         ((CommandDispatcher)commands.Dispatcher).Root.AddChild(RequiredArgumentBuilder.Create("color", BoolArgumentType.Bool()).Suggests(suggestions).Build());
 
         return commands;
+    }
+
+    /// <summary>Unloads a plugin of this assembly after its commands were registered.</summary>
+    private static RootCommandNode UnloadPlugin(Action<ICommandService, RootCommandNode> register)
+    {
+        var commands = new CommandService(NullLogger<ICommandService>.Instance, new EventService(NullLogger<EventService>.Instance, new Container()), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
+        var root = ((CommandDispatcher)commands.Dispatcher).Root;
+
+        register(commands, root);
+        commands.OnPluginUnloading(new PluginUnloadingEvent(new TestPlugin()));
+
+        return root;
+    }
+
+    private static void RegisterCommandOfTheProxy(ICommandService commands)
+    {
+        commands.Register(builder => builder.Literal("stays").Then(builder => builder.Argument("layers", Arguments.Integer()).Executes(ExecutorOfTheProxy)));
+    }
+
+    private sealed class ArgumentTypeOfThePlugin : IArgumentType
+    {
+        public IEnumerable<string> Examples => [];
+
+        public IArgumentValue Parse(StringReader reader) => throw new NotSupportedException();
+    }
+
+    private sealed class TestPlugin : IPlugin
+    {
+        public string Name => nameof(TestPlugin);
     }
 
     private sealed class CommandSource : ICommandSource
