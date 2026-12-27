@@ -221,6 +221,30 @@ public class LinkServiceTests
         Assert.Equal(0, test.PlayerChannelsBuilt);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task LinkIgnoresAMissingChannelBuilderOnlyWhenItsPlayerLeft(bool hasLeft)
+    {
+        var test = new Proxy(closingAuthentications: 0);
+        await test.Links.ConnectAsync(test.Player, test.Server, TestContext.Current.CancellationToken);
+
+        test.IsChannelBuilderGone = true;
+        test.HasLeft = hasLeft;
+        var exception = await Record.ExceptionAsync(async () => await test.Links.OnLinkStopped(new LinkStoppedEvent(Assert.Single(test.Links.All), test.Player, LinkStopReason.ServerDisconnected), TestContext.Current.CancellationToken));
+
+        Assert.Empty(test.Links.All);
+        Assert.Equal(hasLeft ? null : typeof(InvalidOperationException), exception?.GetType());
+    }
+
+    [Fact]
+    public async Task MoveOfAPlayerThatLeftEndsWithItsClosedConnection()
+    {
+        var test = new Proxy(closingAuthentications: 0) { IsChannelBuilderGone = true, HasLeft = true, IsPlayerChannelAlive = false };
+
+        await Assert.ThrowsAsync<StreamClosedException>(async () => await test.Links.ConnectAsync(test.Player, test.Server, TestContext.Current.CancellationToken));
+    }
+
     /// <summary>
     /// A link service with stand-ins around it, and a player joining a server that closes the connection while some of its authentications run.
     /// </summary>
@@ -238,6 +262,7 @@ public class LinkServiceTests
                 {
                     "get_Player" => Player,
                     "get_Server" => @event.Server,
+                    "get_PlayerChannel" => @event.PlayerChannel,
                     "get_ServerChannel" => @event.ServerChannel,
                     nameof(ILink.StopAsync) when link is not null => Links.OnLinkStopped(new LinkStoppedEvent(link, Player, LinkStopReason.Requested), TestContext.Current.CancellationToken),
                     _ => null
@@ -250,7 +275,7 @@ public class LinkServiceTests
                 return ValueTask.CompletedTask;
             }
 
-            var playerChannel = StandIn.Create<INetworkChannel>((method, _) => method.Name is "get_IsAlive" ? true : null);
+            var playerChannel = StandIn.Create<INetworkChannel>((method, _) => method.Name is "get_IsAlive" ? IsPlayerChannelAlive : null);
             var contextChannel = isConnecting ? null : playerChannel;
 
             var channelBuilder = StandIn.Create<IChannelBuilderService>((method, _) =>
@@ -282,7 +307,7 @@ public class LinkServiceTests
 
             var services = StandIn.Create<IServiceProvider>((_, arguments) => arguments[0] switch
             {
-                Type type when type == typeof(IChannelBuilderService) => channelBuilder,
+                Type type when type == typeof(IChannelBuilderService) => IsChannelBuilderGone ? null : channelBuilder,
                 Type type when type == typeof(IEventService) => events,
                 Type type when type == typeof(IPlayerService) => StandIn.Create<IPlayerService>((_, _) => null),
                 Type type when type == typeof(ILinkService) => Links,
@@ -298,6 +323,7 @@ public class LinkServiceTests
                 {
                     "get_Channel" => contextChannel,
                     "get_Services" => services,
+                    "get_IsDisposed" => HasLeft,
                     _ => null
                 };
             });
@@ -325,6 +351,13 @@ public class LinkServiceTests
         public IServer Server { get; } = StandIn.Create<IServer>((method, _) => method.Name is "get_Name" ? "args-server-1" : null);
 
         public IServer LastServer { get; } = StandIn.Create<IServer>((_, _) => null);
+
+        // Protocol plugins register the channel builder for each player, so it is gone once the player is
+        public bool IsChannelBuilderGone { get; set; }
+
+        public bool HasLeft { get; set; }
+
+        public bool IsPlayerChannelAlive { get; init; } = true;
 
         public int ServerConnections { get; private set; }
 
