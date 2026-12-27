@@ -48,8 +48,10 @@ public abstract class ProxiedOnlineForwardingTestBase(ConnectionsFixture fixture
 
                 await using (var game = await fixture.Game1.BeginSessionAsync(nameof(ProxiedOnlineForwardingTestBase), [proxy, server, fixture.SessionServer], Timeouts.SetupTimeoutToken))
                 {
-                    // A proxy that leaves the login to the server isn't told the player's name, and logs the player by its address.
-                    playerDisconnectionTask = proxy.LogWriter.WaitForLineAsync(line => line.Contains("Player ", StringComparison.Ordinal) && line.EndsWith(" disconnected", StringComparison.Ordinal), Timeouts.SetupTimeoutToken);
+                    // A proxy that reads the login learns the player's name from the server. One that can't read it logs the player by its address.
+                    playerDisconnectionTask = privateKey is not null
+                        ? proxy.WaitForPlayerDisconnectionAsync(game.Username, Timeouts.SetupTimeoutToken)
+                        : proxy.LogWriter.WaitForLineAsync(line => line.Contains("Player ", StringComparison.Ordinal) && line.EndsWith(" disconnected", StringComparison.Ordinal), Timeouts.SetupTimeoutToken);
 
                     await game.JoinServerAsync(new IPEndPoint(IPAddress.Loopback, proxy.Port), Timeouts.SetupTimeoutToken);
                     await server.ExpectLoginAsync(game.Username, game.StartedAt, Timeouts.SetupTimeoutToken);

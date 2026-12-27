@@ -4,7 +4,9 @@ using Void.Minecraft.Network;
 using Void.Minecraft.Network.Messages.Packets;
 using Void.Minecraft.Players.Extensions;
 using Void.Proxy.Api.Console;
+using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Authentication;
+using Void.Proxy.Api.Events.Network;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Players;
@@ -25,6 +27,13 @@ namespace Void.Proxy.Plugins.ProtocolSupport.Java.v1_7_2_to_1_12_2.Authenticatio
 public class AuthenticationService(ILogger<AuthenticationService> logger, IEventService events, IPlayerService players, IServerService servers, IConsoleService console, IDependencyService dependencies) : AbstractAuthenticationService(events, players, servers, console, dependencies)
 #pragma warning restore CS9107 // Parameter is captured into the state of the enclosing type and its value is also passed to the base constructor. The value might be captured by the base class as well.
 {
+    [Subscribe]
+    public static void OnMessageReceived(MessageReceivedEvent @event)
+    {
+        if (@event.Message is LoginSuccessPacket loginSuccess)
+            AcceptServerProfile(@event, loginSuccess.GameProfile);
+    }
+
     protected override bool IsSupportedVersion(ProtocolVersion protocolVersion)
     {
         return Plugin.SupportedVersions.Contains(protocolVersion);

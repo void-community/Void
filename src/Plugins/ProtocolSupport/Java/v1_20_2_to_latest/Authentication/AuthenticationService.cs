@@ -41,6 +41,9 @@ public class AuthenticationService(ILogger<AuthenticationService> logger, IEvent
     {
         switch (@event.Message)
         {
+            case LoginSuccessPacket loginSuccess:
+                AcceptServerProfile(@event, loginSuccess.GameProfile);
+                break;
             case IMinecraftBinaryMessage binaryMessage:
                 if (@event.Direction is not Direction.Serverbound)
                     break;

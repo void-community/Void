@@ -10,6 +10,7 @@ using Void.Minecraft.Network.Definitions;
 using Void.Minecraft.Network.Messages.Binary;
 using Void.Minecraft.Network.Messages.Packets;
 using Void.Minecraft.Players.Extensions;
+using Void.Minecraft.Profiles;
 using Void.Proxy.Api.Console;
 using Void.Proxy.Api.Console.Extensions;
 using Void.Proxy.Api.Events;
@@ -32,6 +33,7 @@ using Void.Proxy.Plugins.Common.Extensions;
 using Void.Proxy.Plugins.Common.Mojang;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
+using Void.Proxy.Plugins.Common.Network.Streams.Encryption;
 
 namespace Void.Proxy.Plugins.Common.Services.Authentication;
 
@@ -254,6 +256,14 @@ public abstract class AbstractAuthenticationService(IEventService events, IPlaye
                 await link.Player.SetPhaseAsync(link, Side.Server, Phase.Login, link.ServerChannel, cancellationToken);
                 break;
         }
+    }
+
+    // When the server logs the player in itself, the proxy learns only from its Login Success who the player is. Other servers then trust that.
+    // A server that doesn't encrypt hasn't verified the player, so its players stay unknown.
+    protected static void AcceptServerProfile(MessageReceivedEvent @event, GameProfile profile)
+    {
+        if (@event.Link.ServerChannel.Has<AesCfb8BufferedStream>())
+            @event.Player.Profile ??= profile;
     }
 
     protected bool IsAlreadyOnline(string username)
