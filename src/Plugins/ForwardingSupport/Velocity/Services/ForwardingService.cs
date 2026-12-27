@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Void.Minecraft.Buffers;
-using Void.Minecraft.Buffers.Extensions;
 using Void.Minecraft.Events;
 using Void.Minecraft.Links.Extensions;
 using Void.Minecraft.Network;
@@ -88,7 +87,9 @@ public class ForwardingService(IPlayerContext context, ILogger logger, IConsoleS
 
         var requestedVersion = packet.Data.Length == 0 ? ForwardingVersion.Default : (ForwardingVersion)packet.Data[0];
         var actualVersion = FindForwardingVersion(requestedVersion);
-        var buffer = new BufferSpan(stackalloc byte[2048]);
+
+        using var stream = new MemoryStream();
+        var buffer = new MinecraftBuffer(stream);
 
         buffer.WriteVarInt((int)actualVersion);
 
@@ -129,7 +130,7 @@ public class ForwardingService(IPlayerContext context, ILogger logger, IConsoleS
             }
         }
 
-        var forwardingData = buffer.Access(0, buffer.Position);
+        var forwardingData = stream.ToArray();
 
         if (!console.TryGetOptionValue(plugin.ForwardingModernKeyOption, out var secretKey))
             secretKey = settings.Secret;
