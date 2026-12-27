@@ -86,8 +86,17 @@ public class CommandService(ILogger<ICommandService> logger, IEventService event
 
     public async ValueTask<IEnumerable<ICommandSuggestion>> SuggestAsync(string input, ICommandSource source, CancellationToken cancellationToken = default)
     {
-        var suggestions = await _dispatcher.SuggestAsync(input, source, cancellationToken);
-        return suggestions.All.Select(suggestion => new CommandSuggestion(suggestion.Range.Start, suggestion.Text, suggestion.Tooltip?.Value));
+        try
+        {
+            var suggestions = await _dispatcher.SuggestAsync(input, source, cancellationToken);
+            return suggestions.All.Select(suggestion => new CommandSuggestion(suggestion.Range.Start, suggestion.Text, suggestion.Tooltip?.Value));
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Such as a failing plugin, which must neither stop the proxy's console nor disconnect the player who typed
+            logger.LogError(exception, "An exception occurred while completing command {Command} for {Source}", input, source);
+            return [];
+        }
     }
 
     public async ValueTask CopyToAsync(ICommandNode commandNode, ICommandSource commandSource, CancellationToken cancellationToken = default)

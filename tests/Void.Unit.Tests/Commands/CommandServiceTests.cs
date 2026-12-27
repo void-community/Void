@@ -74,6 +74,21 @@ public class CommandServiceTests
     }
 
     [Fact]
+    public async Task CompletionThatFailsSuggestsNothing()
+    {
+        var logger = new CapturingLogger();
+        var commands = new CommandService(logger, new EventService(NullLogger<EventService>.Instance, new Container()), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
+
+        commands.Register(builder => builder.Literal("fail").Then(builder => builder.Argument("value", Arguments.String()).Suggests((_, _) => throw new InvalidOperationException()).Executes(_ => 0)));
+
+        Assert.Empty(await commands.SuggestAsync("fail ", new CommandSource(), TestContext.Current.CancellationToken));
+        Assert.Equal(LogLevel.Error, await logger.FirstLevel.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+
+        // Whoever cancels it hears of that
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await commands.SuggestAsync("fail ", new CommandSource(), new CancellationToken(canceled: true)));
+    }
+
+    [Fact]
     public async Task CopiesCommandsWhilePluginsRegisterAndRemoveThem()
     {
         // When a player joins a server, the proxy's commands are copied into the server's. At the same time, plugins that load or unload
