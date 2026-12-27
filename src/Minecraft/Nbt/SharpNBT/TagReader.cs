@@ -385,7 +385,7 @@ public class TagReader : TagIO
     /// Reads a length-prefixed string from the stream, in modified UTF-8 for <see cref="FormatOptions.Java"/> and in UTF-8 otherwise.
     /// </summary>
     /// <returns>The deserialized string instance.</returns>
-    protected string? ReadUTF8String()
+    protected string ReadUTF8String()
     {
         int length;
         if (UseVarInt)
@@ -397,9 +397,6 @@ public class TagReader : TagIO
             var uint16 = BitConverter.ToUInt16(buffer);
             length = SwapEndian ? uint16.SwapEndian() : uint16;
         }
-
-        if (length == 0)
-            return null;
 
         var utf8 = new byte[length];
         ReadToFixSizedBuffer(utf8, 0, length);
