@@ -126,7 +126,11 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
             _ => throw new InvalidOperationException($"Unknown direction {@event.Direction}")
         };
 
-        var registries = channel.MinecraftRegistries.PacketIdPlugins;
+        // An encrypted connection whose key the proxy doesn't have passes through without packets
+        if (!channel.TryGet<IMinecraftPacketMessageStream>(out var stream))
+            return;
+
+        var registries = stream.Registries.PacketIdPlugins;
 
         if (registries.IsEmpty)
             return;
@@ -134,7 +138,7 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
         if (registries.Contains(@event.Message))
             return;
 
-        var transformations = channel.MinecraftRegistries.PacketTransformationsPlugins;
+        var transformations = stream.Registries.PacketTransformationsPlugins;
 
         try
         {
@@ -189,7 +193,11 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
             _ => throw new InvalidOperationException($"Unknown direction {@event.Direction}")
         };
 
-        var registries = channel.MinecraftRegistries.PacketIdPlugins;
+        // An encrypted connection whose key the proxy doesn't have passes through without packets
+        if (!channel.TryGet<IMinecraftPacketMessageStream>(out var stream))
+            return;
+
+        var registries = stream.Registries.PacketIdPlugins;
 
         if (registries.IsEmpty)
             return;
@@ -197,7 +205,7 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
         if (registries.Contains(@event.Message))
             return;
 
-        var transformations = channel.MinecraftRegistries.PacketTransformationsPlugins;
+        var transformations = stream.Registries.PacketTransformationsPlugins;
 
         try
         {

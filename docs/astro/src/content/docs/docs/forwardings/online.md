@@ -19,6 +19,7 @@ However, there are [**examples**](https://github.com/caunt/Void/blob/main/src/Se
 :::caution[Limitations]
 - You have to install a plugin, mod, or server with built-in implementation.
 - Support for redirections to online servers requires the [**Transfer packet**](https://minecraft.wiki/w/Java_Edition_protocol/Packets#Transfer_(configuration)) (available since Minecraft 1.20.5).
+- Without the server's private key, the proxy can't read the player's packets. The proxy's commands, such as `/server`, and plugins that use packets then don't work for the player. On Minecraft 26.4 and newer, that is so even with the key.
 :::
 
 ## Configuration
