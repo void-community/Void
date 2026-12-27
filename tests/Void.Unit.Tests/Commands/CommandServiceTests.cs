@@ -8,7 +8,10 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Commands.Brigadier;
+using Void.Minecraft.Commands.Brigadier.ArgumentTypes;
+using Void.Minecraft.Commands.Brigadier.Builder;
 using Void.Minecraft.Commands.Brigadier.Extensions;
+using Void.Minecraft.Commands.Brigadier.Suggestion;
 using Void.Minecraft.Commands.Brigadier.Tree.Nodes;
 using Void.Proxy.Api.Commands;
 using Void.Proxy.Commands;
@@ -106,6 +109,101 @@ public class CommandServiceTests
             await changing.CancelAsync();
             await change;
         }
+    }
+
+    [Fact]
+    public async Task SuggestsWhileAPluginTakesItsSuggestionsAway()
+    {
+        SuggestionProvider suggestRed = (context, builder, cancellationToken) => ValueTask.FromResult(builder.Suggest("red").Build());
+        var argument = Assert.IsType<ArgumentCommandNode>(RequiredArgumentBuilder.Create("enabled", BoolArgumentType.Bool()).Build());
+        var dispatcher = new CommandDispatcher();
+        dispatcher.Root.AddChild(argument);
+
+        using var changing = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        var change = Task.Run(() =>
+        {
+            while (!changing.IsCancellationRequested)
+            {
+                argument.CustomSuggestions = suggestRed;
+                argument.CustomSuggestions = null;
+            }
+        }, TestContext.Current.CancellationToken);
+
+        try
+        {
+            for (var press = 0; press < 20_000; press++)
+                await dispatcher.SuggestAsync("", new CommandSource(), TestContext.Current.CancellationToken);
+        }
+        finally
+        {
+            await changing.CancelAsync();
+            await change;
+        }
+
+        Assert.Equal(["false", "true"], await SuggestAsync());
+
+        argument.CustomSuggestions = suggestRed;
+        Assert.Equal(["red"], await SuggestAsync());
+
+        async Task<string[]> SuggestAsync()
+        {
+            var suggestions = await dispatcher.SuggestAsync("", new CommandSource(), TestContext.Current.CancellationToken);
+            return [.. suggestions.All.Select(suggestion => suggestion.Text)];
+        }
+    }
+
+    [Fact]
+    public async Task SuggestsWhatACommandSuggests()
+    {
+        var commands = CreateCommand(new CapturingLogger(), (context, builder, cancellationToken) => ValueTask.FromResult(builder.Suggest("red", new LiteralMessage("A color")).Build()));
+
+        var suggestion = Assert.Single(await commands.SuggestAsync("", new CommandSource(), TestContext.Current.CancellationToken));
+
+        Assert.Equal((0, "red", "A color"), (suggestion.Start, suggestion.Text, suggestion.Tooltip));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)] // Such as a web request that timed out
+    [InlineData(false, true)]
+    public async Task SuggestsNothingWhenACommandFailsToSuggest(bool isCanceled, bool isRequestCanceled)
+    {
+        Exception exception = isCanceled ? new OperationCanceledException() : new InvalidOperationException();
+        var logger = new CapturingLogger();
+        var commands = CreateCommand(logger, (context, builder, cancellationToken) => throw exception);
+
+        Assert.Empty(await commands.SuggestAsync("", new CommandSource(), new CancellationToken(isRequestCanceled)));
+        Assert.Equal(LogLevel.Error, await logger.FirstLevel.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task SuggestsNothingWhenATooltipFails()
+    {
+        var tooltip = StandIn.Create<IMessage>((_, _) => throw new InvalidOperationException());
+        var logger = new CapturingLogger();
+        var commands = CreateCommand(logger, (context, builder, cancellationToken) => ValueTask.FromResult(builder.Suggest("red", tooltip).Build()));
+
+        Assert.Empty(await commands.SuggestAsync("", new CommandSource(), TestContext.Current.CancellationToken));
+        Assert.Equal(LogLevel.Error, await logger.FirstLevel.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task CancelsSuggestionsWithoutLoggingAFailure()
+    {
+        var logger = new CapturingLogger();
+        var commands = CreateCommand(logger, (context, builder, cancellationToken) => throw new OperationCanceledException());
+
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await commands.SuggestAsync("", new CommandSource(), new CancellationToken(canceled: true)));
+        Assert.False(logger.FirstLevel.Task.IsCompleted);
+    }
+
+    private static CommandService CreateCommand(CapturingLogger logger, SuggestionProvider suggestions)
+    {
+        var commands = new CommandService(logger, new EventService(NullLogger<EventService>.Instance, new Container()), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
+        ((CommandDispatcher)commands.Dispatcher).Root.AddChild(RequiredArgumentBuilder.Create("color", BoolArgumentType.Bool()).Suggests(suggestions).Build());
+
+        return commands;
     }
 
     private sealed class CommandSource : ICommandSource
