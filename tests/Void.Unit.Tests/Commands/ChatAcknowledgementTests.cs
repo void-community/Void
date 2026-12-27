@@ -148,9 +148,7 @@ public class ChatAcknowledgementTests
             _ => null
         });
 
-        INetworkMessage command = isLatest
-            ? new Latest.Packets.Serverbound.SignedChatCommandPacket { Command = "msg Steve hello", Timestamp = DateTimeOffset.UtcNow, Salt = 0, ArgumentSignatures = [], MessageCount = messageCount, Acknowledged = new BitArray(length: 20) }
-            : new V1_20_1.Packets.Serverbound.SignedChatCommandPacket { Command = "msg Steve hello", Timestamp = DateTimeOffset.UtcNow, Salt = 0, ArgumentSignatures = [], MessageCount = messageCount, Acknowledged = new BitArray(length: 20) };
+        var command = new SignedChatCommandPacket { Command = "msg Steve hello", Timestamp = DateTimeOffset.UtcNow, Salt = 0, ArgumentSignatures = [], MessageCount = messageCount, Acknowledged = new BitArray(length: 20) };
 
         var canceled = await events.ThrowWithResultAsync(new MessageReceivedEvent(Side.Client, Side.Client, Side.Proxy, Direction.Serverbound, command, link, player), TestContext.Current.CancellationToken);
         Assert.Equal(plugin is not null || isProxyCommand, canceled);

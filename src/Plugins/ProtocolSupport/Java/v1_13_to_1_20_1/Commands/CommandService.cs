@@ -8,6 +8,7 @@ using Void.Proxy.Api.Events.Network;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Extensions;
+using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
 using Void.Proxy.Plugins.Common.Services.Commands;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Extensions;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Packets.Serverbound;
@@ -40,6 +41,12 @@ public class CommandService(ILogger<CommandService> logger, IEventService events
         if (@event.Result)
             return;
 
+        if (!@event.Player.IsMinecraft)
+            return;
+
+        if (!IsSupportedVersion(@event.Player.ProtocolVersion))
+            return;
+
         switch (@event.Message)
         {
             case ChatMessagePacket chatMessagePacket:
@@ -50,10 +57,13 @@ public class CommandService(ILogger<CommandService> logger, IEventService events
 
                 @event.Result = await HandleCommandAsync(@event.Link, text[1..], false, cancellationToken);
                 break;
-            case IChatCommand chatCommand:
-                @event.Result = await HandleCommandAsync(@event.Link, chatCommand.Command, chatCommand.IsSigned, cancellationToken);
+            case KeyedChatCommandPacket keyedChatCommand:
+                @event.Result = await HandleCommandAsync(@event.Link, keyedChatCommand.Command, keyedChatCommand.IsSigned, cancellationToken);
+                break;
+            case SignedChatCommandPacket signedChatCommand:
+                @event.Result = await HandleCommandAsync(@event.Link, signedChatCommand.Command, true, cancellationToken);
 
-                if (@event.Result && chatCommand is SignedChatCommandPacket signedChatCommand)
+                if (@event.Result)
                     await AcknowledgeMessagesAsync(@event.Link, signedChatCommand.MessageCount, cancellationToken);
 
                 break;

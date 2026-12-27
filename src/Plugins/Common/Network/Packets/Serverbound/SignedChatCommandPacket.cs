@@ -3,7 +3,7 @@ using Void.Minecraft.Buffers;
 using Void.Minecraft.Network;
 using Void.Minecraft.Network.Messages.Packets;
 
-namespace Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Serverbound;
+namespace Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
 
 public class SignedChatCommandPacket : IMinecraftServerboundPacket<SignedChatCommandPacket>
 {
