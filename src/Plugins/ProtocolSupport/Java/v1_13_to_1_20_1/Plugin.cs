@@ -8,6 +8,7 @@ using Void.Proxy.Plugins.Common.Crypto;
 using Void.Proxy.Plugins.Common.Network.Bundles;
 using Void.Proxy.Plugins.Common.Network.Channels.Services;
 using Void.Proxy.Plugins.Common.Plugins;
+using Void.Proxy.Plugins.Common.Services.Lifecycle;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Authentication;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Channels;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Commands;
@@ -51,6 +52,7 @@ public class Plugin(IDependencyService dependencies) : IProtocolPlugin
             services.AddScoped<IChannelBuilderService, SimpleMinecraftChannelBuilderService>();
             services.AddScoped<ITokenHolder, SimpleTokenHolder>();
             services.AddScoped<IBundleService, Common.Network.Bundles.BundleService>();
+            services.AddScoped<JoinService>();
         });
     }
 }

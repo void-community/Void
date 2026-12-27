@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Void.Minecraft.Components.Text;
 using Void.Minecraft.Events;
@@ -17,6 +18,7 @@ using Void.Proxy.Api.Network;
 using Void.Proxy.Api.Network.Exceptions;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Extensions;
+using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Plugins.Common.Events;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
@@ -87,11 +89,36 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
         if (!IsSupportedVersion(@event.Player.ProtocolVersion))
             return;
 
-        // Newer players start to play later, with the server's Join Game
-        if (@event.Player.ProtocolVersion >= ProtocolVersion.MINECRAFT_1_20_2)
+        // A player that was kicked while it joined has no services anymore
+        if (GetJoin(@event.Player) is not { } join)
             return;
 
-        await events.ThrowAsync(new PlayerJoinedServerEvent(@event.Link.Player, @event.Link.Server, @event.Link, IsRedirected: !@event.IsFirstLink), cancellationToken);
+        join.IsRedirected = !@event.IsFirstLink;
+
+        // Up to 1.20.1, a player that the proxy has logged in plays already. All others start to play with the server's Join Game.
+        if (@event.Player.Phase is not Phase.Play)
+            return;
+
+        await events.ThrowAsync(new PlayerJoinedServerEvent(@event.Link.Player, @event.Link.Server, @event.Link, join.IsRedirected), cancellationToken);
+    }
+
+    [Subscribe]
+    public async ValueTask OnMessageSent(MessageSentEvent @event, CancellationToken cancellationToken)
+    {
+        // The proxy's own Join Game comes before the link starts
+        if (@event.Message is not JoinGamePacket || @event.Origin is Side.Proxy)
+            return;
+
+        if (!@event.Player.IsMinecraft)
+            return;
+
+        if (!IsSupportedVersion(@event.Player.ProtocolVersion))
+            return;
+
+        if (GetJoin(@event.Player) is not { } join)
+            return;
+
+        await events.ThrowAsync(new PlayerJoinedServerEvent(@event.Player, @event.Link.Server, @event.Link, join.IsRedirected), cancellationToken);
     }
 
     [Subscribe(PostOrder.First)]
@@ -185,6 +212,13 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
     protected abstract ValueTask<bool> KickPlayerAsync(IPlayer player, Component reason, CancellationToken cancellationToken);
     protected abstract ValueTask<bool> SendChatMessageAsync(IPlayer player, Component text, CancellationToken cancellationToken);
     protected abstract bool IsSupportedVersion(ProtocolVersion version);
+
+    // Every protocol plugin keeps its own for each player, as with bundles
+    private JoinService? GetJoin(IPlayer player)
+    {
+        var dependencies = player.Context.Services.GetRequiredService<IDependencyService>();
+        return dependencies.GetEntryPoint(player, GetType().Assembly).GetService<JoinService>();
+    }
 
     /// <summary>
     /// Forwards the backend's keep-alive to the player, so that the backend decides when the player has timed out, as with a
