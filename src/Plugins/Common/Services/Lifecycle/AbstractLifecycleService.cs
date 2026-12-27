@@ -149,7 +149,7 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
         if (!IsSupportedVersion(@event.Player.ProtocolVersion))
             return;
 
-        await SendChatMessageAsync(@event.Player, @event.Text, cancellationToken);
+        @event.Result = await SendChatMessageAsync(@event.Player, @event.Text, cancellationToken) ? ChatSendResult.Success : ChatSendResult.NotPlaying;
     }
 
     [Subscribe(PostOrder.Last)]

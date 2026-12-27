@@ -15,6 +15,6 @@ public record ChatCommandSendEvent(IPlayer Player, string Command, Side Origin) 
     /// <summary>
     /// Gets or sets the outcome reported by the handler that attempted to send the command.
     /// </summary>
-    /// <value>The send outcome. Its default value is <see cref="ChatSendResult.NotSupported" />.</value>
+    /// <value>The send outcome. Its default value is <see cref="ChatSendResult.NotSupported" />. It stays that way for a command that the player typed, because the player sends it itself.</value>
     public ChatSendResult Result { get; set; }
 }

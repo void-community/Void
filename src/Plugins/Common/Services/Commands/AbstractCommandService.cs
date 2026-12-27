@@ -131,7 +131,7 @@ public abstract class AbstractCommandService(ILogger logger, IEventService event
         if (!IsSupportedVersion(@event.Player.ProtocolVersion))
             return;
 
-        await SendChatCommandAsync(@event.Player, @event.Command, cancellationToken);
+        @event.Result = await SendChatCommandAsync(@event.Player, @event.Command, cancellationToken) ? ChatSendResult.Success : ChatSendResult.NotPlaying;
     }
 
     protected abstract ValueTask<bool> SendChatCommandAsync(IPlayer player, string command, CancellationToken cancellationToken);
