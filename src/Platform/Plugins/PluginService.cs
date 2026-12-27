@@ -2,8 +2,10 @@
 using System.Diagnostics;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Reflection.Metadata;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using Nito.AsyncEx;
 using Nito.Disposables.Internals;
 using Void.Minecraft.Commands.Brigadier;
@@ -33,6 +35,14 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     private const string ContainerArgument = "name";
 
     internal static readonly Option<string[]> PluginsOption = new("--plugin", "-p") { Description = "Provides a path to the file, directory or URL to load plugin." };
+
+    // The proxy and all plugins share the JSON serializer, which keeps the types it has read and written in static caches. It has no public way
+    // to clear them. But a hot reload clears them too, through the handler that the serializer's assembly names for it.
+    private static readonly Action<Type[]?> ClearJsonCaches = typeof(JsonSerializer).Assembly
+        .GetCustomAttribute<MetadataUpdateHandlerAttribute>()?.HandlerType
+        .GetMethod("ClearCache", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)?
+        .CreateDelegate<Action<Type[]?>>()
+        ?? throw new InvalidOperationException("The JSON serializer has no hot reload handler to drop the types of unloaded plugins with");
 
     // Plugins load concurrently while their dependencies resolve from other containers, so readers work on snapshots instead of locks.
     private readonly CopyOnWriteCollection<WeakPluginContainer> _containers = new();
@@ -257,6 +267,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         {
             var (context, count) = await UnloadPluginsAsync(name, awaitCollection: false, CancellationToken.None);
             context.Free();
+            ClearJsonCaches(null);
 
             logger.LogDebug("Unloaded {ContextName} {Count} plugin(s), as it failed to load", name, count);
         }
@@ -417,6 +428,9 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
             // own. Doing that at the same time would stop the code of another container from being freed.
             using (await _collectionLock.LockAsync(cancellationToken))
             {
+                // Before each collection, as the plugin's code can still be running and use JSON again
+                ClearJsonCaches(null);
+
                 GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true, compacting: true);
                 GC.WaitForPendingFinalizers();
 
