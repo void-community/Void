@@ -16,7 +16,6 @@ using Void.Minecraft.Network.Streams.Packet;
 using Void.Minecraft.Players.Extensions;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Channels;
-using Void.Proxy.Api.Events.Links;
 using Void.Proxy.Api.Events.Network;
 using Void.Proxy.Api.Events.Plugins;
 using Void.Proxy.Api.Events.Services;
@@ -63,21 +62,6 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
             return;
 
         await @event.Player.SetPhaseAsync(link: null, @event.Side, Phase.Handshake, @event.Channel, cancellationToken);
-    }
-
-    [Subscribe(PostOrder.First + 1)]
-    public void OnLinkStopped(LinkStoppedEvent @event)
-    {
-        if (!@event.Player.IsMinecraft)
-            return;
-
-        if (!IsSupportedVersion(@event.Player.ProtocolVersion))
-            return;
-
-        var hasActiveReplacement = links.TryGetLink(@event.Player, out var activeLink) && !ReferenceEquals(activeLink, @event.Link);
-        var hasPendingReplacement = links.TryGetWeakLink(@event.Player, out var pendingLink) && !ReferenceEquals(pendingLink, @event.Link);
-
-        ClearLinkTransformations(@event.Link.PlayerChannel, @event.Link.ServerChannel, hasActiveReplacement || hasPendingReplacement);
     }
 
     [Subscribe(PostOrder.First)]
@@ -352,28 +336,6 @@ public abstract class AbstractRegistryService(ILogger<AbstractRegistryService> l
             logger.LogError(exception, "Error decoding {Direction} {Type}", direction, type);
             packet = null;
             return false;
-        }
-    }
-
-    internal static void ClearLinkTransformations(INetworkChannel playerChannel, INetworkChannel serverChannel, bool preservePlayerChannel)
-    {
-        // Without a link, the player still plays its protocol. The proxy's own packets to it, such as a kick when the proxy stops, still
-        // need the system transformations of its version. So keep them. The next link registers them only where they are missing, and the
-        // protocol plugin releases them when it unloads.
-        if (!preservePlayerChannel)
-            ClearTransformations(playerChannel, system: false);
-
-        ClearTransformations(serverChannel, system: true);
-
-        static void ClearTransformations(INetworkChannel channel, bool system)
-        {
-            if (!channel.TryGet<IMinecraftPacketMessageStream>(out var packetStream))
-                return;
-
-            if (system)
-                packetStream.Registries.PacketTransformationsSystem.Clear();
-
-            packetStream.Registries.PacketTransformationsPlugins.Clear();
         }
     }
 

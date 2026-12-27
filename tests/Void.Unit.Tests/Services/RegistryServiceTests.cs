@@ -13,10 +13,12 @@ using Void.Minecraft.Network.Channels.Extensions;
 using Void.Minecraft.Network.Messages.Packets;
 using Void.Minecraft.Network.Registries.PacketId.Extensions;
 using Void.Minecraft.Network.Registries.PacketId.Mappings;
+using Void.Minecraft.Network.Registries.Transformations.Extensions;
 using Void.Minecraft.Network.Registries.Transformations.Mappings;
 using Void.Minecraft.Network.Registries.Transformations.Properties;
 using Void.Minecraft.Players;
 using Void.Proxy.Api.Events;
+using Void.Proxy.Api.Events.Links;
 using Void.Proxy.Api.Events.Network;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
@@ -28,6 +30,7 @@ using Void.Proxy.Api.Players.Contexts;
 using Void.Proxy.Api.Plugins;
 using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Events;
+using Void.Proxy.Plugins.Common.Network.Channels;
 using Void.Proxy.Plugins.Common.Network.Messages.Binary;
 using Void.Proxy.Plugins.Common.Network.Streams.Packet;
 using Void.Proxy.Plugins.Common.Services.Registries;
@@ -41,6 +44,29 @@ public class RegistryServiceTests
 {
     private const int PacketId = 0x42;
     private static readonly byte[] Message = [1, 2, 3];
+
+    [Fact]
+    public async Task KeepsTheTransformationsOfAPluginWhenTheLinkStops()
+    {
+        using var client = new TcpClient();
+        var player = new MinecraftPlayer(client, StandIn.Create<IPlayerContext>((_, _) => null), remoteEndPoint: "127.0.0.1:50000", DateTimeOffset.UtcNow, ProtocolVersion.MINECRAFT_1_20);
+        using var playerChannel = new SimpleMinecraftChannel(new MinecraftPacketMessageStream());
+        using var serverChannel = new SimpleMinecraftChannel(new MinecraftPacketMessageStream());
+        var link = StandIn.Create<ILink>((method, _) => method.Name is "get_ServerChannel" ? serverChannel : playerChannel);
+
+        playerChannel.MinecraftRegistries.Setup(new FirstPlugin(), player.ProtocolVersion);
+        var transformations = playerChannel.MinecraftRegistries.PacketTransformationsPlugins;
+        transformations.Get(new SecondPlugin()).RegisterTransformations<SecondPacket>(player.ProtocolVersion, new MinecraftPacketTransformationMapping(ProtocolVersion.MINECRAFT_1_21, ProtocolVersion.MINECRAFT_1_21_2, _ => { }));
+
+        var services = new Container();
+        var events = new EventService(NullLogger<EventService>.Instance, services);
+        services.RegisterInstance<IDependencyService>(new DependencyService(NullLogger<DependencyService>.Instance, services));
+        events.RegisterListeners(new RegistryService(NullLogger<AbstractRegistryService>.Instance, events));
+
+        await events.ThrowAsync(new LinkStoppedEvent(link, player, LinkStopReason.Requested), TestContext.Current.CancellationToken);
+
+        Assert.False(transformations.IsEmpty);
+    }
 
     [Theory]
     [InlineData(null, false)]
