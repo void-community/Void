@@ -8,7 +8,7 @@ namespace Void.Minecraft.Events.Chat;
 /// Requests that a command be sent on behalf of a Minecraft player.
 /// </summary>
 /// <param name="Player">The player for whom the command is sent.</param>
-/// <param name="Command">The command text to send.</param>
+/// <param name="Command">The command text to send, without the leading command delimiter.</param>
 /// <param name="Origin">The pipeline side that initiated the request.</param>
 public record ChatCommandSendEvent(IPlayer Player, string Command, Side Origin) : IScopedEventWithResult<ChatSendResult>
 {

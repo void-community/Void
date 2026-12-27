@@ -26,13 +26,10 @@ public class CommandService(ILogger<CommandService> logger, IEventService events
         if (!await player.IsPlayingAsync(cancellationToken))
             return false;
 
-        if (!command.StartsWith('/'))
-            command = "/" + command;
-
         if (player.Link is not { } link)
             throw new InvalidOperationException("Player has no link.");
 
-        await link.SendPacketAsync(new ChatMessagePacket { Text = command }, cancellationToken);
+        await link.SendPacketAsync(new ChatMessagePacket { Text = $"/{command}" }, cancellationToken);
         return true;
     }
 
