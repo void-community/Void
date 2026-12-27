@@ -11,6 +11,7 @@ using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
 using Void.Proxy.Api.Plugins;
 using Void.Proxy.Api.Plugins.Dependencies;
+using Void.Proxy.Plugins.Context;
 using Void.Proxy.Plugins.Dependencies.Extensions;
 using KeyValuePair = System.Collections.Generic.KeyValuePair;
 
@@ -105,7 +106,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         var services = new ServiceCollection();
         configure(services);
 
-        var assembly = configure.Method.DeclaringType?.Assembly ?? GetType().Assembly;
+        var assembly = GetPluginAssembly(configure.Method.DeclaringType?.Assembly ?? GetType().Assembly);
 
         foreach (var service in services)
             GetPluginContainer(assembly).Root.Add(service);
@@ -228,7 +229,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
 
     public bool TryGetServiceReuse(Type serviceType, out ServiceLifetime reuse)
     {
-        var registration = _plugins.TryGetValue(serviceType.Assembly, out var pluginContainer)
+        var registration = FindPluginContainer(serviceType.Assembly) is { } pluginContainer
             ? pluginContainer.Root.Container.GetServiceRegistrations().FirstOrDefault(registration => registration.ServiceType == serviceType)
             : default;
         var registered = registration.Factory is not null;
@@ -245,6 +246,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
 
     public IServiceProvider GetEntryPoint(IPlayer player, Assembly? preferredAssembly = null)
     {
+        preferredAssembly = preferredAssembly is null ? null : GetPluginAssembly(preferredAssembly);
         var playerStableHashCode = player.GetStableHashCode();
 
         foreach (var container in _plugins.Values)
@@ -258,6 +260,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
 
     public IServiceProvider GetEntryPoint(Assembly? preferredAssembly = null)
     {
+        preferredAssembly = preferredAssembly is null ? null : GetPluginAssembly(preferredAssembly);
         return CombineLazy(() => GetRootContainers(preferredAssembly));
     }
 
@@ -294,7 +297,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         var serviceType = service.GetType();
         var playerStableHashCode = player.GetStableHashCode();
 
-        if (!_plugins.TryGetValue(serviceType.Assembly, out var pluginContainer))
+        if (FindPluginContainer(serviceType.Assembly) is not { } pluginContainer)
             return false;
 
         if (!pluginContainer.Scopes.TryGetValue(playerStableHashCode, out var playerScope))
@@ -316,11 +319,8 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         // plugin is gone.
         var removed = _plugins.TryRemove(assembly, out var container);
 
-        // The assemblies that the plugin depends on load into its context and unload with it. So their listeners are removed with the plugin too.
-        var context = AssemblyLoadContext.GetLoadContext(assembly) is { IsCollectible: true } pluginContext ? pluginContext : null;
-
         var events = rootContainer.GetRequiredService<IEventService>();
-        events.UnregisterListeners(events.Listeners.Where(listener => IsOfPlugin(listener.GetType().Assembly)));
+        events.UnregisterListeners(events.Listeners.Where(listener => GetPluginAssembly(listener.GetType().Assembly) == assembly));
 
         if (!removed || container is null)
             return;
@@ -332,10 +332,6 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         // DryIoc creates a new stack the next time it needs one. Resolutions that are running keep the stack they already hold.
         EmptyRequestStackField.SetValue(Request.Empty, null);
         PooledRequestField.SetValue(null, null);
-
-        return;
-
-        bool IsOfPlugin(Assembly listenerAssembly) => listenerAssembly == assembly || (context is not null && AssemblyLoadContext.GetLoadContext(listenerAssembly) == context);
     }
 
     // Disposes a plugin's container or a player's scope opened from it, and then the services it created. DryIoc can't be left to dispose the
@@ -469,14 +465,16 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         return playerScope;
     }
 
-    // A plugin's listeners can also come from the assemblies it depends on. Those load into the plugin's context, next to its own assembly.
+    // The assemblies that a plugin depends on load into its context, next to its own assembly. So their services and listeners belong to the
+    // plugin and are removed with it.
+    private static Assembly GetPluginAssembly(Assembly assembly)
+    {
+        return AssemblyLoadContext.GetLoadContext(assembly) is PluginAssemblyLoadContext { PluginAssembly: { } pluginAssembly } ? pluginAssembly : assembly;
+    }
+
     private PluginContainer? FindPluginContainer(Assembly assembly)
     {
-        if (_plugins.TryGetValue(assembly, out var pluginContainer))
-            return pluginContainer;
-
-        var context = AssemblyLoadContext.GetLoadContext(assembly);
-        return _plugins.FirstOrDefault(plugin => AssemblyLoadContext.GetLoadContext(plugin.Key) == context).Value;
+        return _plugins.GetValueOrDefault(GetPluginAssembly(assembly));
     }
 
     private PluginContainer GetPluginContainer(Assembly pluginAssembly, CancellationToken cancellationToken = default)
@@ -677,7 +675,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
 
     private IContainer? FindOwnerContainer(Type type)
     {
-        if (_plugins.TryGetValue(type.Assembly, out var pluginContainer))
+        if (FindPluginContainer(type.Assembly) is { } pluginContainer)
             return pluginContainer.Root.Container;
 
         if (type.HasElementType && type.GetElementType() is { } elementType && FindOwnerContainer(elementType) is { } elementOwnerContainer)
