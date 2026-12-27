@@ -24,8 +24,7 @@ public static class PlayerServiceExtensions
             if (!player.TryGetMinecraftPlayer(out var minecraftPlayer))
                 return false;
 
-            var profileUsername = minecraftPlayer.Profile?.Username ?? string.Empty;
-            return profileUsername.Equals(username, StringComparison.InvariantCultureIgnoreCase);
+            return minecraftPlayer.Profile?.Username.Equals(username, StringComparison.InvariantCultureIgnoreCase) is true;
         });
 
         return player is not null;

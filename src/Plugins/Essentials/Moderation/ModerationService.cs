@@ -1,5 +1,4 @@
-﻿using System.Diagnostics.CodeAnalysis;
-using Nito.Disposables.Internals;
+﻿using Nito.Disposables.Internals;
 using Void.Minecraft.Commands.Brigadier;
 using Void.Minecraft.Commands.Brigadier.Context;
 using Void.Minecraft.Commands.Brigadier.Extensions;
@@ -40,33 +39,11 @@ public class ModerationService(IPlayerService players, ICommandService commands,
         if (string.IsNullOrWhiteSpace(name))
             return 1;
 
-        if (!TryGetPlayerByName(name, out var target))
+        if (!players.TryGetByName(name, out var target))
             return 1;
 
         await target.KickAsync(reason, cancellationToken);
         return 0;
-    }
-
-    private bool TryGetPlayerByName(string name, [MaybeNullWhen(false)] out IPlayer player)
-    {
-        player = null;
-
-        foreach (var candidate in players.All)
-        {
-            if (!candidate.IsMinecraft)
-                continue;
-
-            if (candidate.Profile is not { } profile)
-                continue;
-
-            if (!profile.Username.Equals(name, StringComparison.CurrentCultureIgnoreCase))
-                continue;
-
-            player = candidate;
-            return true;
-        }
-
-        return false;
     }
 
     private Suggestions SuggestPlayer(CommandContext context, SuggestionsBuilder builder)
