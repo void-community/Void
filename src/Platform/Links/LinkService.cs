@@ -141,8 +141,15 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
 
         if (@event.Reason is not LinkStopReason.Requested)
         {
-            if (!@event.Link.PlayerChannel.IsAlive || !await @event.Player.IsProtocolSupportedAsync(cancellationToken))
-                @event.Link.PlayerChannel.Close();
+            try
+            {
+                if (!@event.Link.PlayerChannel.IsAlive || !await @event.Player.IsProtocolSupportedAsync(cancellationToken))
+                    @event.Link.PlayerChannel.Close();
+            }
+            catch (StreamClosedException)
+            {
+                // A kick disconnected the player meanwhile, which closed its channel too
+            }
         }
 
         logger.LogTrace("Stopped forwarding {Link} traffic", @event.Link);
@@ -234,7 +241,7 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
             logger.LogWarning("Failed to connect {Player} player to a {Server} server: {ExceptionMessage}", unwrappedPlayer, server, exception.Message);
             return ConnectionResult.NotConnected;
         }
-        catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception exception) when (exception is not StreamException && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
         {
             logger.LogWarning(exception, "Player {Player} cannot connect to a {Server} server", unwrappedPlayer, server);
             return ConnectionResult.NotConnected;

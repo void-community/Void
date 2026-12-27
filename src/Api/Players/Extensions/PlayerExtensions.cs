@@ -198,6 +198,7 @@ public static class PlayerExtensions
         /// <remarks>Calling this method can consume and buffer the player's initial handshake bytes while channel discovery runs.</remarks>
         /// <param name="cancellationToken">A token used to cancel channel-builder discovery.</param>
         /// <returns><see langword="true" /> when discovery selected a non-fallback builder; otherwise, <see langword="false" />.</returns>
+        /// <exception cref="StreamClosedException">The player has left.</exception>
         public async ValueTask<bool> IsProtocolSupportedAsync(CancellationToken cancellationToken = default)
         {
             var channelBuilder = await player.GetChannelBuilderAsync(cancellationToken);
@@ -210,6 +211,7 @@ public static class PlayerExtensions
         /// <param name="server">The destination server for the channel.</param>
         /// <param name="cancellationToken">A token used to cancel discovery, connection, construction, or event processing.</param>
         /// <returns>The newly constructed server-facing channel.</returns>
+        /// <exception cref="StreamClosedException">The player has left.</exception>
         public async ValueTask<INetworkChannel> BuildServerChannelAsync(IServer server, CancellationToken cancellationToken = default)
         {
             var channelBuilder = await player.GetChannelBuilderAsync(cancellationToken);
@@ -294,7 +296,7 @@ public static class PlayerExtensions
             {
                 return player.Context.Services.GetRequiredService<TService>();
             }
-            catch (ObjectDisposedException)
+            catch (Exception) when (player.Context.IsDisposed)
             {
                 // Player is not online anymore
                 throw new StreamClosedException();

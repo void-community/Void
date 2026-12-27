@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics.CodeAnalysis;
+using Void.Proxy.Api.Network.Exceptions;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Servers;
 
@@ -28,6 +29,7 @@ public interface ILinkService
     /// <see cref="ConnectionResult.NotConnected"/> if no available server accepted the player.
     /// </returns>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled before a connection attempt started, or the proxy is stopping.</exception>
+    /// <exception cref="StreamClosedException">The player has left.</exception>
     public ValueTask<ConnectionResult> ConnectAnywhereAsync(IPlayer player, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -44,6 +46,7 @@ public interface ILinkService
     /// <see cref="ConnectionResult.NotConnected"/> if no available server accepted the player.
     /// </returns>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled before a connection attempt started, or the proxy is stopping.</exception>
+    /// <exception cref="StreamClosedException">The player has left.</exception>
     public ValueTask<ConnectionResult> ConnectAnywhereAsync(IPlayer player, IEnumerable<IServer> ignoredServers, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -59,6 +62,7 @@ public interface ILinkService
     /// <see cref="ConnectionResult.NotConnected"/> if neither the target nor the previous server could be reached.
     /// </returns>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was canceled before a connection attempt started, or the proxy is stopping.</exception>
+    /// <exception cref="StreamClosedException">The player has left.</exception>
     public ValueTask<ConnectionResult> ConnectAsync(IPlayer player, IServer server, CancellationToken cancellationToken = default);
 
     /// <summary>
