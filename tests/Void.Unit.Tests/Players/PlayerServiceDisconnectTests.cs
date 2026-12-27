@@ -61,6 +61,18 @@ public class PlayerServiceDisconnectTests
         Assert.Empty(test.Service.All);
     }
 
+    [Fact]
+    public async Task PlayerThatIsGoneIsNotKickedAgain()
+    {
+        var test = await Proxy.JoinAsync();
+
+        await test.Service.KickPlayerAsync(test.Player, "Server is full", CancellationToken.None);
+        await test.Service.KickPlayerAsync(test.Player, "Could not connect you to the target server.", CancellationToken.None);
+
+        Assert.Single(test.Kicks);
+        Assert.Single(test.Disconnections);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -94,9 +94,12 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
                     if (result is ConnectionResult.Connected)
                         return ConnectionResult.Connected;
 
-                    // A player that a server kicked while joining has no other server to try
+                    // A player that left has no other server to try. No link is left to stop and end its session, so the kick does.
                     if (player.Context.Channel is not { IsAlive: true })
+                    {
+                        await player.KickAsync("Could not connect you to the target server.", cancellationToken);
                         return result;
+                    }
                 }
                 catch (StreamException exception) when (player.Context.Channel is { IsAlive: true })
                 {
@@ -162,11 +165,8 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
         if (result is ConnectionResult.Connected)
             return result;
 
-        // A player that left or was kicked while joining has no server to go back to
-        if (player.Context.Channel is not { IsAlive: true })
-            return result;
-
-        if (previousServer is null)
+        // A player that left has no server to go back to either. No link is left to stop and end its session, so the kick does.
+        if (previousServer is null || player.Context.Channel is not { IsAlive: true })
         {
             await player.KickAsync("Could not connect you to the target server.", cancellationToken);
             return result;

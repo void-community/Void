@@ -192,6 +192,29 @@ public class LinkServiceTests
         Assert.Equal(2, test.ServerConnections);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PlayerThatLeavesDuringAMoveThatFailsIsKicked(bool isAnyServerFine)
+    {
+        var test = new Proxy(closingAuthentications: 0);
+        await test.Links.ConnectAsync(test.Player, test.Server, TestContext.Current.CancellationToken);
+
+        test.ServerConnecting = () =>
+        {
+            test.HasPlayerLeft = true;
+            throw new SocketException();
+        };
+
+        var result = isAnyServerFine
+            ? await test.Links.ConnectAnywhereAsync(test.Player, TestContext.Current.CancellationToken)
+            : await test.Links.ConnectAsync(test.Player, test.LastServer, TestContext.Current.CancellationToken);
+
+        Assert.Equal(ConnectionResult.NotConnected, result);
+        Assert.Equal(2, test.ServerConnections);
+        Assert.Equal(1, test.Kicks);
+    }
+
     [Fact]
     public async Task ProtocolThatLoadsWhileAPlayerConnectsLeavesThePlayerItsHandshake()
     {
@@ -310,7 +333,7 @@ public class LinkServiceTests
                 return ValueTask.CompletedTask;
             }
 
-            var playerChannel = StandIn.Create<INetworkChannel>((method, _) => method.Name is "get_IsAlive" ? true : null);
+            var playerChannel = StandIn.Create<INetworkChannel>((method, _) => method.Name is "get_IsAlive" ? !HasPlayerLeft : null);
             var contextChannel = isConnecting ? null : playerChannel;
 
             var channelBuilder = StandIn.Create<IChannelBuilderService>((method, _) =>
@@ -341,11 +364,19 @@ public class LinkServiceTests
                 _ => null
             });
 
+            var players = StandIn.Create<IPlayerService>((method, _) =>
+            {
+                if (method.Name is nameof(IPlayerService.KickPlayerAsync))
+                    Kicks++;
+
+                return null;
+            });
+
             var services = StandIn.Create<IServiceProvider>((_, arguments) => arguments[0] switch
             {
                 Type type when type == typeof(IChannelBuilderService) => channelBuilder,
                 Type type when type == typeof(IEventService) => events,
-                Type type when type == typeof(IPlayerService) => StandIn.Create<IPlayerService>((_, _) => null),
+                Type type when type == typeof(IPlayerService) => players,
                 Type type when type == typeof(ILinkService) => Links,
                 _ => null
             });
@@ -390,6 +421,10 @@ public class LinkServiceTests
         public IServer Server { get; } = StandIn.Create<IServer>((method, _) => method.Name is "get_Name" ? "args-server-1" : null);
 
         public IServer LastServer { get; } = StandIn.Create<IServer>((_, _) => null);
+
+        public bool HasPlayerLeft { get; set; }
+
+        public int Kicks { get; private set; }
 
         public int ServerConnections { get; private set; }
 
