@@ -30,7 +30,8 @@ public class LinkTests
     {
         // A player that asked for a server's status leaves as soon as it has the answer. That can be before its link has finished starting,
         // while the server still waits for more. With many such links, some players leave before their link starts reading the server.
-        var links = Enumerable.Range(0, 50000).Select(_ => Task.Run(async () =>
+        // Only a few run at a time, so that a link doesn't wait for the others.
+        await Parallel.ForAsync(0, 50000, TestContext.Current.CancellationToken, async (_, cancellationToken) =>
         {
             var stopped = new TaskCompletionSource();
             var events = StandIn.Create<IEventService>((_, arguments) =>
@@ -44,11 +45,9 @@ public class LinkTests
             var link = new Link(StandIn.Create<IPlayer>((_, _) => null), StandIn.Create<IServer>((_, _) => null), Channel(left: true), Channel(left: false),
                 NullLogger.Instance, events, CancellationToken.None);
 
-            await link.StartAsync(TestContext.Current.CancellationToken);
-            return await Task.WhenAny(stopped.Task, Task.Delay(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)) == stopped.Task;
-        }, TestContext.Current.CancellationToken));
-
-        Assert.Equal(0, (await Task.WhenAll(links)).Count(stopped => !stopped));
+            await link.StartAsync(cancellationToken);
+            await stopped.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+        });
     }
 
     [Fact]
