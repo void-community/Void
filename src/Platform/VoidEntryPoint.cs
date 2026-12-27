@@ -30,6 +30,7 @@ using Void.Proxy.Links;
 using Void.Proxy.Logging;
 using Void.Proxy.Players;
 using Void.Proxy.Plugins;
+using Void.Proxy.Plugins.Containers;
 using Void.Proxy.Plugins.Dependencies;
 using Void.Proxy.Plugins.Dependencies.Embedded;
 using Void.Proxy.Plugins.Dependencies.Extensions;
@@ -142,6 +143,8 @@ public static class VoidEntryPoint
                 .AddSingletonAndListen<INuGetDependencyResolver, DependencyResolver>()
                 .AddSingleton<IFileDependencyResolver, FileDependencyResolver>()
                 .AddSingleton<IEmbeddedDependencyResolver, EmbeddedDependencyResolver>()
+                .AddSingleton<ManagedResolver>()
+                .AddSingleton<CopyOnWriteCollection<WeakPluginContainer>>()
                 .AddHostedService(services => services.GetRequiredService<IConfigurationService>())
                 .AddHostedService(services => (Platform)services.GetRequiredService<IProxy>())
                 .AddCommandLineOption(Platform.InterfaceOption)
