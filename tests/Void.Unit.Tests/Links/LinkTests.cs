@@ -52,6 +52,34 @@ public class LinkTests
     }
 
     [Fact]
+    public async Task LinkThatNeverStopsIsCollected()
+    {
+        var reference = await StartLinkThatNeverStopsAsync();
+
+        // The link can be collected once both directions wait for a message. The reference also sees a link that waits for a finalizer.
+        var collected = SpinWait.SpinUntil(() =>
+        {
+            GC.Collect();
+            return !reference.IsAlive;
+        }, TimeSpan.FromSeconds(10));
+
+        // A link that a finalizer waits for would keep the test process from exiting
+        if (reference.Target is Link link)
+            await link.StopAsync(CancellationToken.None);
+
+        Assert.True(collected);
+
+        static async Task<WeakReference> StartLinkThatNeverStopsAsync()
+        {
+            var link = new Link(StandIn.Create<IPlayer>((_, _) => null), StandIn.Create<IServer>((_, _) => null), Channel(left: false), Channel(left: false),
+                NullLogger.Instance, StandIn.Create<IEventService>((_, _) => null), CancellationToken.None);
+
+            await link.StartAsync(CancellationToken.None);
+            return new WeakReference(link, trackResurrection: true);
+        }
+    }
+
+    [Fact]
     public async Task ServerMessageAfterListenerFoundServerClosedIsStillRead()
     {
         // A server that kicks a player sends the reason and closes. A listener may still be answering something the server sent earlier,
