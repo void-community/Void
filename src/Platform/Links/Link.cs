@@ -188,7 +188,7 @@ public class Link(IPlayer player, IServer server, INetworkChannel playerChannel,
             {
                 _stopReason = LinkStopReason.InternalException;
                 logger.LogError(exception, "Unhandled read {Direction} exception in {Link} link", direction, this);
-                await Player.KickAsync("Unexpected error occurred in your connection.\n(TODO: do not kick)", forceCancellationToken);
+                await Player.KickAsync("Unexpected error occurred in your connection.\n(TODO: do not kick)", forceCancellationToken).CatchExceptions(logger, $"Kick of {Player} failed");
                 break;
             }
 
@@ -222,7 +222,7 @@ public class Link(IPlayer player, IServer server, INetworkChannel playerChannel,
             {
                 _stopReason = LinkStopReason.InternalException;
                 logger.LogError(exception, "Unhandled write {Direction} exception in {Link} link", direction, this);
-                await Player.KickAsync("Unexpected error occurred in your connection.\n(TODO: do not kick)", forceCancellationToken);
+                await Player.KickAsync("Unexpected error occurred in your connection.\n(TODO: do not kick)", forceCancellationToken).CatchExceptions(logger, $"Kick of {Player} failed");
                 break;
             }
             finally
