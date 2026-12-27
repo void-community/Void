@@ -1,7 +1,9 @@
 ﻿using System.Collections.Concurrent;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using DryIoc;
+using DryIoc.ImTools;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Plugins;
 using Void.Proxy.Api.Events.Services;
@@ -10,6 +12,7 @@ using Void.Proxy.Api.Players.Contexts;
 using Void.Proxy.Api.Plugins;
 using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Plugins.Dependencies.Extensions;
+using KeyValuePair = System.Collections.Generic.KeyValuePair;
 
 namespace Void.Proxy.Plugins.Dependencies;
 
@@ -35,20 +38,24 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
     private static readonly MethodInfo CreateEmptyScopeMapsMethod = typeof(Scope).GetMethod("CreateEmptyMaps", BindingFlags.NonPublic | BindingFlags.Static)
         ?? throw new InvalidOperationException("DryIoc has no empty scope maps to start the scopes it opens after from");
 
+    // Services that never finish disposing, such as those closing a dead connection, must not keep the proxy from stopping. So the services of a
+    // container share this limit. Those that are left when it is over are still disposed, but nothing waits for them.
+    private static readonly TimeSpan DisposalTimeout = TimeSpan.FromSeconds(5);
+
     private readonly ConcurrentDictionary<Assembly, PluginContainer> _plugins = [];
 
-    public TService CreateInstance<TService>(CancellationToken cancellationToken = default, params object[] parameters)
+    public async ValueTask<TService> CreateInstanceAsync<TService>(CancellationToken cancellationToken = default, params object[] parameters)
     {
-        return CreateInstance<TService>(typeof(TService), cancellationToken, parameters);
+        return await CreateInstanceAsync<TService>(typeof(TService), cancellationToken, parameters);
     }
 
-    public TService CreateInstance<TService>(Type serviceType, CancellationToken cancellationToken = default, params object[] parameters)
+    public async ValueTask<TService> CreateInstanceAsync<TService>(Type serviceType, CancellationToken cancellationToken = default, params object[] parameters)
     {
-        return (TService?)CreateInstance(serviceType, cancellationToken, parameters) ??
+        return (TService?)await CreateInstanceAsync(serviceType, cancellationToken, parameters) ??
                throw new InvalidOperationException($"Unable to cast instance of {serviceType} to {typeof(TService)}");
     }
 
-    public object CreateInstance(Type serviceType, CancellationToken cancellationToken = default, params object[] parameters)
+    public async ValueTask<object> CreateInstanceAsync(Type serviceType, CancellationToken cancellationToken = default, params object[] parameters)
     {
         var assembly = serviceType.Assembly;
 
@@ -74,7 +81,7 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
             {
                 // A plugin that couldn't be created will never unload. So remove what it created now, or it would keep its context alive.
                 if (bringsContainer)
-                    RemovePlugin(assembly);
+                    await RemovePluginAsync(assembly, cancellationToken);
 
                 throw;
             }
@@ -190,10 +197,11 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         }
     }
 
-    public void DisposePlayerScope(IPlayerContext context)
+    public async ValueTask DisposePlayerScopeAsync(IPlayerContext context, CancellationToken cancellationToken = default)
     {
         var events = rootContainer.Resolve<IEventService>();
         var playerStableHashCode = context.Player.GetStableHashCode();
+        var scopes = new List<IResolverContext>();
 
         foreach (var plugin in _plugins.Values)
         {
@@ -211,10 +219,10 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
                 }
             }
 
-            resolverContext.Dispose();
+            scopes.Add(resolverContext);
         }
 
-        DropDisposedScopeMaps();
+        await Task.WhenAll(scopes.Select(scope => DisposeContainerAsync(scope, cancellationToken).AsTask()));
     }
 
     public bool TryGetServiceReuse(Type serviceType, out ServiceLifetime reuse)
@@ -296,12 +304,12 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
 
     // Runs after the plugin's own unloading listeners. Those still use the plugin's services and listen to the events they raise, such as a kick.
     [Subscribe(PostOrder.First)]
-    public void OnPluginUnloaded(PluginUnloadedEvent @event)
+    public async ValueTask OnPluginUnloaded(PluginUnloadedEvent @event, CancellationToken cancellationToken)
     {
-        RemovePlugin(@event.Plugin.GetType().Assembly);
+        await RemovePluginAsync(@event.Plugin.GetType().Assembly, cancellationToken);
     }
 
-    private void RemovePlugin(Assembly assembly)
+    private async ValueTask RemovePluginAsync(Assembly assembly, CancellationToken cancellationToken)
     {
         // Remove the container before the listeners. A listener that the container resolves in the meantime unregisters itself, because its
         // plugin is gone.
@@ -316,20 +324,60 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         if (!removed || container is null)
             return;
 
-        container.Root.Container.Dispose();
+        await DisposeContainerAsync(container.Root.Container, cancellationToken);
 
-        foreach (var scope in container.Scopes.Values)
-            scope.Dispose();
+        await Task.WhenAll(container.Scopes.Values.Select(scope => DisposeContainerAsync(scope, cancellationToken).AsTask()));
 
         // DryIoc creates a new stack the next time it needs one. Resolutions that are running keep the stack they already hold.
         EmptyRequestStackField.SetValue(Request.Empty, null);
         PooledRequestField.SetValue(null, null);
-        DropDisposedScopeMaps();
 
         return;
 
         bool IsOfPlugin(Assembly listenerAssembly) => listenerAssembly == assembly || (context is not null && AssemblyLoadContext.GetLoadContext(listenerAssembly) == context);
     }
+
+    // Disposes a plugin's container or a player's scope opened from it, and then the services it created. DryIoc can't be left to dispose the
+    // services: its Dispose skips those that are only IAsyncDisposable, and its DisposeAsync hides a failure or skips the services after it.
+    private async ValueTask DisposeContainerAsync(IResolverContext container, CancellationToken cancellationToken)
+    {
+        // A player can leave while the plugin unloads. Only one of them gets the services to dispose. A resolution that is running can still add a
+        // service, and DryIoc fails to when the map has no entry for it.
+        var services = Interlocked.Exchange(ref GetDisposables((Scope)container.CurrentOrSingletonScope), ImHashMap.Entry(0, ImList<object>.Empty));
+
+        // Nothing resolves the services any more once they are being disposed. That can take a while, and scopes open in the meantime.
+        container.Dispose();
+        DropDisposedScopeMaps();
+
+        var limit = Task.Delay(DisposalTimeout, cancellationToken);
+
+        foreach (var service in services.Enumerate().SelectMany(entry => entry.Value.Enumerate()))
+        {
+            var disposal = DisposeServiceAsync(service, cancellationToken);
+
+            if (await Task.WhenAny(disposal, limit) != disposal)
+                logger.LogWarning("{ServiceType} service is still being disposed, but nothing waits for it any more", service.GetType());
+        }
+    }
+
+    private async Task DisposeServiceAsync(object service, CancellationToken cancellationToken)
+    {
+        try
+        {
+            // DisposeAsync can also block before it returns its task
+            if (service is IAsyncDisposable asyncDisposable)
+                await Task.Run(() => asyncDisposable.DisposeAsync().AsTask(), cancellationToken);
+            else
+                ((IDisposable)service).Dispose();
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "{ServiceType} service failed to dispose", service.GetType());
+        }
+    }
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_disposables")]
+    private static extern ref ImHashMap<int, ImList<object>> GetDisposables(Scope scope);
 
     // From now on, new scopes start from empty maps of their own. Services stored late go to the old maps, which only the disposed scopes keep.
     private static void DropDisposedScopeMaps()
@@ -436,6 +484,12 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
 
         var emptyContainer = Combine();
         pluginContainer = new PluginContainer(Root: emptyContainer, Scopes: []);
+
+        // DryIoc keeps track of the transient services that are IDisposable, to dispose them with whatever they were created for, and gives them
+        // another reuse. This does the same for the others that are IAsyncDisposable. Like DryIoc, it goes by the registered type and not by the
+        // instance, because a factory can return a service that is still in use, such as a singleton.
+        emptyContainer.RegisterInitializer<object>((service, owner) => owner.TrackAsyncDisposable((IAsyncDisposable)service),
+            request => request.Reuse == Reuse.Transient && request.GetKnownImplementationOrServiceType().IsAssignableTo(typeof(IAsyncDisposable)));
 
         if (_plugins.TryAdd(pluginAssembly, pluginContainer))
             return pluginContainer;

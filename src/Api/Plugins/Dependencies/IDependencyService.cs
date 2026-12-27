@@ -18,7 +18,7 @@ public interface IDependencyService : IEventListener, IServiceProvider
     /// <param name="cancellationToken">A token associated with event-listener registration when the created instance is a listener.</param>
     /// <param name="parameters">Explicit constructor arguments used when the service is not already registered.</param>
     /// <returns>The resolved or constructed service instance.</returns>
-    public TService CreateInstance<TService>(CancellationToken cancellationToken = default, params object[] parameters);
+    public ValueTask<TService> CreateInstanceAsync<TService>(CancellationToken cancellationToken = default, params object[] parameters);
 
     /// <summary>
     /// Resolves or constructs a runtime service type and casts it to <typeparamref name="TService" />.
@@ -29,16 +29,16 @@ public interface IDependencyService : IEventListener, IServiceProvider
     /// <param name="parameters">Explicit constructor arguments used when the service is not already registered.</param>
     /// <returns>The resolved or constructed instance cast to <typeparamref name="TService" />.</returns>
     /// <exception cref="InvalidOperationException">The created instance cannot be cast to <typeparamref name="TService" />.</exception>
-    public TService CreateInstance<TService>(Type serviceType, CancellationToken cancellationToken = default, params object[] parameters);
+    public ValueTask<TService> CreateInstanceAsync<TService>(Type serviceType, CancellationToken cancellationToken = default, params object[] parameters);
 
     /// <summary>
-    /// Resolves or constructs an instance of a runtime service type.
+    /// Resolves or constructs an instance of a runtime service type. When a plugin can't be created, the services it registered are disposed.
     /// </summary>
     /// <param name="serviceType">The runtime service type to resolve or construct.</param>
     /// <param name="cancellationToken">A token associated with event-listener registration when the created instance is a listener.</param>
     /// <param name="parameters">Explicit constructor arguments used when the service is not already registered.</param>
     /// <returns>The resolved or constructed service instance.</returns>
-    public object CreateInstance(Type serviceType, CancellationToken cancellationToken = default, params object[] parameters);
+    public ValueTask<object> CreateInstanceAsync(Type serviceType, CancellationToken cancellationToken = default, params object[] parameters);
 
     /// <summary>
     /// Creates a composite provider that searches a player's scoped services before root services.
@@ -81,7 +81,9 @@ public interface IDependencyService : IEventListener, IServiceProvider
     /// Unregisters scoped event listeners and disposes all plugin scopes associated with a player context.
     /// </summary>
     /// <param name="context">The player context whose scopes are disposed.</param>
-    public void DisposePlayerScope(IPlayerContext context);
+    /// <param name="cancellationToken">A token that cancels disposing the services.</param>
+    /// <returns>A task that completes when the services of the scopes are disposed. It does not wait for those that take too long, and does not fail when a service does.</returns>
+    public ValueTask DisposePlayerScopeAsync(IPlayerContext context, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Resolves an optional service from the composite provider associated with its assembly.

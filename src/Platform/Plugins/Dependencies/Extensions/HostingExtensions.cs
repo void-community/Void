@@ -177,6 +177,10 @@ public static class HostingExtensions
                     ifAlreadyRegistered,
                     isStaticallyChecked: true);
                 container.TrackDisposable(instance);
+
+                // TrackDisposable leaves out an instance that is only IAsyncDisposable
+                if (instance is IAsyncDisposable asyncDisposable and not IDisposable)
+                    container.TrackAsyncDisposable(asyncDisposable);
             }
         }
     }

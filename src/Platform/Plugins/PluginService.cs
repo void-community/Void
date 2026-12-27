@@ -24,6 +24,7 @@ using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Extensions;
 using Void.Proxy.Plugins.Containers;
 using Void.Proxy.Plugins.Context;
+using Void.Proxy.Plugins.Dependencies;
 using Void.Proxy.Plugins.Retention;
 
 namespace Void.Proxy.Plugins;
@@ -95,7 +96,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
                         try
                         {
                             await using var stream = File.OpenRead(url.LocalPath);
-                            return LoadContainer(name, stream);
+                            return await LoadContainerAsync(name, stream, cancellationToken: cancellationToken);
                         }
                         catch (Exception exception)
                         {
@@ -118,7 +119,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
                         }
 
                         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-                        return LoadContainer(remoteName, stream);
+                        return await LoadContainerAsync(remoteName, stream, cancellationToken: cancellationToken);
                     }
                     catch (Exception exception)
                     {
@@ -136,7 +137,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
                     logger.LogTrace("Found {Name} local plugin", name);
 
                     await using var stream = File.OpenRead(variable);
-                    return LoadContainer(name, stream);
+                    return await LoadContainerAsync(name, stream, cancellationToken: cancellationToken);
                 }
                 else if (Directory.Exists(variable))
                 {
@@ -168,25 +169,21 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     {
         var assembly = Assembly.GetExecutingAssembly();
 
-        var plugins = GetEmbeddedPluginNames().SelectMany(name =>
+        var plugins = new List<Type>();
+
+        foreach (var name in GetEmbeddedPluginNames())
         {
             logger.LogTrace("Found {Name} embedded plugin", name);
 
             if (assembly.GetManifestResourceStream(name) is not { } stream)
             {
                 logger.LogWarning("Embedded plugin {Name} couldn't be loaded", name);
-                return [];
+                continue;
             }
 
-            try
-            {
-                return LoadContainer(name, stream, ignoreEmpty: true);
-            }
-            finally
-            {
-                stream.Close();
-            }
-        });
+            await using (stream)
+                plugins.AddRange(await LoadContainerAsync(name, stream, ignoreEmpty: true, cancellationToken));
+        }
 
         await LoadPluginsAsync(plugins, cancellationToken);
     }
@@ -217,12 +214,11 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
 
     public async ValueTask LoadPluginAsync(string name, CancellationToken cancellationToken = default)
     {
-        // The container is already loaded. TryLoadContainer would refuse it anyway, so don't read its assembly.
+        // The container is already loaded. TryLoadContainerAsync would refuse it anyway, so don't read its assembly.
         if (Names.Contains(name))
             throw new InvalidOperationException($"Plugin {name} is already loaded");
 
-        bool loaded;
-        IReadOnlyList<Type> plugins;
+        IReadOnlyList<Type>? plugins;
         var path = Path.Combine(GetDirectoryPath(DefaultPluginsPath), name);
 
         // A plugin file replaces the embedded plugin of the same name.
@@ -231,21 +227,21 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
             logger.LogTrace("Found {Name} plugin", name);
 
             await using var stream = File.OpenRead(path);
-            loaded = TryLoadContainer(name, stream, ignoreEmpty: false, out plugins);
+            plugins = await TryLoadContainerAsync(name, stream, ignoreEmpty: false, cancellationToken);
         }
         else if (GetEmbeddedPluginNames().Contains(name) && Assembly.GetExecutingAssembly().GetManifestResourceStream(name) is { } stream)
         {
             logger.LogTrace("Found {Name} embedded plugin", name);
 
             await using (stream)
-                loaded = TryLoadContainer(name, stream, ignoreEmpty: false, out plugins);
+                plugins = await TryLoadContainerAsync(name, stream, ignoreEmpty: false, cancellationToken);
         }
         else
         {
             throw new InvalidOperationException($"Plugin {name} not found");
         }
 
-        if (!loaded)
+        if (plugins is null)
             throw new InvalidOperationException($"Plugin {name} is already loaded");
 
         try
@@ -310,7 +306,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     {
         var container = FindContainer(pluginType) ?? throw new Exception($"No container found for {pluginType.Name} plugin");
 
-        var plugin = dependencies.CreateInstance<IPlugin>(pluginType, container.CancellationTokenSource.Token);
+        var plugin = await dependencies.CreateInstanceAsync<IPlugin>(pluginType, container.CancellationTokenSource.Token);
 
         logger.LogTrace("Loading {Name} plugin", plugin.Name);
 
@@ -523,11 +519,11 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         }
     }
 
-    private IEnumerable<Type> LoadContainer(string name, Stream stream, bool ignoreEmpty = false)
+    private async ValueTask<IEnumerable<Type>> LoadContainerAsync(string name, Stream stream, bool ignoreEmpty = false, CancellationToken cancellationToken = default)
     {
         try
         {
-            if (TryLoadContainer(name, stream, ignoreEmpty, out var plugins))
+            if (await TryLoadContainerAsync(name, stream, ignoreEmpty, cancellationToken) is { } plugins)
                 return plugins;
         }
         catch (Exception exception)
@@ -543,29 +539,29 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     /// <summary>
     /// Loads a container under a name that no other container has. When several loads of one name run at once, only one of them gets the name.
     /// </summary>
-    /// <returns><see langword="false" /> when another container has the name; otherwise, <see langword="true" />, with the plugins found, if any.</returns>
-    private bool TryLoadContainer(string name, Stream stream, bool ignoreEmpty, out IReadOnlyList<Type> plugins)
+    /// <returns>The plugins found, if any, or <see langword="null" /> when another container has the name.</returns>
+    private async ValueTask<IReadOnlyList<Type>?> TryLoadContainerAsync(string name, Stream stream, bool ignoreEmpty, CancellationToken cancellationToken)
     {
         logger.LogTrace("Loading {Name} plugins", name);
 
-        var context = dependencies.CreateInstance<PluginAssemblyLoadContext>(CancellationToken.None, name, stream, _containers);
-        plugins = GetPlugins(context.PluginAssembly ?? throw new InvalidOperationException($"Plugin context {name} unloaded as it loaded"));
+        var resolver = await dependencies.CreateInstanceAsync<ManagedResolver>(cancellationToken, _containers);
+        var context = await dependencies.CreateInstanceAsync<PluginAssemblyLoadContext>(cancellationToken, resolver, name, stream);
+        var plugins = GetPlugins(context.PluginAssembly ?? throw new InvalidOperationException($"Plugin context {name} unloaded as it loaded"));
 
         if (plugins.Count is 0)
         {
             logger.Log(ignoreEmpty ? LogLevel.Trace : LogLevel.Warning, "Plugin {ContextName} has no IPlugin implementations", context.Name);
-            return true;
+            return plugins;
         }
 
         // A container that finished unloading with nobody watching is removed from the list here, so its name is free again.
         _containers.RemoveAll(static reference => reference.IsUnloaded);
 
         if (_containers.TryAdd(new WeakPluginContainer(context), static (existing, added) => existing.Context.Name == added.Context.Name))
-            return true;
+            return plugins;
 
         context.Unload();
-        plugins = [];
-        return false;
+        return null;
     }
 
     private IReadOnlyList<Type> GetPlugins(Assembly assembly)
@@ -601,7 +597,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
                 logger.LogTrace("Found {Name} plugin", Path.GetFileName(fileName));
 
                 await using var stream = File.OpenRead(fileName);
-                return LoadContainer(Path.GetFileName(fileName), stream);
+                return await LoadContainerAsync(Path.GetFileName(fileName), stream, cancellationToken: cancellationToken);
             })
             .WhenAll()
             .ContinueWith(task => task.Result.SelectMany(plugins => plugins), cancellationToken);
