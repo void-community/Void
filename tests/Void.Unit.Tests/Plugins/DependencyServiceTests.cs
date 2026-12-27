@@ -302,7 +302,7 @@ public class DependencyServiceTests
         return (TestService)dependencies.GetEntryPoint(context.Player).GetRequiredService(serviceType);
     }
 
-    private static IPlayerContext PlayerContext(int stableHashCode)
+    internal static IPlayerContext PlayerContext(int stableHashCode)
     {
         IPlayerContext? context = null;
         var player = StandIn.Create<IPlayer>((method, _) => method.Name switch

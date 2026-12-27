@@ -1,10 +1,5 @@
 using System;
 using System.Collections.Concurrent;
-using System.IO;
-using System.Linq;
-using System.Reflection;
-using System.Reflection.Emit;
-using System.Runtime.Loader;
 using System.Threading;
 using System.Threading.Tasks;
 using DryIoc;
@@ -78,9 +73,9 @@ public class PluginListenerCancellationTests : IAsyncLifetime
     [Fact]
     public async Task PluginThatUnloadsStopsTheListenersOfItsLibraries()
     {
-        var context = new AssemblyLoadContext(nameof(PluginThatUnloadsStopsTheListenersOfItsLibraries), isCollectible: true);
-        var libraryListener = LoadTypeInItsOwnAssembly(context, "Library", typeof(LibraryListener));
-        await _dependencies.CreateInstanceAsync<IPlugin>(LoadTypeInItsOwnAssembly(context, "Plugin", typeof(PluginWithLibrary)), _unloading.Token);
+        var plugin = PluginAssemblies.LoadPlugin("Plugin", typeof(PluginWithLibrary));
+        var libraryListener = PluginAssemblies.LoadLibrary(plugin, "Library", typeof(LibraryListener));
+        await _dependencies.CreateInstanceAsync<IPlugin>(plugin, _unloading.Token);
         _dependencies.Register(services => services.AddSingleton(libraryListener));
 
         var invocation = _events.ThrowAsync(new LibraryEvent(), TestContext.Current.CancellationToken).AsTask();
@@ -134,18 +129,6 @@ public class PluginListenerCancellationTests : IAsyncLifetime
     {
         _events.RegisterListeners(_unloading.Token, new TimeoutListener());
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => _events.ThrowAsync(new TimeoutEvent(), TestContext.Current.CancellationToken).AsTask());
-    }
-
-    private static Type LoadTypeInItsOwnAssembly(AssemblyLoadContext context, string name, Type baseType)
-    {
-        var assembly = new PersistedAssemblyBuilder(new AssemblyName(name), typeof(object).Assembly);
-        assembly.DefineDynamicModule(name).DefineType(name, TypeAttributes.Public, baseType).CreateType();
-
-        using var stream = new MemoryStream();
-        assembly.Save(stream);
-        stream.Position = 0;
-
-        return context.LoadFromStream(stream).GetTypes().Single();
     }
 
     public sealed class LibraryEvent : IEvent;
