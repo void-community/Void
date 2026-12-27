@@ -74,10 +74,7 @@ public class ArgumentCommandNode(string name, IArgumentType type, CommandExecuto
     /// <inheritdoc/>
     public override async ValueTask<Suggestions> ListSuggestionsAsync(CommandContext context, SuggestionsBuilder builder, CancellationToken cancellationToken)
     {
-        if (CustomSuggestions is null)
-            return await Type.ListSuggestionsAsync(context, builder, cancellationToken);
-        else
-            return await CustomSuggestions(context, builder, cancellationToken);
+        return await (CustomSuggestions ?? Type.ListSuggestionsAsync)(context, builder, cancellationToken);
     }
 
     /// <summary>

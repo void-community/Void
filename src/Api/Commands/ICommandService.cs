@@ -37,7 +37,7 @@ public interface ICommandService
     /// <param name="input">The partial command to complete.</param>
     /// <param name="source">The initiator requesting completion suggestions.</param>
     /// <param name="cancellationToken">Token used to cancel the completion operation.</param>
-    /// <returns>An array of possible completions.</returns>
+    /// <returns>An array of possible completions, or an empty one when a command fails to suggest them, which is logged.</returns>
     public ValueTask<IEnumerable<ICommandSuggestion>> SuggestAsync(string input, ICommandSource source, CancellationToken cancellationToken = default);
 
     /// <summary>
