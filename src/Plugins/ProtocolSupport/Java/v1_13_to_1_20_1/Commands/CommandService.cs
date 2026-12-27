@@ -30,6 +30,9 @@ public class CommandService(ILogger<CommandService> logger, IEventService events
         if (player.Link is not { } link)
             throw new InvalidOperationException("Player has no link.");
 
+        if (await TrySendSignedCommandAsync(link, command, cancellationToken))
+            return true;
+
         await link.SendPacketAsync(new ChatMessagePacket { Text = $"/{command}" }, cancellationToken);
         return true;
     }
@@ -62,10 +65,6 @@ public class CommandService(ILogger<CommandService> logger, IEventService events
                 break;
             case SignedChatCommandPacket signedChatCommand:
                 @event.Result = await HandleCommandAsync(@event.Link, signedChatCommand.Command, true, cancellationToken);
-
-                if (@event.Result)
-                    await AcknowledgeMessagesAsync(@event.Link, signedChatCommand.MessageCount, cancellationToken);
-
                 break;
         }
     }

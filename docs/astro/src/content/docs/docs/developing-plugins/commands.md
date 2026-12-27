@@ -51,6 +51,19 @@ class MyService(ICommandService commands, ILogger<MyService> logger) : ICommandS
 }
 ```
 
+A player is a command source as well. When the proxy doesn't have the command, the player's server gets it, as if the player had typed it.
+```csharp
+await commands.ExecuteAsync(player, "spawn", cancellationToken);
+```
+
+:::caution
+On Minecraft 1.19.3 to 1.20.4, don't run commands that send a chat message for a player, such as `/me`, `/msg` or `/say`. The server wants the
+player's signature on the message, which only the game can make. Without it, the server disconnects a player that signs its chat, or stops
+accepting its chat messages.
+
+Players on Minecraft 1.19 to 1.19.2 can't run commands of the server this way.
+:::
+
 ## Command suggestions
 You can request suggestions for a command with the `SuggestAsync` method.
 ```csharp

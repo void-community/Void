@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using DryIoc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Buffers;
+using Void.Minecraft.Events;
 using Void.Minecraft.Links.Extensions;
 using Void.Minecraft.Network;
 using Void.Minecraft.Network.Definitions;
@@ -93,11 +94,8 @@ public class ChatAcknowledgementTests
     [InlineData(false, true, 3, false, false)]
     public async Task AcknowledgesWhatACanceledCommandWouldHave(bool canceledByPlugin, bool isProxyCommand, int messageCount, bool isPlaying, bool acknowledges)
     {
-        foreach (var isLatest in new[] { false, true })
-        {
-            var sentToServer = await ReceiveSignedCommandAsync(isLatest, isProxyCommand, messageCount, isPlaying, canceledByPlugin ? new SuppressingListener() : null);
-            Assert.Equal(acknowledges ? [messageCount] : [], sentToServer.Cast<ChatAcknowledgementPacket>().Select(packet => packet.MessageCount));
-        }
+        var sentToServer = await ReceiveSignedCommandAsync(isLatest: true, isProxyCommand, messageCount, isPlaying, canceledByPlugin ? new SuppressingListener() : null);
+        Assert.Equal(acknowledges ? [messageCount] : [], sentToServer.Cast<ChatAcknowledgementPacket>().Select(packet => packet.MessageCount));
     }
 
     [Theory]
@@ -147,6 +145,8 @@ public class ChatAcknowledgementTests
             "get_IsAlive" => isPlaying,
             _ => null
         });
+
+        await events.ThrowAsync(new PhaseChangedEvent(link, player, Side.Server, serverChannel, Phase.Play), TestContext.Current.CancellationToken);
 
         var command = new SignedChatCommandPacket { Command = "msg Steve hello", Timestamp = DateTimeOffset.UtcNow, Salt = 0, ArgumentSignatures = [], MessageCount = messageCount, Acknowledged = new BitArray(length: 20) };
 

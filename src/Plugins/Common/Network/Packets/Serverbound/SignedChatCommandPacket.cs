@@ -5,7 +5,7 @@ using Void.Minecraft.Network.Messages.Packets;
 
 namespace Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
 
-public class SignedChatCommandPacket : IMinecraftServerboundPacket<SignedChatCommandPacket>
+public class SignedChatCommandPacket : IMinecraftServerboundPacket<SignedChatCommandPacket>, ISeenMessagesPacket
 {
     public const int WindowSize = 20;
     public const int DivFloor = (WindowSize + 8 - 1) / 8;

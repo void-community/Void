@@ -253,6 +253,12 @@ public static class PacketIdDefinitions
         new(0x06, ProtocolVersion.MINECRAFT_26_1)
     ];
 
+    /// <summary>Mappings for the serverbound signed chat-message packet, up to the last version whose commands all tell which messages the player has seen.</summary>
+    public static readonly MinecraftPacketIdMapping[] ServerboundSignedChatMessage =
+    [
+        new(0x05, ProtocolVersion.MINECRAFT_1_19_3, ProtocolVersion.MINECRAFT_1_20_3)
+    ];
+
     /// <summary>Mappings for the serverbound keyed chat-command packet.</summary>
     public static readonly MinecraftPacketIdMapping[] ServerboundKeyedChatCommand =
     [

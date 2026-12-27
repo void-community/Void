@@ -30,7 +30,9 @@ public class CommandService(ILogger<CommandService> logger, IEventService events
         if (player.Link is not { } link)
             throw new InvalidOperationException("Player has no link.");
 
-        await link.SendPacketAsync(new ChatCommandPacket { Command = command }, cancellationToken);
+        if (!await TrySendSignedCommandAsync(link, command, cancellationToken))
+            await link.SendPacketAsync(new ChatCommandPacket { Command = command }, cancellationToken);
+
         return true;
     }
 
