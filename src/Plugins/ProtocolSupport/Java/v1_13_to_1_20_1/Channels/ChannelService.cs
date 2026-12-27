@@ -5,7 +5,6 @@ using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Network;
 using Void.Proxy.Api.Network;
 using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
-using Void.Proxy.Plugins.Common.Network.Streams.Packet;
 using Void.Proxy.Plugins.Common.Services.Channels;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Packets.Clientbound;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Packets.Serverbound;
@@ -14,46 +13,34 @@ namespace Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Channels;
 
 public class ChannelService : AbstractChannelService
 {
+    // Runs after the last plugin that can cancel the message
+    [Subscribe(PostOrder.Last + 1)]
+    public static void OnMessageReceived(MessageReceivedEvent @event)
+    {
+        // While the proxy authenticates the player itself, the link isn't alive yet, and the proxy goes on reading
+        if (@event.Result || @event.Link is not { IsAlive: true })
+            return;
+
+        // The player's answer changes how the server's next messages are read. So the server isn't read until the answer has been passed on.
+        if (@event.Message is EncryptionRequestPacket)
+            @event.Link.ServerChannel.Pause();
+
+        // These messages change how the player's next ones are read. So the player isn't read until that is done, unless a kick stopped it already.
+        if (@event.Message is SetCompressionPacket or LoginSuccessPacket)
+            @event.Link.PlayerChannel.TryPause();
+    }
+
     [Subscribe(PostOrder.Last)]
     public static void OnMessageSent(MessageSentEvent @event)
     {
         if (@event.Origin is Side.Proxy)
             return;
 
-        switch (@event.Message)
-        {
-            case LoginStartPacket:
-                @event.Link.PlayerChannel.Pause();
-                break;
-            case EncryptionRequestPacket:
-                @event.Link.PlayerChannel.Resume();
-                @event.Link.ServerChannel.Pause();
-                break;
-            case EncryptionResponsePacket:
-                @event.Link.PlayerChannel.Pause();
-                @event.Link.ServerChannel.Resume();
-                break;
-            case SetCompressionPacket:
-                @event.Link.PlayerChannel.TryResume();
-                break;
-            case LoginSuccessPacket:
-                @event.Link.PlayerChannel.TryResume();
-                break;
-        }
-    }
+        if (@event.Message is EncryptionResponsePacket)
+            @event.Link.ServerChannel.Resume();
 
-    [Subscribe(PostOrder.Last)]
-    public static void OnMessageSentLast(MessageSentEvent @event)
-    {
-        if (@event.Origin is Side.Proxy)
-            return;
-
-        if (@event.Message is not EncryptionResponsePacket)
-            return;
-
-        // if encryption forced channel to remove packet stream, resume reading with what is left
-        if (!@event.Link.PlayerChannel.TryGet<MinecraftPacketMessageStream>(out _))
-            @event.Link.PlayerChannel.Resume();
+        if (@event.Message is SetCompressionPacket or LoginSuccessPacket)
+            @event.Link.PlayerChannel.TryResume();
     }
 
     protected override bool IsSupportedVersion(ProtocolVersion protocolVersion)
