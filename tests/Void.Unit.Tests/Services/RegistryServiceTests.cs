@@ -23,6 +23,7 @@ using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Network;
 using Void.Proxy.Api.Network.Channels;
 using Void.Proxy.Api.Network.Messages;
+using Void.Proxy.Api.Network.Streams.Recyclable;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
 using Void.Proxy.Api.Plugins;
@@ -122,6 +123,23 @@ public class RegistryServiceTests
             wrapper.Passthrough<ByteProperty>();
             wrapper.Passthrough<ByteProperty>();
         }
+    }
+
+    [Fact]
+    public async Task PassesOnAnEncryptedConnectionThatTheProxyCannotRead()
+    {
+        using var client = new TcpClient();
+        var player = new MinecraftPlayer(client, StandIn.Create<IPlayerContext>((_, _) => null), remoteEndPoint: "127.0.0.1:50000", DateTimeOffset.UtcNow, ProtocolVersion.MINECRAFT_1_21);
+        var channelWithoutPackets = StandIn.Create<INetworkChannel>((method, _) => method.Name is nameof(INetworkChannel.TryGet) ? false : null);
+        var link = StandIn.Create<ILink>((method, _) => method.Name is "get_ServerChannel" ? channelWithoutPackets : null);
+        var message = new BufferedBinaryMessage(RecyclableStream.RecyclableMemoryStreamManager.GetStream());
+        var service = new RegistryService(NullLogger<AbstractRegistryService>.Instance, StandIn.Create<IEventService>((_, _) => null));
+
+        var received = new MessageReceivedEvent(Side.Server, Side.Server, Side.Proxy, Direction.Clientbound, message, link, player);
+        await service.OnMessageReceivedWithCustomRegistry(received, TestContext.Current.CancellationToken);
+        await service.OnMessageSentWithCustomRegistry(new MessageSentEvent(Side.Client, Side.Proxy, Side.Server, Direction.Serverbound, message, link, player), TestContext.Current.CancellationToken);
+
+        Assert.False(received.Result);
     }
 
     private static async Task<bool> ReceiveAsync(CancelingListener listener)
