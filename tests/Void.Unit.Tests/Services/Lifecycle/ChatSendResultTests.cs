@@ -1,7 +1,6 @@
 using System;
 using System.Net.Sockets;
 using System.Threading.Tasks;
-using DryIoc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Events.Chat;
@@ -18,7 +17,6 @@ using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Events;
 using Void.Proxy.Plugins.Common.Extensions;
 using Void.Proxy.Plugins.Common.Network.Streams.Packet;
-using Void.Proxy.Plugins.Dependencies;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Commands;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Lifecycle;
@@ -65,9 +63,7 @@ public class ChatSendResultTests
 
     private static (EventService Events, MinecraftPlayer Player, Func<int> Messages) CreatePlayer(ProtocolVersion protocolVersion, bool isPlaying)
     {
-        var container = new Container();
-        var events = new EventService(NullLogger<EventService>.Instance, container);
-        container.RegisterInstance<IDependencyService>(new DependencyService(NullLogger<DependencyService>.Instance, container));
+        var events = new EventService(NullLogger<EventService>.Instance);
 
         events.RegisterListeners(
             new LifecycleService(NullLogger<LifecycleService>.Instance, events, StandIn.Create<IPlayerService>((_, _) => null)),

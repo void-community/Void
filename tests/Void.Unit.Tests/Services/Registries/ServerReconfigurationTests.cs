@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Net.Sockets;
 using System.Threading.Tasks;
-using DryIoc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Buffers;
@@ -37,7 +36,6 @@ using Void.Proxy.Plugins.Common.Network.Messages.Binary;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
 using Void.Proxy.Plugins.Common.Network.Streams.Packet;
-using Void.Proxy.Plugins.Dependencies;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Authentication;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Channels;
@@ -222,9 +220,7 @@ public class ServerReconfigurationTests
             _playerChannel = CreateChannel(new MinecraftPacketMessageStream());
             _serverChannel = CreateChannel(new MinecraftPacketMessageStream());
 
-            var container = new Container();
-            _events = new EventService(NullLogger<EventService>.Instance, container);
-            container.RegisterInstance<IDependencyService>(new DependencyService(NullLogger<DependencyService>.Instance, container));
+            _events = new EventService(NullLogger<EventService>.Instance);
 
             var plugin = new Plugin(StandIn.Create<IDependencyService>((_, _) => null));
             var players = StandIn.Create<IPlayerService>((_, _) => null);

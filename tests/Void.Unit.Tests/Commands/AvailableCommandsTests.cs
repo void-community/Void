@@ -4,8 +4,6 @@ using System.IO;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
-using DryIoc;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Buffers;
@@ -27,7 +25,6 @@ using Void.Proxy.Api.Network;
 using Void.Proxy.Api.Network.Channels;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
-using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Events;
 using Void.Proxy.Plugins.Common.Events;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
@@ -193,14 +190,8 @@ public class AvailableCommandsTests
     private static async Task<byte[]> ReceiveAsync(byte[] tree, ProtocolVersion protocolVersion, CommandNode command, ILogger logger, params Func<IPlayer, IEvent>[] earlierEvents)
     {
         using var client = new TcpClient();
-        var container = new Container();
-        container.RegisterInstance(StandIn.Create<IDependencyService>((_, arguments) =>
-        {
-            arguments[1] = ServiceLifetime.Singleton;
-            return true;
-        }));
 
-        var events = new EventService(NullLogger<EventService>.Instance, container);
+        var events = new EventService(NullLogger<EventService>.Instance);
         var commands = StandIn.Create<ICommandService>((_, arguments) =>
         {
             Assert.IsType<RootCommandNode>(arguments[0]).AddChild(command);

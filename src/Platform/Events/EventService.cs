@@ -2,14 +2,13 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using DryIoc;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Services;
-using Void.Proxy.Api.Plugins.Dependencies;
+using Void.Proxy.Api.Players;
 
 namespace Void.Proxy.Events;
 
-public partial class EventService(ILogger<EventService> logger, IContainer container) : IEventService
+public partial class EventService(ILogger<EventService> logger) : IEventService
 {
     private readonly ConcurrentDictionary<Func<IEvent, bool>, TaskCompletionSource> _waiters = [];
 
@@ -97,6 +96,9 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
                 if (!eventType.IsAssignableTo(entry.EventType))
                     continue;
 
+                if (entry.Player is { } player && @event is IScopedEvent scopedEvent && !player.Equals(scopedEvent.Player))
+                    continue;
+
                 // Look the entry up by itself. An entry that was already invoked then costs no weak references. On the last pass that is every entry.
                 if (invokedEntries.Contains(entry))
                     continue;
@@ -141,6 +143,11 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
 
     public void RegisterListeners(CancellationToken cancellationToken = default, params IEventListener[] listeners)
     {
+        RegisterListeners(player: null, cancellationToken, listeners);
+    }
+
+    public void RegisterListeners(IPlayer? player, CancellationToken cancellationToken = default, params IEventListener[] listeners)
+    {
         foreach (var listener in listeners)
         {
             if (IsRegistered(_entries, listener))
@@ -168,7 +175,7 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
 
                     var attribute = method.GetCustomAttribute<SubscribeAttribute>()
                                     ?? throw new InvalidOperationException($"Method {method.Name} does not define {nameof(SubscribeAttribute)}.");
-                    listenerEntries.Add(new Entry(listener, method, method.GetParameters()[0].ParameterType, attribute.Order, attribute.BypassScopedFilter, cancellationToken));
+                    listenerEntries.Add(new Entry(listener, method, method.GetParameters()[0].ParameterType, attribute.Order, attribute.BypassScopedFilter ? null : player, cancellationToken));
                 }
 
                 type = type.BaseType;
@@ -201,8 +208,6 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
 
     private async ValueTask ThrowOnceAsync<T>(WeakEntry[] entries, int unregistrations, T @event, CancellationToken cancellationToken = default) where T : IEvent
     {
-        var dependencies = container.Resolve<IDependencyService>();
-
         var eventType = @event.GetType();
         LogInvokingTypeEvent(eventType.Name);
 
@@ -216,18 +221,6 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
 
             if (!entry.IsCompatible(eventType))
                 continue;
-
-            if (!entry.BypassScopedFilter && @event is IScopedEvent scopedEvent)
-            {
-                var serviceType = listener.GetType();
-
-                // Listener should be exactly Scoped
-                if (dependencies.TryGetServiceReuse(serviceType, out var lifetime) && lifetime is ServiceLifetime.Scoped)
-                {
-                    if (!dependencies.IsInPlayerScope(scopedEvent.Player, listener))
-                        continue;
-                }
-            }
 
             // The listeners before it can take long, and its plugin may have unloaded meanwhile
             if (unregistrations != Volatile.Read(ref _unregistrations) && !IsRegistered(_entries, listener))
@@ -281,7 +274,7 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
     [LoggerMessage(LogLevel.Error, "Failed to resolve {ServiceType} for scoped event {EventType}. Reason:")]
     partial void LogFailedToResolveServiceTypeForScopedEventEventTypeReason(string? serviceType, string? eventType, Exception exception);
 
-    private record WeakEntry(WeakReference<IEventListener> ListenerReference, WeakReference<MethodInfo> MethodReference, int IdentityHashCode, PostOrder Order, bool BypassScopedFilter, CancellationToken CancellationToken)
+    private record WeakEntry(WeakReference<IEventListener> ListenerReference, WeakReference<MethodInfo> MethodReference, int IdentityHashCode, PostOrder Order, CancellationToken CancellationToken)
     {
         public IEventListener? Listener => ListenerReference.TryGetTarget(out var listener) ? listener : null;
         public MethodInfo? Method => MethodReference.TryGetTarget(out var method) ? method : null;
@@ -289,7 +282,7 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
         public bool IsCompatible(Type eventType) => MethodReference.TryGetTarget(out var method) && eventType.IsAssignableTo(method.GetParameters()[0].ParameterType);
     }
 
-    private record Entry(IEventListener Listener, MethodInfo Method, Type EventType, PostOrder Order, bool BypassScopedFilter, CancellationToken CancellationToken);
+    private record Entry(IEventListener Listener, MethodInfo Method, Type EventType, PostOrder Order, IPlayer? Player, CancellationToken CancellationToken);
 
     private readonly record struct InvocationCandidate(PostOrder Order, int Sequence, WeakEntry WeakEntry);
 
@@ -328,7 +321,7 @@ public partial class EventService(ILogger<EventService> logger, IContainer conta
 
         public WeakEntry Create(Entry entry)
         {
-            return new WeakEntry(new WeakReference<IEventListener>(entry.Listener), new WeakReference<MethodInfo>(entry.Method), GetHashCode(entry), entry.Order, entry.BypassScopedFilter, entry.CancellationToken);
+            return new WeakEntry(new WeakReference<IEventListener>(entry.Listener), new WeakReference<MethodInfo>(entry.Method), GetHashCode(entry), entry.Order, entry.CancellationToken);
         }
     }
 }

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
-using DryIoc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Network;
 using Void.Minecraft.Players;
@@ -16,10 +15,8 @@ using Void.Proxy.Api.Network;
 using Void.Proxy.Api.Network.Messages;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
-using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Events;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
-using Void.Proxy.Plugins.Dependencies;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Lifecycle;
 using Xunit;
 using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
@@ -50,9 +47,7 @@ public class JoinServiceTests
         var player = new MinecraftPlayer(client, StandIn.Create<IPlayerContext>((method, _) => method.Name is "get_Services" ? services : null), remoteEndPoint: "127.0.0.1:50000", DateTimeOffset.UtcNow, protocolVersion);
         var link = StandIn.Create<ILink>((_, _) => null);
 
-        var container = new Container();
-        var events = new EventService(NullLogger<EventService>.Instance, container);
-        container.RegisterInstance<IDependencyService>(new DependencyService(NullLogger<DependencyService>.Instance, container));
+        var events = new EventService(NullLogger<EventService>.Instance);
 
         var joins = new JoinListener();
         events.RegisterListeners(join, joins, new LifecycleService(NullLogger<LifecycleService>.Instance, events, StandIn.Create<IPlayerService>((_, _) => null)));

@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Net.Sockets;
 using System.Threading.Tasks;
-using DryIoc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Buffers;
@@ -161,14 +160,7 @@ public class ForgeArgumentTypeIdsTests
     /// <returns>The IDs it read from the message, or <see langword="null"/> when it read none.</returns>
     private static async Task<ArgumentTypeIds?> ReceiveAsync(string release, Func<ILink, MinecraftPlayer, IEvent> createEvent)
     {
-        var container = new Container();
-        container.RegisterInstance(StandIn.Create<IDependencyService>((_, arguments) =>
-        {
-            arguments[1] = ServiceLifetime.Singleton;
-            return true;
-        }));
-
-        var events = new EventService(NullLogger<EventService>.Instance, container);
+        var events = new EventService(NullLogger<EventService>.Instance);
         var synced = new CollectingListener();
         events.RegisterListeners(new ArgumentTypeIdsService(events), synced);
 

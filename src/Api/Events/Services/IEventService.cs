@@ -1,4 +1,5 @@
-﻿
+﻿using Void.Proxy.Api.Players;
+
 namespace Void.Proxy.Api.Events.Services;
 
 /// <summary>
@@ -60,21 +61,30 @@ public interface IEventService
     public ValueTask WaitAsync(Func<IEvent, bool> condition, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Registers subscribed methods from a sequence of listener objects.
+    /// Registers subscribed methods from a sequence of listener objects. They receive the events of every player.
     /// </summary>
     /// <param name="listeners">The listeners to inspect and register.</param>
     /// <param name="cancellationToken">A token linked to handler invocations for these registrations. When it cancels an invocation, the event continues with the next handler.</param>
     public void RegisterListeners(IEnumerable<IEventListener> listeners, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Registers subscribed methods from listener objects with an invocation cancellation token.
+    /// Registers subscribed methods from listener objects with an invocation cancellation token. They receive the events of every player.
     /// </summary>
     /// <param name="cancellationToken">A token linked to handler invocations for these registrations. When it cancels an invocation, the event continues with the next handler.</param>
     /// <param name="listeners">The listeners to inspect and register.</param>
     public void RegisterListeners(CancellationToken cancellationToken = default, params IEventListener[] listeners);
 
     /// <summary>
-    /// Registers subscribed methods from listener objects without a registration cancellation token.
+    /// Registers subscribed methods from listener objects that belong to a player. They only receive the player-scoped events of that player, unless
+    /// <see cref="SubscribeAttribute.BypassScopedFilter" /> is enabled for the method.
+    /// </summary>
+    /// <param name="player">The player, or <see langword="null" /> to receive the events of every player.</param>
+    /// <param name="cancellationToken">A token linked to handler invocations for these registrations. When it cancels an invocation, the event continues with the next handler.</param>
+    /// <param name="listeners">The listeners to inspect and register.</param>
+    public void RegisterListeners(IPlayer? player, CancellationToken cancellationToken = default, params IEventListener[] listeners);
+
+    /// <summary>
+    /// Registers subscribed methods from listener objects without a registration cancellation token. They receive the events of every player.
     /// </summary>
     /// <param name="listeners">The listeners to inspect and register.</param>
     public void RegisterListeners(params IEventListener[] listeners);

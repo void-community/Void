@@ -56,22 +56,6 @@ public interface IDependencyService : IEventListener, IServiceProvider
     public IServiceProvider GetEntryPoint(Assembly? preferredAssembly = null);
 
     /// <summary>
-    /// Determines whether a service instance belongs to a player's active scope.
-    /// </summary>
-    /// <param name="player">The player whose scope is inspected.</param>
-    /// <param name="service">The service instance to locate by reference identity.</param>
-    /// <returns><see langword="true" /> when the exact instance is present in the player's scope; otherwise, <see langword="false" />.</returns>
-    public bool IsInPlayerScope(IPlayer player, object service);
-
-    /// <summary>
-    /// Attempts to determine the registered lifetime of a service type.
-    /// </summary>
-    /// <param name="serviceType">The service type to inspect.</param>
-    /// <param name="reuse">When this method returns, the mapped service lifetime; unregistered services produce <see cref="ServiceLifetime.Transient" />.</param>
-    /// <returns><see langword="true" /> when the service has a registration; otherwise, <see langword="false" />.</returns>
-    public bool TryGetServiceReuse(Type serviceType, out ServiceLifetime reuse);
-
-    /// <summary>
     /// Creates and eagerly activates registered scoped services for a player context.
     /// </summary>
     /// <param name="context">The player context whose scopes are activated.</param>

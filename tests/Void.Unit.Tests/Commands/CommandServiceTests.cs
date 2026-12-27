@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using DryIoc;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -35,7 +34,7 @@ public class CommandServiceTests
         const int executions = 2_000;
 
         var logger = new CapturingLogger();
-        var commands = new CommandService(logger, new EventService(NullLogger<EventService>.Instance, new Container()), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
+        var commands = new CommandService(logger, new EventService(NullLogger<EventService>.Instance), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
         var executed = 0;
         var allExecuted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -71,7 +70,7 @@ public class CommandServiceTests
         Exception exception = isCanceled ? new OperationCanceledException() : new InvalidOperationException();
         var logger = new CapturingLogger();
         var lifetime = StandIn.Create<IHostApplicationLifetime>((method, _) => method.Name is "get_ApplicationStopping" ? new CancellationToken(isStopping) : null);
-        var commands = new CommandService(logger, new EventService(NullLogger<EventService>.Instance, new Container()), lifetime);
+        var commands = new CommandService(logger, new EventService(NullLogger<EventService>.Instance), lifetime);
 
         commands.Register(builder => builder.Literal("fail").Executes(_ => throw exception));
         await commands.ExecuteAsync(new CommandSource(), "fail", TestContext.Current.CancellationToken);
@@ -90,7 +89,7 @@ public class CommandServiceTests
     [InlineData("/wand", Side.Proxy, CommandExecutionResult.Forwarded)] // The same as "wand", which is not a command of the proxy
     public async Task CommandThatStartsWithASlashIsAnotherOneUnlessTheProxyRunsIt(string command, Side origin, CommandExecutionResult expected)
     {
-        var commands = new CommandService(NullLogger<ICommandService>.Instance, new EventService(NullLogger<EventService>.Instance, new Container()), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
+        var commands = new CommandService(NullLogger<ICommandService>.Instance, new EventService(NullLogger<EventService>.Instance), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
         var services = StandIn.Create<IServiceProvider>((_, _) => NullLoggerFactory.Instance);
         var context = StandIn.Create<IPlayerContext>((_, _) => services);
         var player = StandIn.Create<IPlayer>((_, _) => context);
@@ -106,7 +105,7 @@ public class CommandServiceTests
     {
         // When a player joins a server, the proxy's commands are copied into the server's. At the same time, plugins that load or unload
         // change the proxy's commands.
-        var commands = new CommandService(NullLogger<ICommandService>.Instance, new EventService(NullLogger<EventService>.Instance, new Container()), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
+        var commands = new CommandService(NullLogger<ICommandService>.Instance, new EventService(NullLogger<EventService>.Instance), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
         var source = new CommandSource();
         using var changing = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
 
@@ -225,7 +224,7 @@ public class CommandServiceTests
 
     private static CommandService CreateCommand(CapturingLogger logger, SuggestionProvider suggestions)
     {
-        var commands = new CommandService(logger, new EventService(NullLogger<EventService>.Instance, new Container()), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
+        var commands = new CommandService(logger, new EventService(NullLogger<EventService>.Instance), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
         ((CommandDispatcher)commands.Dispatcher).Root.AddChild(RequiredArgumentBuilder.Create("color", BoolArgumentType.Bool()).Suggests(suggestions).Build());
 
         return commands;
