@@ -1,16 +1,25 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Net.Sockets;
 using System.Threading.Tasks;
 using DryIoc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Void.Minecraft.Buffers;
 using Void.Minecraft.Network;
 using Void.Minecraft.Network.Channels.Extensions;
+using Void.Minecraft.Network.Definitions;
 using Void.Minecraft.Network.Messages.Packets;
 using Void.Minecraft.Network.Registries.PacketId;
+using Void.Minecraft.Network.Registries.PacketId.Extensions;
 using Void.Minecraft.Players;
+using Void.Proxy.Api.Console;
+using Void.Proxy.Api.Events;
+using Void.Proxy.Api.Events.Authentication;
 using Void.Proxy.Api.Events.Network;
+using Void.Proxy.Api.Events.Player;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Network;
@@ -18,15 +27,22 @@ using Void.Proxy.Api.Network.Channels;
 using Void.Proxy.Api.Network.Messages;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
+using Void.Proxy.Api.Plugins;
 using Void.Proxy.Api.Plugins.Dependencies;
+using Void.Proxy.Api.Servers;
 using Void.Proxy.Events;
 using Void.Proxy.Plugins.Common.Extensions;
+using Void.Proxy.Plugins.Common.Network.Bundles;
+using Void.Proxy.Plugins.Common.Network.Messages.Binary;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
 using Void.Proxy.Plugins.Common.Network.Streams.Packet;
 using Void.Proxy.Plugins.Dependencies;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest;
+using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Authentication;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Channels;
+using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Compression;
+using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Lifecycle;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Clientbound;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Serverbound;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Registries;
@@ -47,6 +63,7 @@ public class ServerReconfigurationTests
 
             await connection.ForwardAsync(new StartConfigurationPacket());
             Assert.True(connection.IsServerPaused);
+            Assert.Equal((Phase.Play, Phase.Configuration, Phase.Play, Phase.Play), connection.Phases);
 
             await connection.ForwardAsync(new AcknowledgeConfigurationPacket());
             Assert.False(connection.IsServerPaused);
@@ -78,7 +95,92 @@ public class ServerReconfigurationTests
         await connection.SendAsync(Side.Proxy, new StartConfigurationPacket());
 
         Assert.False(connection.IsServerPaused);
-        Assert.Equal((Phase.Play, Phase.Play, Phase.Play, Phase.Play), connection.Phases);
+        Assert.Equal((Phase.Play, Phase.Configuration, Phase.Play, Phase.Play), connection.Phases);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PlayerIsToldToConfigureOnlyOnceWhenItsServerCloses(bool isTold)
+    {
+        var connection = await Connection.CreatePlayingAsync(ProtocolVersion.Latest);
+
+        if (isTold)
+            await connection.ForwardAsync(new StartConfigurationPacket());
+
+        // The player still moves in the world it leaves, and then answers
+        connection.PlayerMessages.Enqueue(new MinecraftBinaryPacket(id: 0x1D, new MemoryStream([0])));
+        connection.PlayerMessages.Enqueue(new AcknowledgeConfigurationPacket());
+        await connection.StartMoveAsync();
+
+        Assert.Empty(connection.PlayerMessages);
+        Assert.Equal(isTold ? 0 : 1, connection.SentToPlayer.Count(message => message is StartConfigurationPacket));
+        Assert.Equal((Phase.Configuration, Phase.Configuration), (connection.Phases.ToPlayer, connection.Phases.FromPlayer));
+    }
+
+    [Fact]
+    public async Task PlayerThatHasAnsweredIsNotAskedAgain()
+    {
+        var connection = await Connection.CreatePlayingAsync(ProtocolVersion.Latest);
+        await connection.ForwardAsync(new StartConfigurationPacket());
+        await connection.ForwardAsync(new AcknowledgeConfigurationPacket());
+
+        await connection.StartMoveAsync();
+
+        Assert.Empty(connection.SentToPlayer);
+    }
+
+    [Fact]
+    public async Task PluginSeesTheConfigurationThatTheProxyStarts()
+    {
+        var connection = await Connection.CreatePlayingAsync(ProtocolVersion.Latest);
+        var listener = new PluginListener();
+        connection.AddPlugin(listener);
+
+        await connection.SendAsync(Side.Proxy, new StartConfigurationPacket());
+
+        Assert.IsType<PluginPacket>(Assert.Single(listener.PluginPackets));
+    }
+
+    [Fact]
+    public async Task KickBeforeTheAnswerSendsItsReasonInConfiguration()
+    {
+        var connection = await Connection.CreatePlayingAsync(ProtocolVersion.Latest);
+        await connection.ForwardAsync(new StartConfigurationPacket());
+
+        Assert.True(await connection.KickAsync());
+        Assert.IsType<NbtDisconnectPacket>(Assert.Single(connection.SentToPlayer));
+        Assert.Equal(Phase.Configuration, connection.Phases.ToPlayer);
+    }
+
+    private class PluginListener : IEventListener
+    {
+        public List<INetworkMessage> PluginPackets { get; } = [];
+
+        [Subscribe]
+        public void OnMessageSent(MessageSentEvent @event)
+        {
+            if (@event.Message is PluginPacket)
+                PluginPackets.Add(@event.Message);
+        }
+    }
+
+    // A plugin's own type for Start Configuration
+    private class PluginPacket : IMinecraftClientboundPacket<PluginPacket>
+    {
+        public static PluginPacket Decode(ref MinecraftBuffer buffer, ProtocolVersion protocolVersion)
+        {
+            return new PluginPacket();
+        }
+
+        public void Encode(ref MinecraftBuffer buffer, ProtocolVersion protocolVersion)
+        {
+        }
+
+        public void Dispose()
+        {
+            GC.SuppressFinalize(this);
+        }
     }
 
     private class Connection
@@ -99,9 +201,24 @@ public class ServerReconfigurationTests
             container.RegisterInstance<IDependencyService>(new DependencyService(NullLogger<DependencyService>.Instance, container));
 
             var plugin = new Plugin(StandIn.Create<IDependencyService>((_, _) => null));
-            _events.RegisterListeners(new RegistryService(NullLogger<RegistryService>.Instance, plugin, StandIn.Create<IPlayerService>((_, _) => null), StandIn.Create<ILinkService>((_, _) => false), _events), new ChannelService());
+            var players = StandIn.Create<IPlayerService>((_, _) => null);
+            var bundles = StandIn.Create<IServiceProvider>((_, _) => StandIn.Create<IBundleService>((_, _) => null));
+            var dependencies = StandIn.Create<IDependencyService>((_, _) => bundles);
 
-            var services = StandIn.Create<IServiceProvider>((_, arguments) => arguments[0] as Type == typeof(ILoggerFactory) ? NullLoggerFactory.Instance : _events);
+            _events.RegisterListeners(
+                new RegistryService(NullLogger<RegistryService>.Instance, plugin, players, StandIn.Create<ILinkService>((_, _) => false), _events),
+                new ChannelService(),
+                new AuthenticationService(NullLogger<AuthenticationService>.Instance, _events, players, StandIn.Create<IServerService>((_, _) => null), StandIn.Create<IConsoleService>((_, _) => null), dependencies, new CompressionService(NullLogger<CompressionService>.Instance)),
+                new LifecycleService(NullLogger<LifecycleService>.Instance, _events, players));
+
+            var services = StandIn.Create<IServiceProvider>((_, arguments) => arguments[0] as Type switch
+            {
+                { } type when type == typeof(ILoggerFactory) => NullLoggerFactory.Instance,
+                { } type when type == typeof(IDependencyService) => dependencies,
+                { } type when type == typeof(IChannelBuilderService) => StandIn.Create<IChannelBuilderService>((_, _) => null),
+                _ => _events
+            });
+
             var context = StandIn.Create<IPlayerContext>((method, _) => method.Name switch
             {
                 "get_Services" => services,
@@ -123,6 +240,10 @@ public class ServerReconfigurationTests
         public event Action? ServerResumed;
 
         public bool IsServerPaused { get; private set; }
+
+        public Queue<INetworkMessage> PlayerMessages { get; } = [];
+
+        public List<INetworkMessage> SentToPlayer { get; } = [];
 
         /// <summary>The phase whose packets are read from the server, written to the player, read from the player and written to the server.</summary>
         public (Phase FromServer, Phase ToPlayer, Phase FromPlayer, Phase ToServer) Phases
@@ -164,6 +285,25 @@ public class ServerReconfigurationTests
             await _events.ThrowAsync(new MessageSentEvent(origin, Side.Proxy, to, direction, message, _link, _player), TestContext.Current.CancellationToken);
         }
 
+        /// <summary>A plugin that has its own type for Start Configuration. The link is new, so the server's side has only the packets of the handshake.</summary>
+        public void AddPlugin(IEventListener listener)
+        {
+            _serverChannel.MinecraftRegistries.PacketIdSystem.Reset();
+            _playerChannel.MinecraftRegistries.PacketIdPlugins.Get(Operation.Write, StandIn.Create<IPlugin>((_, _) => null)).RegisterPacket<PluginPacket>(ProtocolVersion.Latest, PacketIdDefinitions.ClientboundStartConfiguration);
+            _events.RegisterListeners(listener);
+        }
+
+        /// <summary>The server is gone, and the proxy starts to connect the player to another one.</summary>
+        public async Task StartMoveAsync()
+        {
+            await _events.ThrowAsync(new AuthenticationStartingEvent(_link, _player), TestContext.Current.CancellationToken);
+        }
+
+        public async Task<bool> KickAsync()
+        {
+            return await _events.ThrowWithResultAsync(new PlayerKickEvent(_player, "Reason"), TestContext.Current.CancellationToken);
+        }
+
         private static Phase GetPhase(IMinecraftPacketIdRegistry registry)
         {
             if (registry.Contains<StartConfigurationPacket>() || registry.Contains<AcknowledgeConfigurationPacket>())
@@ -190,6 +330,11 @@ public class ServerReconfigurationTests
                         Assert.True(IsServerPaused);
                         IsServerPaused = false;
                         ServerResumed?.Invoke();
+                        return null;
+                    case nameof(INetworkChannel.ReadMessageAsync):
+                        return ValueTask.FromResult(PlayerMessages.Dequeue());
+                    case nameof(INetworkChannel.WriteMessageAsync):
+                        SentToPlayer.Add(Assert.IsAssignableFrom<INetworkMessage>(arguments[0]));
                         return null;
                     default:
                         return null;

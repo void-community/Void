@@ -76,19 +76,23 @@ public class AuthenticationService(ILogger<AuthenticationService> logger, IEvent
 
     protected override async ValueTask<bool> IsPlayerPlayingAsync(IPlayer player, CancellationToken cancellationToken)
     {
-        return await player.IsPlayingAsync(cancellationToken);
+        return await player.IsPlayingAsync(cancellationToken) || await player.IsFinishingPlayAsync(cancellationToken);
     }
 
     protected override async ValueTask FinishPlayingAsync(ILink link, CancellationToken cancellationToken)
     {
-        // IPlayer might be in middle of Bundle when client is not handling packets until closing bundle received
-        var bundles = link.Player.GetBundles(GetType().Assembly);
+        // The previous server may have told IPlayer client already, and closed before the answer
+        if (!await link.Player.IsFinishingPlayAsync(cancellationToken))
+        {
+            // IPlayer might be in middle of Bundle when client is not handling packets until closing bundle received
+            var bundles = link.Player.GetBundles(GetType().Assembly);
 
-        if (bundles.IsActivated)
-            await link.SendPacketAsync<BundleDelimiterPacket>(cancellationToken);
+            if (bundles.IsActivated)
+                await link.SendPacketAsync<BundleDelimiterPacket>(cancellationToken);
 
-        // tell IPlayer client to switch to Configuration state
-        await link.SendTerminalPacketAsync<StartConfigurationPacket>(bundles, cancellationToken);
+            // tell IPlayer client to switch to Configuration state
+            await link.SendTerminalPacketAsync<StartConfigurationPacket>(bundles, cancellationToken);
+        }
 
         // IPlayer might still be sending Play state packets; read them all until configuration is acknowledged
         var playPacketsLimit = 256;

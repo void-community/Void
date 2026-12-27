@@ -16,6 +16,7 @@ using Void.Proxy.Plugins.Common.Extensions;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
 using Void.Proxy.Plugins.Common.Services.Registries;
+using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Clientbound;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Serverbound;
 
 namespace Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Registries;
@@ -114,6 +115,15 @@ public class RegistryService(ILogger<RegistryService> logger, Plugin plugin, IPl
                 @event.Link.ServerChannel.ReplaceSystemPackets(Operation.Write, _plugin, Registry.ServerboundPlayMappings);
                 break;
         }
+    }
+
+    // Runs after OnMessageSentWithCustomRegistry, which still needs the packet's ID
+    [Subscribe(PostOrder.Normal + 1)]
+    public void OnStartConfigurationSent(MessageSentEvent @event)
+    {
+        // From here on, the player reads configuration packets. It still sends play packets until it answers.
+        if (@event.Message is StartConfigurationPacket)
+            @event.Link.PlayerChannel.ReplaceSystemPackets(Operation.Write, _plugin, Registry.ClientboundConfigurationMappings);
     }
 
     protected override bool IsSupportedVersion(ProtocolVersion protocolVersion)
