@@ -19,7 +19,7 @@ public class ByteArrayTag : ArrayTag<byte>
     /// </summary>
     /// <param name="name">The name of the tag, or <see langword="null"/> if tag has no name.</param>
     /// <param name="capacity">The capacity of the array.</param>
-    public ByteArrayTag(string? name, int capacity) : base(TagType.IntArray, name, new byte[capacity])
+    public ByteArrayTag(string? name, int capacity) : base(TagType.ByteArray, name, new byte[capacity])
     {
     }
 
