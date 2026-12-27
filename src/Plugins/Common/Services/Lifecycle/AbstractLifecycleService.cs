@@ -5,6 +5,7 @@ using Void.Minecraft.Events;
 using Void.Minecraft.Events.Chat;
 using Void.Minecraft.Links.Extensions;
 using Void.Minecraft.Network;
+using Void.Minecraft.Network.Streams.Packet;
 using Void.Minecraft.Players.Extensions;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Links;
@@ -116,9 +117,18 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
     [Subscribe(PostOrder.First)]
     public void OnLinkStopped(LinkStoppedEvent @event)
     {
-        // A server closes the connection once it has answered a status request. So the request ends here, before the platform looks for
-        // another server.
-        if (IsAnswering(@event.Player))
+        if (!@event.Player.IsMinecraft)
+            return;
+
+        if (!IsSupportedVersion(@event.Player.ProtocolVersion))
+            return;
+
+        // Without packets, on an encrypted connection whose key the proxy doesn't have, the proxy can't move the player to another server
+        var isLost = @event.Reason is not LinkStopReason.Requested && !@event.Link.PlayerChannel.Has<IMinecraftPacketMessageStream>();
+
+        // The session ends here, before the platform looks for another server. A server closes the connection once it has answered a status
+        // request.
+        if (IsAnswering(@event.Player) || isLost)
             @event.Link.PlayerChannel.Close();
     }
 
