@@ -113,6 +113,15 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
         await events.ThrowAsync(new PlayerJoinedServerEvent(@event.Link.Player, @event.Link.Server, @event.Link, IsRedirected: !@event.IsFirstLink), cancellationToken);
     }
 
+    [Subscribe(PostOrder.First)]
+    public void OnLinkStopped(LinkStoppedEvent @event)
+    {
+        // A server closes the connection once it has answered a status request. So the request ends here, before the platform looks for
+        // another server.
+        if (IsAnswering(@event.Player))
+            @event.Link.PlayerChannel.Close();
+    }
+
     [Subscribe]
     public async ValueTask OnMessageReceived(MessageReceivedEvent @event, CancellationToken cancellationToken)
     {
