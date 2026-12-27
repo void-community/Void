@@ -16,9 +16,9 @@ public class RespawnPacket : IMinecraftClientboundPacket<RespawnPacket>
     public required short Gamemode { get; set; }
     public required string? LevelType { get; set; }
     public required byte DataToKeep { get; set; } // 1.16+
-    public required DimensionInfo? DimensionInfo { get; set; } // 1.16-1.16.1
+    public required DimensionInfo? DimensionInfo { get; set; } // 1.16+
     public required short PreviousGamemode { get; set; } // 1.16+
-    public required NbtTag? CurrentDimensionData { get; set; } // 1.16.2+
+    public required NbtTag? CurrentDimensionData { get; set; } // 1.16.2 to 1.18.2
     public required KeyValuePair<string, long> LastDeathPosition { get; set; } // 1.19+
     public required int PortalCooldown { get; set; } // 1.20+
 

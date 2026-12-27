@@ -30,7 +30,7 @@ public static class StringNbt
     /// Parse the given <paramref name="source"/> text into a <see cref="ListTag"/>.
     /// </summary>
     /// <param name="source">A string containing the SNBT code to parse.</param>
-    /// <returns>The <see cref="CompoundTag"/> instance described in the source text.</returns>
+    /// <returns>The <see cref="ListTag"/> instance described in the source text.</returns>
     /// <exception cref="ArgumentNullException">When <paramref name="source"/> is <see langword="null"/>.</exception>
     /// <exception cref="SyntaxErrorException">When <paramref name="source"/> is invalid SNBT code.</exception>
     public static ListTag ParseList(string source)
@@ -45,7 +45,6 @@ public static class StringNbt
     /// <param name="source">A string containing the SNBT code to parse.</param>
     /// <param name="encoding">Encoding of the <paramref name="source"/>.</param>
     /// <returns>The <see cref="CompoundTag"/> instance described in the source text.</returns>
-    /// <exception cref="ArgumentNullException">When <paramref name="source"/> is <see langword="null"/>.</exception>
     /// <exception cref="SyntaxErrorException">When <paramref name="source"/> is invalid SNBT code.</exception>
     public static CompoundTag Parse(ReadOnlySpan<byte> source, Encoding? encoding = null)
     {
@@ -60,8 +59,7 @@ public static class StringNbt
     /// </summary>
     /// <param name="source">A string containing the SNBT code to parse.</param>
     /// <param name="encoding">Encoding of the <paramref name="source"/>.</param>
-    /// <returns>The <see cref="CompoundTag"/> instance described in the source text.</returns>
-    /// <exception cref="ArgumentNullException">When <paramref name="source"/> is <see langword="null"/>.</exception>
+    /// <returns>The <see cref="ListTag"/> instance described in the source text.</returns>
     /// <exception cref="SyntaxErrorException">When <paramref name="source"/> is invalid SNBT code.</exception>
     public static ListTag ParseList(ReadOnlySpan<byte> source, Encoding? encoding = null)
     {
