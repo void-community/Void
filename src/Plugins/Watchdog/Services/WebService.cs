@@ -53,7 +53,15 @@ public class WebService(ILogger logger, IProxy proxy, Settings settings, Watchdo
 
         IResult Stop(bool waitOnlinePlayers)
         {
-            proxy.PauseAcceptingConnections();
+            try
+            {
+                proxy.PauseAcceptingConnections();
+            }
+            catch (InvalidOperationException)
+            {
+                // The proxy is still starting or already stopping, so there is nothing to pause
+            }
+
             proxy.Stop(waitOnlinePlayers);
             return TypedResults.Ok();
         }
