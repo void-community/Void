@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Proxy.Api.Events.Links;
 using Void.Proxy.Api.Events.Player;
+using Void.Proxy.Api.Events.Proxy;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Players;
@@ -20,14 +21,17 @@ namespace Void.Unit.Tests.Players;
 
 public class PlayerServiceStopTests
 {
-    [Fact]
-    public async Task PlayerWhoseLinkStopsWithTheProxyIsNotListed()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PlayerWhoseLinkStopsWithTheProxyIsNotListed(bool timeIsOver)
     {
         var isAnnounced = false;
 
         var events = StandIn.Create<IEventService>((method, arguments) =>
         {
-            isAnnounced |= arguments is [PlayerDisconnectedEvent, ..];
+            // Plugins can still use the token, for example to save the player
+            isAnnounced |= arguments is [PlayerDisconnectedEvent, CancellationToken { IsCancellationRequested: false }];
 
             return arguments[0] is PlayerConnectingEvent @event ? Activator.CreateInstance(method.ReturnType, CreatePlayer(@event.Client)) : null;
         });
@@ -55,6 +59,10 @@ public class PlayerServiceStopTests
         var upgrade = Task.Run(async () => await players.UpgradeAsync(otherPlayer, upgradedPlayer, CancellationToken.None), TestContext.Current.CancellationToken);
         upgradeStarted.Wait(TestContext.Current.CancellationToken);
 
+        // The time that plugins have for players that left can be over already. KickTimeout is 0 here.
+        if (timeIsOver)
+            await players.OnProxyStopped(new ProxyStoppedEvent(), TestContext.Current.CancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
         // The proxy stops, which cancels the token, and the link stops
         var stop = players.OnLinkStopped(new LinkStoppedEvent(StandIn.Create<ILink>((_, _) => null), player, LinkStopReason.PlayerDisconnected), new CancellationToken(canceled: true)).AsTask();
         upgradeCanEnd.Set();
@@ -62,7 +70,7 @@ public class PlayerServiceStopTests
 
         Assert.DoesNotContain(player, players.All);
         Assert.Single(players.All);
-        Assert.True(isAnnounced);
+        Assert.Equal(!timeIsOver, isAnnounced);
     }
 
     private static IPlayer CreatePlayer(TcpClient client, Action? onClientRead = null)

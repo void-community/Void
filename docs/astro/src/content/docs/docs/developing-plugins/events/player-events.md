@@ -17,6 +17,7 @@ class PlayerConnectedEvent(IPlayer Player) : IScopedEvent;
 ```
 
 [**PlayerDisconnectedEvent**](/reference/Void.Proxy.Api.Events.Player.PlayerDisconnectedEvent) tells when a player is disconnected from the proxy.
+When the proxy stops, it waits for your handlers of this event, for example while they save the player's data, and then for your scoped services of the player to be disposed. For players who had already left, it waits up to `KickTimeout` for both, and then cancels the token of your handlers. For players it kicks, it can wait longer, until your handlers are done.
 ```csharp
 class PlayerDisconnectedEvent(IPlayer Player) : IScopedEvent;
 ```

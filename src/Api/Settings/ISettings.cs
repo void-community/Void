@@ -31,7 +31,9 @@ public interface ISettings
 
     /// <summary>
     /// Gets the maximum time in milliseconds the proxy waits for plugins to finish graceful kick
-    /// handling before force-disconnecting the player.
+    /// handling before force-disconnecting the player. When the proxy stops, plugins also get this time
+    /// to finish handling <see cref="Events.Player.PlayerDisconnectedEvent"/> of players that had already left,
+    /// and to dispose the scoped services of those players.
     /// Defaults to <c>10000</c> ms (10 seconds).
     /// </summary>
     public int KickTimeout { get; }

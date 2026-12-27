@@ -6,9 +6,11 @@ using System.Net.Sockets;
 using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
+using DryIoc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Proxy.Api.Events.Links;
 using Void.Proxy.Api.Events.Player;
+using Void.Proxy.Api.Events.Proxy;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Network.Channels;
@@ -18,6 +20,7 @@ using Void.Proxy.Api.Players.Contexts;
 using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Api.Servers;
 using Void.Proxy.Api.Settings;
+using Void.Proxy.Events;
 using Void.Proxy.Players;
 using Xunit;
 
@@ -158,6 +161,154 @@ public class PlayerServiceDisconnectTests
         Assert.Empty(test.Disconnections);
     }
 
+    [Fact]
+    public async Task ShutdownDoesNotCancelTheDisconnectEvent()
+    {
+        var test = await Proxy.JoinAsync();
+
+        await test.Service.OnLinkStopped(test.LinkStopped(LinkStopReason.PlayerDisconnected), new CancellationToken(canceled: true));
+
+        Assert.Single(test.Disconnections);
+        Assert.False(test.LastEventToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task ShutdownDoesNotCancelTheDisconnectEventOfAFailedMove()
+    {
+        var test = await Proxy.JoinAsync();
+        test.Reconnect = () =>
+        {
+            test.ChannelAlive = false;
+            return ValueTask.FromException<ConnectionResult>(new StreamClosedException());
+        };
+
+        await test.Service.OnLinkStopped(test.LinkStopped(LinkStopReason.ServerDisconnected), new CancellationToken(canceled: true));
+
+        Assert.Single(test.Disconnections);
+        Assert.False(test.LastEventToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task ShutdownDoesNotCancelTheDisconnectEventOfAFailedFirstConnection()
+    {
+        var test = await Proxy.JoinAsync(hasChannel: false);
+        await test.Service.KickPlayerAsync(test.Player, "Bye", TestContext.Current.CancellationToken);
+
+        using var next = new TcpClient();
+        test.FirstConnection = () => ValueTask.FromException<ConnectionResult>(new StreamClosedException());
+        await test.Service.AcceptPlayerAsync(next, new CancellationToken(canceled: true));
+
+        Assert.Equal(2, test.Disconnections.Count());
+        Assert.False(test.LastEventToken.IsCancellationRequested);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CanceledKickDoesNotCancelTheDisconnectEvent(bool hasChannel)
+    {
+        var test = await Proxy.JoinAsync(hasChannel);
+
+        await test.Service.KickPlayerAsync(test.Player, "Bye", new CancellationToken(canceled: true));
+
+        Assert.Single(test.Disconnections);
+        Assert.False(test.LastEventToken.IsCancellationRequested);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StoppedProxyWaitsUntilPluginsAreDoneWithItsPlayers(bool savesInAService)
+    {
+        var test = await Proxy.JoinAsync();
+        test.KickTimeout = 30_000;
+        var saving = new TaskCompletionSource();
+
+        // A plugin saves a player when it hears that it left, or when its service for the player is disposed
+        if (savesInAService)
+            test.ScopeDisposal = saving.Task;
+        else
+            test.Saving = saving.Task;
+
+        // The link of a kicked player can stop a moment after the proxy
+        var stopped = test.StopAsync();
+        var left = test.Service.OnLinkStopped(test.LinkStopped(LinkStopReason.PlayerDisconnected), TestContext.Current.CancellationToken).AsTask();
+        await Task.WhenAny(stopped, Task.Delay(100, TestContext.Current.CancellationToken));
+        Assert.False(stopped.IsCompleted);
+
+        saving.SetResult();
+        await left;
+        await stopped.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.False(test.LastEventToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task StoppedProxyDoesNotWaitForeverForPlugins()
+    {
+        var test = await Proxy.JoinAsync();
+        test.KickTimeout = 100;
+        test.Saving = new TaskCompletionSource().Task;
+
+        var left = test.Service.OnLinkStopped(test.LinkStopped(LinkStopReason.PlayerDisconnected), TestContext.Current.CancellationToken).AsTask();
+        await test.StopAsync().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.False(left.IsCompleted);
+        Assert.True(test.LastEventToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task CanceledStopDoesNotWaitForPlugins()
+    {
+        var test = await Proxy.JoinAsync();
+        test.KickTimeout = 30_000;
+        test.Saving = new TaskCompletionSource().Task;
+
+        var left = test.Service.OnLinkStopped(test.LinkStopped(LinkStopReason.PlayerDisconnected), TestContext.Current.CancellationToken).AsTask();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => test.Service.OnProxyStopped(new ProxyStoppedEvent(), new CancellationToken(canceled: true)).AsTask().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken));
+
+        Assert.False(left.IsCompleted);
+        Assert.True(test.LastEventToken.IsCancellationRequested);
+    }
+
+    [Fact]
+    public async Task StoppedProxyDoesNotWaitForAPluginThatFailed()
+    {
+        var test = await Proxy.JoinAsync();
+        test.KickTimeout = 30_000;
+        test.Saving = Task.FromException(new InvalidOperationException("synthetic failure"));
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => test.Service.OnLinkStopped(test.LinkStopped(LinkStopReason.PlayerDisconnected), TestContext.Current.CancellationToken).AsTask());
+
+        await test.StopAsync().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task StoppedProxyDoesNotWaitForAPlayerThatConnectedAfterTheKicks()
+    {
+        var test = await Proxy.JoinAsync(hasChannel: false);
+        test.KickTimeout = 30_000;
+        await test.Service.KickPlayerAsync(test.Player, "Proxy is shutting down", TestContext.Current.CancellationToken);
+
+        using var late = new TcpClient();
+        test.FirstConnection = () => ValueTask.FromCanceled<ConnectionResult>(new CancellationToken(canceled: true));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => test.Service.AcceptPlayerAsync(late, new CancellationToken(canceled: true)).AsTask());
+
+        await test.StopAsync().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Empty(test.Service.All);
+    }
+
+    [Fact]
+    public async Task PlayerThatIsStillJoiningIsLeftToTheKickOfTheStop()
+    {
+        // The stop tells the player why it is kicked
+        var test = await Proxy.JoinAsync();
+        test.FirstConnection = () => ValueTask.FromCanceled<ConnectionResult>(new CancellationToken(canceled: true));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => test.Service.AcceptPlayerAsync(test.Client, new CancellationToken(canceled: true)).AsTask());
+
+        Assert.Empty(test.Kicks);
+    }
+
     /// <summary>
     /// A player service with stand-ins for everything around it, and one player that has joined through it.
     /// </summary>
@@ -213,7 +364,8 @@ public class PlayerServiceDisconnectTests
                             return ValueTask.FromResult(true);
                         default:
                             _events.Add(arguments[0]!);
-                            return null;
+                            LastEventToken = arguments[1] is CancellationToken cancellationToken ? cancellationToken : default;
+                            return new ValueTask(Saving);
                     }
                 }
             );
@@ -245,6 +397,13 @@ public class PlayerServiceDisconnectTests
 
         public IEnumerable<PlayerKickEvent> Kicks => _events.OfType<PlayerKickEvent>();
 
+        public CancellationToken LastEventToken { get; private set; }
+
+        /// <summary>
+        /// What a plugin does for a player that left.
+        /// </summary>
+        public Task Saving { get; set; } = Task.CompletedTask;
+
         public static async Task<Proxy> JoinAsync(bool hasChannel = true, Func<ValueTask<ConnectionResult>>? firstConnection = null, bool channelAlive = true, TcpClient? client = null)
         {
             var proxy = new Proxy { ChannelAlive = channelAlive, Client = client ?? new TcpClient() };
@@ -255,6 +414,20 @@ public class PlayerServiceDisconnectTests
 
             await proxy.Service.AcceptPlayerAsync(proxy.Client, TestContext.Current.CancellationToken);
             return proxy;
+        }
+
+        /// <summary>
+        /// Raises the event of a stopped proxy, as the platform does before it unloads the plugins.
+        /// </summary>
+        public Task StopAsync()
+        {
+            var container = new Container();
+            container.RegisterInstance(StandIn.Create<IDependencyService>((_, _) => null));
+
+            var events = new EventService(NullLogger<EventService>.Instance, container);
+            events.RegisterListeners(Service);
+
+            return events.ThrowAsync<ProxyStoppedEvent>().AsTask();
         }
 
         public LinkStoppedEvent LinkStopped(LinkStopReason reason)

@@ -5,6 +5,7 @@ using Nito.AsyncEx;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Links;
 using Void.Proxy.Api.Events.Player;
+using Void.Proxy.Api.Events.Proxy;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Network.Exceptions;
@@ -24,6 +25,10 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
     private readonly CopyOnWriteCollection<PlayerProxy> _players = new();
     // Players that are being kicked. Such a player is leaving, so a link that stops in the meantime must not move it to another server.
     private readonly ConcurrentDictionary<IPlayer, byte> _kicking = new(ReferenceEqualityComparer.Instance);
+    // Counts each player until plugins are done with its disconnect
+    private readonly AsyncCountdownEvent _remaining = new(0);
+    // What plugins do about a player that left for good is canceled only here, and not with the link or the kick that ended its session
+    private readonly CancellationTokenSource _disconnecting = new();
 
     public IEnumerable<IPlayer> All => _players.Snapshot.Select(proxy => proxy.Source);
 
@@ -60,7 +65,11 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
         try
         {
             using (var sync = await _lock.LockAsync(cancellationToken))
+            {
+                // Counted first, because a player can be taken off the list as soon as it is on it
+                _remaining.AddCount();
                 _players.Add(player);
+            }
 
             logger.LogTrace("Player {Player} connecting", player);
             var result = await links.ConnectAnywhereAsync(player, cancellationToken);
@@ -70,6 +79,10 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            // A stopping proxy kicks its players. One that connects too late for that never gets a channel, and is closed here.
+            if (player.Context.Channel is null)
+                await KickPlayerAsync(player, cancellationToken: cancellationToken);
+
             throw;
         }
         catch (Exception exception)
@@ -85,7 +98,7 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
             {
                 // Disposing the player closes its channel, but a player that failed before getting one would keep its connection open
                 player.Client.Close();
-                await DisconnectAsync(player, cancellationToken);
+                await DisconnectAsync(player, _disconnecting.Token);
             }
         }
     }
@@ -119,7 +132,7 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
         if (player.Context.Channel is not { } channel)
         {
             player.Client.Close();
-            await DisconnectAsync(player, cancellationToken);
+            await DisconnectAsync(player, _disconnecting.Token);
             return;
         }
 
@@ -182,7 +195,7 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
 
             // A live link announces the disconnect when it stops. A link that was stopped for a server switch can still be listed.
             if (!links.TryGetLink(player, out var link) || !link.IsAlive)
-                await DisconnectAsync(player, cancellationToken);
+                await DisconnectAsync(player, _disconnecting.Token);
         }
 
         logger.LogTrace("Player {Player} kicked", player);
@@ -201,7 +214,7 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
 
         if (!isPlayerAlive)
         {
-            await DisconnectAsync(@event.Player, cancellationToken);
+            await DisconnectAsync(@event.Player, _disconnecting.Token);
             return;
         }
 
@@ -233,7 +246,24 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
             if (@event.Link.PlayerChannel.IsAlive)
                 await KickPlayerAsync(@event.Player, "Failed to find a next server for you", cancellationToken);
             else
-                await DisconnectAsync(@event.Player, cancellationToken);
+                await DisconnectAsync(@event.Player, _disconnecting.Token);
+        }
+    }
+
+    // Plugins unload after this event. Those that still work for a player that left, such as to save it, get some time to finish.
+    [Subscribe(PostOrder.First)]
+    public async ValueTask OnProxyStopped(ProxyStoppedEvent @event, CancellationToken cancellationToken)
+    {
+        using var registration = cancellationToken.Register(_disconnecting.Cancel);
+        _disconnecting.CancelAfter(settings.KickTimeout);
+
+        try
+        {
+            await _remaining.WaitAsync(_disconnecting.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning("Plugins didn't handle the disconnect of all players in {Timeout}ms", settings.KickTimeout);
         }
     }
 
@@ -263,6 +293,7 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
             // made it leave is cancelled, such as a kick.
             await player.DisposeAsync();
             await dependencies.DisposePlayerScopeAsync(player.Context, CancellationToken.None);
+            _remaining.Signal(count);
         }
     }
 
