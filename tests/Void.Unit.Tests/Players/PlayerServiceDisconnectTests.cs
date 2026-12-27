@@ -122,6 +122,26 @@ public class PlayerServiceDisconnectTests
     }
 
     [Fact]
+    public async Task KickWaitsUntilTheServicesOfThePlayerAreDisposed()
+    {
+        var test = await Proxy.JoinAsync(hasChannel: false);
+        var disposal = new TaskCompletionSource();
+        test.ScopeDisposal = disposal.Task;
+
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var kick = test.Service.KickPlayerAsync(test.Player, "Proxy is shutting down", cancellation.Token).AsTask();
+        await Task.Delay(TimeSpan.FromMilliseconds(200), TestContext.Current.CancellationToken);
+
+        Assert.False(kick.IsCompleted);
+
+        // The player has left by now, so its services are disposed even if the kick is cancelled
+        await cancellation.CancelAsync();
+
+        disposal.SetResult();
+        await kick.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task ShutdownStillCancelsTheMove()
     {
         var test = await Proxy.JoinAsync();
@@ -197,7 +217,8 @@ public class PlayerServiceDisconnectTests
             );
 
             var settings = StandIn.Create<ISettings>((method, _) => method.Name is "get_KickTimeout" ? KickTimeout : null);
-            Service = new PlayerService(NullLogger<PlayerService>.Instance, StandIn.Create<IDependencyService>((_, _) => null), links, events, settings);
+            var dependencies = StandIn.Create<IDependencyService>((method, arguments) => method.Name is nameof(IDependencyService.DisposePlayerScopeAsync) ? new ValueTask(ScopeDisposal.WaitAsync((CancellationToken)arguments![1]!)) : null);
+            Service = new PlayerService(NullLogger<PlayerService>.Instance, dependencies, links, events, settings);
         }
 
         public PlayerService Service { get; }
@@ -209,6 +230,8 @@ public class PlayerServiceDisconnectTests
         public TcpClient Client { get; private init; } = new();
 
         public int KickTimeout { get; set; }
+
+        public Task ScopeDisposal { get; set; } = Task.CompletedTask;
 
         public bool ChannelAlive { get; set; } = true;
 

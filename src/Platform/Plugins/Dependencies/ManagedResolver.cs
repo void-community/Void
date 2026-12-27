@@ -10,18 +10,17 @@ public class ManagedResolver(
     INuGetDependencyResolver nuget,
     IEmbeddedDependencyResolver embedded,
     IFileDependencyResolver file,
-    AssemblyLoadContext context,
     CopyOnWriteCollection<WeakPluginContainer> containers)
 {
     private static readonly string[] VoidDependencies = [nameof(Void)];
     private static readonly string[] SharedDependencies = [nameof(Microsoft)];
     private static readonly string[] SystemDependencies = [nameof(System), "netstandard"];
 
-    public Assembly? Resolve(AssemblyName assemblyName)
+    public Assembly? Resolve(AssemblyLoadContext context, AssemblyName assemblyName)
     {
         return
-            ResolveStandardAssembly(assemblyName) ??
-            ResolveContainerAssembly(assemblyName) ??
+            ResolveStandardAssembly(context, assemblyName) ??
+            ResolveContainerAssembly(context, assemblyName) ??
             file.Resolve(context, assemblyName) ??
             nuget.Resolve(context, assemblyName);
     }
@@ -31,7 +30,7 @@ public class ManagedResolver(
         return file.ResolveUnmanagedDllToPath(unmanagedDllName);
     }
 
-    public Assembly? ResolveContainerAssembly(AssemblyName assemblyName)
+    public Assembly? ResolveContainerAssembly(AssemblyLoadContext context, AssemblyName assemblyName)
     {
         // Other plugins may load meanwhile; the snapshot includes every container added so far and never changes during the lookup.
         foreach (var reference in containers.Snapshot)
@@ -55,7 +54,7 @@ public class ManagedResolver(
         return null;
     }
 
-    public Assembly? ResolveStandardAssembly(AssemblyName assemblyName)
+    public Assembly? ResolveStandardAssembly(AssemblyLoadContext context, AssemblyName assemblyName)
     {
         Assembly? assembly = null;
 

@@ -1,7 +1,5 @@
 ﻿using System.Reflection;
 using System.Runtime.Loader;
-using Void.Proxy.Api.Plugins.Dependencies;
-using Void.Proxy.Plugins.Containers;
 using Void.Proxy.Plugins.Dependencies;
 
 namespace Void.Proxy.Plugins.Context;
@@ -25,10 +23,10 @@ public class PluginAssemblyLoadContext : AssemblyLoadContext
 
     private volatile bool _unloading;
 
-    public PluginAssemblyLoadContext(ILogger<PluginAssemblyLoadContext> logger, IDependencyService dependencies, string name, Stream assemblyStream, CopyOnWriteCollection<WeakPluginContainer> containers) : base(name, true)
+    public PluginAssemblyLoadContext(ILogger<PluginAssemblyLoadContext> logger, ManagedResolver resolver, string name, Stream assemblyStream) : base(name, true)
     {
         _logger = logger;
-        _resolver = dependencies.CreateInstance<ManagedResolver>(default, this, containers);
+        _resolver = resolver;
 
         PluginAssembly = LoadFromStream(assemblyStream);
         Unloading += context => PluginAssembly = null;
@@ -43,7 +41,7 @@ public class PluginAssemblyLoadContext : AssemblyLoadContext
     {
         _logger.LogTrace("Loading {AssemblyName} assembly into {ContextName} context", assemblyName.Name, Name);
 
-        var assembly = _resolver.Resolve(assemblyName) ??
+        var assembly = _resolver.Resolve(this, assemblyName) ??
             throw new FileNotFoundException("Unable to resolve requested dependency");
 
         // Sorry, but where am I supposed to find your dependency?

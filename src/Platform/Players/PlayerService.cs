@@ -261,9 +261,10 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
         {
             logger.LogInformation("Player {Player} disconnected", player);
 
-            // A disposed player opens no new scopes. So no scope lives longer than the ones disposed here.
+            // A disposed player opens no new scopes. So no scope lives longer than the ones disposed here. The player has left, even if what
+            // made it leave is cancelled, such as a kick.
             await player.DisposeAsync();
-            dependencies.DisposePlayerScope(player.Context);
+            await dependencies.DisposePlayerScopeAsync(player.Context, CancellationToken.None);
         }
     }
 
