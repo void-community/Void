@@ -117,15 +117,9 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
     public IBufferedBinaryMessage ReadAsMessage(int size = 2048)
     {
         var stream = RecyclableMemoryStreamManager.GetStream();
+        var length = Read(stream.GetSpan(size)[..size]);
 
-        switch (BaseStream)
-        {
-            case IManualStream manualStream:
-                DecryptManualExactly(manualStream, stream.GetSpan(size));
-                break;
-            default:
-                throw new NotSupportedException(BaseStream?.GetType().FullName);
-        }
+        stream.Advance(length);
 
         return new BufferedBinaryMessage(stream);
     }
@@ -133,15 +127,9 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
     public async ValueTask<IBufferedBinaryMessage> ReadAsMessageAsync(int size = 2048, CancellationToken cancellationToken = default)
     {
         var stream = RecyclableMemoryStreamManager.GetStream();
+        var length = await ReadAsync(stream.GetMemory(size)[..size], cancellationToken);
 
-        switch (BaseStream)
-        {
-            case IManualStream manualStream:
-                await DecryptManualExactlyAsync(manualStream, stream.GetMemory(size), cancellationToken);
-                break;
-            default:
-                throw new NotSupportedException(BaseStream?.GetType().FullName);
-        }
+        stream.Advance(length);
 
         return new BufferedBinaryMessage(stream);
     }
@@ -197,7 +185,7 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
         using var memoryOwner = MemoryPool<byte>.Shared.Rent(output.Length);
         var span = memoryOwner.Memory[..output.Length].Span;
         var length = stream.Read(span);
-        Decrypt(span, output);
+        Decrypt(span[..length], output);
         return length;
     }
 
@@ -206,7 +194,7 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
         using var memoryOwner = MemoryPool<byte>.Shared.Rent(output.Length);
         var memory = memoryOwner.Memory[..output.Length];
         var length = await stream.ReadAsync(memory, cancellationToken);
-        Decrypt(memory.Span, output.Span);
+        Decrypt(memory.Span[..length], output.Span);
         return length;
     }
 
@@ -224,40 +212,6 @@ public class AesCfb8BufferedStream : RecyclableStream, IBufferedMessageStream
         var memory = memoryOwner.Memory[..output.Length];
         await stream.ReadExactlyAsync(memory, cancellationToken);
         Decrypt(memory.Span, output.Span);
-    }
-
-    private int EncryptManual(IManualStream stream, Span<byte> output)
-    {
-        using var memoryOwner = MemoryPool<byte>.Shared.Rent(output.Length);
-        var span = memoryOwner.Memory[..output.Length].Span;
-        var length = stream.Read(span);
-        Encrypt(span, output);
-        return length;
-    }
-
-    private async Task<int> EncryptManualAsync(IManualStream stream, Memory<byte> output, CancellationToken cancellationToken = default)
-    {
-        using var memoryOwner = MemoryPool<byte>.Shared.Rent(output.Length);
-        var memory = memoryOwner.Memory[..output.Length];
-        var length = await stream.ReadAsync(memory, cancellationToken);
-        Encrypt(memory.Span, output.Span);
-        return length;
-    }
-
-    private void EncryptManualExactly(IManualStream stream, Span<byte> output)
-    {
-        using var memoryOwner = MemoryPool<byte>.Shared.Rent(output.Length);
-        var memory = memoryOwner.Memory[..output.Length];
-        stream.ReadExactly(memory.Span);
-        Encrypt(memory.Span, output);
-    }
-
-    private async Task EncryptManualExactlyAsync(IManualStream stream, Memory<byte> output, CancellationToken cancellationToken = default)
-    {
-        using var memoryOwner = MemoryPool<byte>.Shared.Rent(output.Length);
-        var memory = memoryOwner.Memory[..output.Length];
-        await stream.ReadExactlyAsync(memory, cancellationToken);
-        Encrypt(memory.Span, output.Span);
     }
 
     private void Encrypt(ReadOnlySpan<byte> input, Span<byte> output)
