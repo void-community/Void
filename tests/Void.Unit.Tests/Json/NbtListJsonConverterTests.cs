@@ -35,6 +35,7 @@ public class NbtListJsonConverterTests
     [InlineData("""[{"text":"a"},"b",{"":"c"}]""")]
     [InlineData("""[1,"two",3.5]""")]
     [InlineData("""[1,2,300]""")]
+    [InlineData("""[-1,300]""")]
     [InlineData("""[1234567.891]""")]
     [InlineData("""[123456789,0.5]""")]
     [InlineData("""[]""")]
