@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.IO;
@@ -10,7 +12,9 @@ using Void.Proxy.Plugins.Common.Network.Channels;
 using Void.Proxy.Plugins.Common.Network.Messages.Binary;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 using Void.Proxy.Plugins.Common.Network.Streams.Compression;
+using Void.Proxy.Plugins.Common.Network.Streams.Network;
 using Void.Proxy.Plugins.Common.Network.Streams.Packet;
+using Void.Proxy.Plugins.Common.Network.Streams.Transparent;
 using Xunit;
 using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
 
@@ -75,6 +79,32 @@ public class SimpleMinecraftChannelTests
             await Assert.ThrowsAsync<InvalidOperationException>(() => write);
         else
             await Assert.ThrowsAsync<StreamClosedException>(() => write);
+    }
+
+    [Fact]
+    public async Task MessageThatArrivesDuringAPauseIsReadAfterIt()
+    {
+        // A pause may start while the channel already waits for the next message
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var listener = new TcpListener(IPAddress.Loopback, port: 0);
+        listener.Start();
+
+        using var game = new TcpClient();
+        await game.ConnectAsync((IPEndPoint)listener.LocalEndpoint, cancellationToken);
+        using var client = await listener.AcceptTcpClientAsync(cancellationToken);
+
+        var channel = new SimpleMinecraftChannel(new SimpleNetworkStream(client.GetStream()));
+        channel.Add<TransparentMessageStream>();
+
+        var read = channel.ReadMessageAsync(cancellationToken, cancellationToken).AsTask();
+        channel.Pause();
+        await game.GetStream().WriteAsync(new byte[] { 1 }, cancellationToken);
+        await Task.WhenAny(read, Task.Delay(TimeSpan.FromMilliseconds(200), cancellationToken));
+
+        Assert.False(read.IsCompleted);
+
+        channel.Resume();
+        using var message = await read.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
     }
 
     public interface IStallingStream : IManualStream, IMessageStreamBase;

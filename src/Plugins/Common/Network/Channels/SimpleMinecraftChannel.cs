@@ -124,10 +124,12 @@ public class SimpleMinecraftChannel(IMessageStreamBase head) : INetworkChannel
 
     public async ValueTask<INetworkMessage> ReadMessageAsync(CancellationToken waitCancellationToken, CancellationToken cancellationToken)
     {
+        await Get<SimpleNetworkStream>().WaitForDataAsync(waitCancellationToken);
+
+        // Checked last, so that a message that arrives during a pause isn't read before the pause ends
         if (_readPause is not null)
             await _readPause.Task.WaitAsync(waitCancellationToken);
 
-        await Get<SimpleNetworkStream>().WaitForDataAsync(waitCancellationToken);
         return await ReadMessageCoreAsync(cancellationToken);
     }
 
