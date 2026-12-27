@@ -202,19 +202,19 @@ public abstract class AbstractAuthenticationService(IEventService events, IPlaye
     [Subscribe]
     public async ValueTask OnAuthenticationStarted(AuthenticationStartedEvent @event, CancellationToken cancellationToken)
     {
+        var canLogin = @event.Player.IsMinecraft && IsSupportedVersion(@event.Player.ProtocolVersion) && await @event.Player.IsProtocolSupportedAsync(cancellationToken);
+
         if (@event.Side is AuthenticationSide.Server)
         {
+            // The proxy has read the player's handshake already, while the rest of the login passes through the link
+            if (canLogin)
+                await StartServerHandshakeAsync(@event.Link, await BuildHandshakeAsync(@event.Link, cancellationToken), cancellationToken);
+
             @event.Result = AuthenticationResult.Authenticated;
             return;
         }
 
-        if (!@event.Player.IsMinecraft)
-            return;
-
-        if (!IsSupportedVersion(@event.Player.ProtocolVersion))
-            return;
-
-        if (!await @event.Player.IsProtocolSupportedAsync(cancellationToken))
+        if (!canLogin)
             return;
 
         var playerAuthenticationResult = await AuthenticatePlayerAsync(@event.Link, cancellationToken);
@@ -223,7 +223,7 @@ public abstract class AbstractAuthenticationService(IEventService events, IPlaye
 
         if (playerAuthenticationResult.IsAuthenticated)
         {
-            handshakeBuildEventResult = await events.ThrowWithResultAsync(new HandshakeBuildEvent(@event.Player, @event.Link), cancellationToken) ?? new(NextState: 2);
+            handshakeBuildEventResult = await BuildHandshakeAsync(@event.Link, cancellationToken);
             serverAuthenticationResult = await AuthenticateServerAsync(@event.Link, playerAuthenticationResult, handshakeBuildEventResult, cancellationToken);
         }
 
@@ -237,6 +237,23 @@ public abstract class AbstractAuthenticationService(IEventService events, IPlaye
         }
 
         @event.Result = serverAuthenticationResult;
+    }
+
+    private async ValueTask<HandshakeBuildEventResult> BuildHandshakeAsync(ILink link, CancellationToken cancellationToken)
+    {
+        return await events.ThrowWithResultAsync(new HandshakeBuildEvent(link.Player, link), cancellationToken) ?? new(NextState: 2);
+    }
+
+    private async ValueTask StartServerHandshakeAsync(ILink link, HandshakeBuildEventResult handshakeBuildEventResult, CancellationToken cancellationToken)
+    {
+        await HandshakeWithServerAsync(link, handshakeBuildEventResult.Packet, handshakeBuildEventResult.NextState, cancellationToken);
+
+        switch (handshakeBuildEventResult)
+        {
+            case { NextState: 2 or 3 }:
+                await link.Player.SetPhaseAsync(link, Side.Server, Phase.Login, link.ServerChannel, cancellationToken);
+                break;
+        }
     }
 
     protected bool IsAlreadyOnline(string username)
@@ -288,15 +305,7 @@ public abstract class AbstractAuthenticationService(IEventService events, IPlaye
         if (link.Player.Profile is null)
             throw new InvalidOperationException("Player should be authenticated before Server");
 
-        await HandshakeWithServerAsync(link, handshakeBuildEventResult.Packet, handshakeBuildEventResult.NextState, cancellationToken);
-
-        switch (handshakeBuildEventResult)
-        {
-            case { NextState: 2 or 3 }:
-                await link.Player.SetPhaseAsync(link, Side.Server, Phase.Login, link.ServerChannel, cancellationToken);
-                break;
-        }
-
+        await StartServerHandshakeAsync(link, handshakeBuildEventResult, cancellationToken);
         await StartServerLoginAsync(link, cancellationToken);
 
         while (!cancellationToken.IsCancellationRequested)
