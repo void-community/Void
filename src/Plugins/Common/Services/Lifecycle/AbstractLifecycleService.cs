@@ -110,6 +110,10 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
         if (@event.Player.ProtocolVersion >= ProtocolVersion.MINECRAFT_1_20_2)
             return;
 
+        // The player only asks for the server's status
+        if (@event.IsAnonymous)
+            return;
+
         await events.ThrowAsync(new PlayerJoinedServerEvent(@event.Link.Player, @event.Link.Server, @event.Link, IsRedirected: !@event.IsFirstLink), cancellationToken);
     }
 
