@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Void.Minecraft.Buffers;
 using Void.Minecraft.Buffers.Extensions;
@@ -9,6 +10,7 @@ using Void.Minecraft.Commands.Brigadier;
 using Void.Minecraft.Commands.Brigadier.ArgumentTypes;
 using Void.Minecraft.Commands.Brigadier.Builder;
 using Void.Minecraft.Commands.Brigadier.Registry;
+using Void.Minecraft.Commands.Brigadier.Suggestion;
 using Void.Minecraft.Commands.Brigadier.Tree;
 using Void.Minecraft.Commands.Brigadier.Tree.Nodes;
 using Void.Minecraft.Events.Chat;
@@ -204,6 +206,38 @@ public class CommandTreeTests
             Deserialize(Serialize(commands, ProtocolVersion.MINECRAFT_1_21), ProtocolVersion.MINECRAFT_1_21);
 
         await plugins;
+    }
+
+    // A plugin that unloads takes the suggestions of its arguments away
+    [Fact]
+    public async Task WritesArgumentsWhileTheirSuggestionsAreTakenAway()
+    {
+        SuggestionProvider suggestNothing = (context, builder, cancellationToken) => Suggestions.EmptyAsync();
+        var argument = Assert.IsType<ArgumentCommandNode>(RequiredArgumentBuilder.Create("enabled", BoolArgumentType.Bool()).Build());
+        var commands = new RootCommandNode();
+        commands.AddChild(argument);
+
+        using var written = new CancellationTokenSource();
+        var plugins = Task.Run(() =>
+        {
+            while (!written.IsCancellationRequested)
+            {
+                argument.CustomSuggestions = suggestNothing;
+                argument.CustomSuggestions = null;
+            }
+        }, TestContext.Current.CancellationToken);
+
+        try
+        {
+            // Changing them is so fast that a fixed number of changes would end before the first list is written
+            for (var i = 0; i < 10_000; i++)
+                Deserialize(Serialize(commands, ProtocolVersion.MINECRAFT_1_21), ProtocolVersion.MINECRAFT_1_21);
+        }
+        finally
+        {
+            await written.CancelAsync();
+            await plugins;
+        }
     }
 
     [Fact]

@@ -285,7 +285,10 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion, ArgumentType
         if (hasRedirect)
             flags |= ProtocolCommandNodeFlags.HasRedirect;
 
-        if (commandNode is ArgumentCommandNode { CustomSuggestions: not null })
+        // A plugin that unloads meanwhile takes its suggestions away, and the flag must fit what follows
+        var suggestions = (commandNode as ArgumentCommandNode)?.CustomSuggestions;
+
+        if (suggestions is not null)
             flags |= ProtocolCommandNodeFlags.HasSuggestionsType;
 
         if (commandNode.Requirement == RequireNothing)
@@ -328,11 +331,11 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion, ArgumentType
             buffer.WriteString(argumentCommandNode.Name);
             ArgumentSerializerRegistry.Serialize(ref buffer, argumentCommandNode.Type, protocolVersion, argumentTypeIds);
 
-            if (argumentCommandNode.CustomSuggestions is null)
+            if (suggestions is null)
                 return;
 
             // Suggestions the server named are named again, and any other suggestions are asked of the server, which the proxy answers.
-            if (argumentCommandNode.CustomSuggestions.Target is NamedSuggestions namedSuggestions)
+            if (suggestions.Target is NamedSuggestions namedSuggestions)
                 buffer.Write(namedSuggestions.Type.Span);
             else
                 CommandSuggestionType.WriteAskServer(ref buffer, protocolVersion);
