@@ -123,11 +123,18 @@ public class MinecraftPacketIdRegistry : IMinecraftPacketIdRegistry
                     continue;
 
                 // Plugins register a packet each time a player joins, which can be more than once on the same channel
-                if (_reverseMappings.TryGetValue(type, out var id) && id == current.Id)
-                    continue;
+                if (_reverseMappings.TryGetValue(type, out var id))
+                {
+                    if (id == current.Id)
+                        continue;
 
-                if (!_mappings.TryAdd(current.Id, type) || !_reverseMappings.TryAdd(type, current.Id))
+                    throw new ArgumentException($"{type} cannot be registered with packet Id {current.Id}, because it already has packet Id {id}");
+                }
+
+                if (!_mappings.TryAdd(current.Id, type))
                     throw new ArgumentException($"{type} cannot be registered with packet Id {current.Id}, because there is already {_mappings[current.Id].FullName}");
+
+                _reverseMappings.Add(type, current.Id);
             }
         }
     }
