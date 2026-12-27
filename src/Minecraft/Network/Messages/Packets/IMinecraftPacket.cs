@@ -21,7 +21,7 @@ public interface IMinecraftPacket : IMinecraftMessage
 /// Defines a Minecraft packet type that can decode its payload from a buffer.
 /// </summary>
 /// <typeparam name="TSelf">The concrete packet type produced by decoding.</typeparam>
-public interface IMinecraftPacket<out TSelf> : IMinecraftPacket where TSelf : IMinecraftPacket
+public interface IMinecraftPacket<out TSelf> : IMinecraftPacket where TSelf : class, IMinecraftPacket
 {
     /// <summary>
     /// Decodes a packet payload at the buffer's current position.
