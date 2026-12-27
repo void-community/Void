@@ -336,11 +336,9 @@ public static class WriteMinecraftBufferExtensions
     private static void WriteStringCore<TBuffer>(ref TBuffer buffer, ReadOnlySpan<char> value) where TBuffer : struct, IMinecraftBuffer<TBuffer>, allows ref struct
     {
         var byteCount = Encoding.UTF8.GetByteCount(value);
-        Span<byte> bytes = stackalloc byte[byteCount];
-        Encoding.UTF8.GetBytes(value, bytes);
 
         buffer.WriteVarInt(byteCount);
-        bytes.CopyTo(buffer.AccessWrite(byteCount));
+        Encoding.UTF8.GetBytes(value, buffer.AccessWrite(byteCount));
     }
 
     private static void WritePropertyCore<TBuffer>(ref TBuffer buffer, Property value) where TBuffer : struct, IMinecraftBuffer<TBuffer>, allows ref struct
