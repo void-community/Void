@@ -85,25 +85,8 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
             .Concat(GetVariablesPlugins())
             .Select(async variable =>
             {
-                if (Uri.TryCreate(variable, UriKind.Absolute, out var url))
+                if (Uri.TryCreate(variable, UriKind.Absolute, out var url) && !url.IsFile)
                 {
-                    if (url.IsFile)
-                    {
-                        var name = Path.GetFileName(url.LocalPath);
-                        logger.LogTrace("Found {Name} local plugin", name);
-
-                        try
-                        {
-                            await using var stream = File.OpenRead(url.LocalPath);
-                            return await LoadContainerAsync(name, stream, cancellationToken: cancellationToken);
-                        }
-                        catch (Exception exception)
-                        {
-                            logger.LogWarning("Local plugin {Name} couldn't be loaded: {Message}", name, exception.Message);
-                            return null;
-                        }
-                    }
-
                     var remoteName = url.LocalPath;
                     logger.LogTrace("Found {Name} remote plugin", remoteName);
 
@@ -127,23 +110,19 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
                     }
                 }
 
-                if (!Path.IsPathRooted(variable))
-                    variable = Path.Combine(runOptions.WorkingDirectory, variable);
+                // An absolute path parses as a URL too, but one that starts with two slashes would become a network path
+                var path = Path.Combine(runOptions.WorkingDirectory, url is null || Path.IsPathRooted(variable) ? variable : url.LocalPath);
 
-                if (File.Exists(variable))
-                {
-                    var name = Path.GetFileName(variable);
-                    logger.LogTrace("Found {Name} local plugin", name);
+                if (!Directory.Exists(path))
+                    return await LoadFilePluginTypesAsync(path, cancellationToken);
 
-                    await using var stream = File.OpenRead(variable);
-                    return await LoadContainerAsync(name, stream, cancellationToken: cancellationToken);
-                }
-                else if (Directory.Exists(variable))
+                try
                 {
-                    return await LoadDirectoryPluginTypesAsync(new DirectoryInfo(variable), cancellationToken);
+                    return await LoadDirectoryPluginTypesAsync(new DirectoryInfo(path), cancellationToken);
                 }
-                else
+                catch (Exception exception)
                 {
+                    logger.LogWarning("Plugins in {Path} couldn't be loaded: {Message}", path, exception.Message);
                     return null;
                 }
             })
@@ -518,6 +497,23 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         }
     }
 
+    private async ValueTask<IEnumerable<Type>> LoadFilePluginTypesAsync(string path, CancellationToken cancellationToken)
+    {
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
+        logger.LogTrace("Found {Name} local plugin", name);
+
+        try
+        {
+            await using var stream = File.OpenRead(path);
+            return await LoadContainerAsync(name, stream, cancellationToken: cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            logger.LogWarning("Local plugin {Name} couldn't be loaded: {Message}", name, exception.Message);
+            return [];
+        }
+    }
+
     private async ValueTask<IEnumerable<Type>> LoadContainerAsync(string name, Stream stream, bool ignoreEmpty = false, CancellationToken cancellationToken = default)
     {
         try
@@ -587,18 +583,12 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
 
     public async ValueTask<IEnumerable<Type>> LoadDirectoryPluginTypesAsync(DirectoryInfo directoryInfo, CancellationToken cancellationToken = default)
     {
-        return await directoryInfo
+        var plugins = await directoryInfo
             .GetFiles("*.dll")
-            .Select(fileInfo => fileInfo.FullName)
-            .Select(async fileName =>
-            {
-                logger.LogTrace("Found {Name} plugin", Path.GetFileName(fileName));
+            .Select(async fileInfo => await LoadFilePluginTypesAsync(fileInfo.FullName, cancellationToken))
+            .WhenAll();
 
-                await using var stream = File.OpenRead(fileName);
-                return await LoadContainerAsync(Path.GetFileName(fileName), stream, cancellationToken: cancellationToken);
-            })
-            .WhenAll()
-            .ContinueWith(task => task.Result.SelectMany(plugins => plugins), cancellationToken);
+        return plugins.SelectMany(types => types);
     }
 
     [Subscribe]
