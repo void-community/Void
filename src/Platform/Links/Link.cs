@@ -78,11 +78,6 @@ public class Link(IPlayer player, IServer server, INetworkChannel playerChannel,
         GC.SuppressFinalize(this);
     }
 
-    ~Link()
-    {
-        _onStoppingTask?.GetAwaiter().GetResult();
-    }
-
     protected async ValueTask DisposeServerboundAsync()
     {
         if (_playerToServerTaskDisposed)
