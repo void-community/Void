@@ -57,7 +57,9 @@ public class RedirectionService(Plugin plugin, IServerService servers, ICommandS
         if (result is ConnectionResult.NotConnected)
             return 1;
 
-        var currentServer = player.Link?.Server ?? throw new InvalidOperationException("Player is not linked to any server after successful redirection.");
+        // The link may already be gone, for example when the player left right after the move
+        if (player.Server is not { } currentServer)
+            return 1;
 
         if (previousServer == currentServer)
             return 0;
