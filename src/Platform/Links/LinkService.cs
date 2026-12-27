@@ -220,7 +220,7 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
         logger.LogTrace("Connecting {Player} player to a {Server} server", unwrappedPlayer, server);
 
         INetworkChannel serverChannel;
-        var activated = false;
+        var started = false;
 
         try
         {
@@ -271,10 +271,9 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
             using (await _lock.LockAsync(cancellationToken))
                 _activeLinks.Add(link);
 
-            activated = true;
-
             await events.ThrowAsync(new LinkStartedEvent(link, unwrappedPlayer, firstConnection, anonymous), cancellationToken);
             await link.StartAsync(cancellationToken);
+            started = true;
 
             return ConnectionResult.Connected;
         }
@@ -297,16 +296,12 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
         }
         finally
         {
-            // A join that never became a link leaves its server connection behind otherwise.
-            if (!activated)
-                serverChannel.Close();
-
-            if (link is not null)
+            // A link that never started doesn't stop either, so nothing else closes its server connection and takes it off the lists
+            if (!started)
             {
-                if (!_activeLinks.Snapshot.Contains(link))
-                {
-                    _weakLinks.RemoveAll(weakLink => weakLink == link);
-                }
+                serverChannel.Close();
+                _activeLinks.RemoveAll(activeLink => activeLink == link);
+                _weakLinks.RemoveAll(weakLink => weakLink == link);
             }
         }
     }

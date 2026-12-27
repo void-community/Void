@@ -49,6 +49,21 @@ public class LinkServiceTests
         Assert.Equal(2, test.ServerConnections);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnlyALinkThatStartsKeepsItsServerConnection(bool isListenerFailing)
+    {
+        var test = new Proxy(closingAuthentications: 0) { IsLinkStartedListenerFailing = isListenerFailing };
+
+        var result = await test.Links.ConnectAsync(test.Player, test.Server, TestContext.Current.CancellationToken);
+
+        Assert.Equal(isListenerFailing ? ConnectionResult.NotConnected : ConnectionResult.Connected, result);
+        Assert.Equal(!isListenerFailing, test.Links.HasLink(test.Player));
+        Assert.Equal(!isListenerFailing, test.Links.TryGetWeakLink(test.Player, out _));
+        Assert.Equal(isListenerFailing, test.IsServerConnectionClosed);
+    }
+
     [Fact]
     public async Task ProtocolThatLoadsWhileAPlayerConnectsLeavesThePlayerItsHandshake()
     {
@@ -156,12 +171,17 @@ public class LinkServiceTests
                 else
                     return null;
 
-                return ValueTask.FromResult(StandIn.Create<INetworkChannel>((_, _) => null));
+                return ValueTask.FromResult(StandIn.Create<INetworkChannel>((channelMethod, _) =>
+                {
+                    IsServerConnectionClosed |= channelMethod.Name is nameof(INetworkChannel.Close);
+                    return null;
+                }));
             });
 
             var events = StandIn.Create<IEventService>((_, arguments) => arguments[0] switch
             {
                 CreateLinkEvent => ValueTask.FromResult<ILink?>(StandIn.Create<ILink>((linkMethod, _) => linkMethod.Name is "get_Player" ? Player : null)),
+                LinkStartedEvent when IsLinkStartedListenerFailing => throw new InvalidOperationException(),
                 AuthenticationStartingEvent => ValueTask.FromResult(AuthenticationSide.Server),
                 AuthenticationStartedEvent => ++_authentications <= closingAuthentications
                     ? ValueTask.FromException<AuthenticationResult?>(new StreamClosedException())
@@ -200,6 +220,10 @@ public class LinkServiceTests
         public IPlayer Player { get; }
 
         public IServer Server { get; } = StandIn.Create<IServer>((method, _) => method.Name is "get_Name" ? "args-server-1" : null);
+
+        public bool IsLinkStartedListenerFailing { get; init; }
+
+        public bool IsServerConnectionClosed { get; private set; }
 
         public int ServerConnections { get; private set; }
 
