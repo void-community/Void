@@ -30,8 +30,8 @@ public interface ISettings
     public int CompressionThreshold { get; }
 
     /// <summary>
-    /// Gets the maximum time in milliseconds the proxy waits for plugins to finish graceful kick
-    /// handling before force-disconnecting the player.
+    /// Gets the maximum time in milliseconds the proxy waits for a kicked player to leave before it
+    /// closes the player's connection.
     /// Defaults to <c>10000</c> ms (10 seconds).
     /// </summary>
     public int KickTimeout { get; }

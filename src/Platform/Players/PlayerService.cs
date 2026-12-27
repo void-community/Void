@@ -1,5 +1,4 @@
 ﻿using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.Net.Sockets;
 using Nito.AsyncEx;
 using Void.Proxy.Api.Events;
@@ -132,39 +131,12 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
         {
             var kicked = await events.ThrowWithResultAsync(playerKickEvent, cancellationToken);
 
-            // Only a live link notices the player leaving, so a player that is still joining a server is read here until it leaves
-            var linked = links.TryGetLink(player, out var playingLink) && playingLink.IsAlive;
-            logger.LogTrace("Kick of {Player} handled: {Kicked}, through a live link: {Linked}", player, kicked, linked);
+            logger.LogTrace("Kick of {Player} handled: {Kicked}", player, kicked);
 
-            if (kicked && linked && playingLink is not null)
-            {
-                var timestamp = Stopwatch.GetTimestamp();
-
-                // A link can stop in the meantime, as all links do when the proxy stops. It then no longer reads what the player sent, and that
-                // unread data would keep the channel alive. So also stop waiting when the link is no longer alive.
-                while (channel.IsAlive && playingLink.IsAlive)
-                {
-                    if (Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds > settings.KickTimeout)
-                        break;
-
-                    if (cancellationToken.IsCancellationRequested)
-                        break;
-
-                    await Task.Delay(100, cancellationToken);
-                }
-
-                if (!channel.IsAlive)
-                    logger.LogTrace("Player {Player} left {Elapsed}ms after its kick", player, (int)Stopwatch.GetElapsedTime(timestamp).TotalMilliseconds);
-                else if (playingLink.IsAlive)
-                    logger.LogWarning("Plugins didn't handle graceful {Player} player kick in {Timeout}ms", player, settings.KickTimeout);
-                else
-                    linked = false;
-            }
-
-            channel.TryResume();
             await channel.FlushAsync(cancellationToken);
 
-            if (kicked && !linked)
+            // The link stays paused, so a message that begins to arrive from now on reaches neither a plugin nor the server
+            if (kicked)
                 await ReadUntilLeftAsync(player, cancellationToken);
         }
         catch (StreamException)
@@ -173,16 +145,23 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
         }
         finally
         {
-            // The player is closed below. A link that stops from now on finds the player gone.
-            if (kicking)
-                _kicking.TryRemove(KeyValuePair.Create(player, (byte)0));
-
             channel.Close();
             player.Client.Close();
 
-            // A live link announces the disconnect when it stops. A link that was stopped for a server switch can still be listed.
-            if (!links.TryGetLink(player, out var link) || !link.IsAlive)
-                await DisconnectAsync(player, cancellationToken);
+            // The link goes on reading, and finds the player gone
+            channel.TryResume();
+
+            // Not left to the link, because a plugin that kicks its players before it unloads waits only for the kick. The player has left, even
+            // if the kick is canceled, such as with the link of the event that it comes from.
+            try
+            {
+                await DisconnectAsync(player, CancellationToken.None);
+            }
+            finally
+            {
+                if (kicking)
+                    _kicking.TryRemove(KeyValuePair.Create(player, (byte)0));
+            }
         }
 
         logger.LogTrace("Player {Player} kicked", player);
@@ -197,6 +176,10 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
         if (@event.Reason is LinkStopReason.Requested && @event.Player.Client.Connected)
             return;
 
+        // The player is being kicked. The kick disconnects it once it has left.
+        if (_kicking.ContainsKey(@event.Player.Unwrap()))
+            return;
+
         var isPlayerAlive = @event.Reason is not LinkStopReason.PlayerDisconnected && @event.Link.PlayerChannel.IsAlive;
 
         if (!isPlayerAlive)
@@ -204,10 +187,6 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
             await DisconnectAsync(@event.Player, cancellationToken);
             return;
         }
-
-        // The player is being kicked. The kick disconnects it once it has left the server.
-        if (_kicking.ContainsKey(@event.Player.Unwrap()))
-            return;
 
         logger.LogTrace("Reconnecting player {Player} after link {Link} stopped due to {Reason}", @event.Player, @event.Link, @event.Reason);
 

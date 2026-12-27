@@ -73,8 +73,10 @@ public class PlayerServiceDisconnectTests
         Assert.Empty(test.Kicks);
     }
 
-    [Fact]
-    public async Task KickedPlayerThatIsStillJoiningIsReadUntilItLeaves()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task KickedPlayerIsReadUntilItLeaves(bool linked)
     {
         // Closing a connection the player still sends to resets it, which the player may show instead of the reason it was kicked for.
         var cancellationToken = TestContext.Current.CancellationToken;
@@ -86,6 +88,7 @@ public class PlayerServiceDisconnectTests
 
         var test = await Proxy.JoinAsync(client: await listener.AcceptTcpClientAsync(cancellationToken));
         test.KickTimeout = 10_000;
+        test.Link = linked ? StandIn.Create<ILink>((method, _) => method.Name is "get_IsAlive" ? true : null) : null;
 
         var kick = test.Service.KickPlayerAsync(test.Player, "Server is full", cancellationToken).AsTask();
         await game.GetStream().WriteAsync(new byte[64], cancellationToken);
@@ -95,6 +98,63 @@ public class PlayerServiceDisconnectTests
 
         game.Close();
         await kick.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+
+        // The link only goes on when the player is closed, so it passes on no message that begins to arrive after the kick
+        Assert.Equal(["TryPause", "FlushAsync", "Close", "TryResume"], test.ChannelCalls);
+
+        Assert.Same(test.Player, Assert.Single(test.Disconnections).Player);
+    }
+
+    [Fact]
+    public async Task KickWaitsForThePluginsThatHandleTheDisconnect()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var test = await Proxy.JoinAsync();
+        var handled = new TaskCompletionSource();
+        test.DisconnectHandling = handled.Task;
+
+        // The kick comes from an event of the link, so its token ends with the link
+        using var link = new CancellationTokenSource();
+        var linkStopped = Task.CompletedTask;
+        test.Resumed = () => linkStopped = StopLinkAsync();
+
+        var kick = test.Service.KickPlayerAsync(test.Player, "Server is full", link.Token).AsTask();
+        await Task.Delay(TimeSpan.FromMilliseconds(200), cancellationToken);
+
+        Assert.False(kick.IsCompleted);
+        Assert.True(link.IsCancellationRequested);
+
+        handled.SetResult();
+        await kick.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        await linkStopped.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+
+        Assert.Same(test.Player, Assert.Single(test.Disconnections).Player);
+
+        async Task StopLinkAsync()
+        {
+            await link.CancelAsync();
+            await test.Service.OnLinkStopped(test.LinkStopped(LinkStopReason.PlayerDisconnected), cancellationToken);
+        }
+    }
+
+    [Theory]
+    [InlineData(true, 100)]
+    [InlineData(false, 10_000)]
+    public async Task KickedPlayerThatStaysIsDisconnected(bool told, int kickTimeout)
+    {
+        // The player gets the KickTimeout to leave. Without a reason to read, it is closed at once.
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+
+        using var game = new TcpClient();
+        await game.ConnectAsync((IPEndPoint)listener.LocalEndpoint, cancellationToken);
+
+        var test = await Proxy.JoinAsync(client: await listener.AcceptTcpClientAsync(cancellationToken));
+        test.KickTimeout = kickTimeout;
+        test.KickHandled = told;
+
+        await test.Service.KickPlayerAsync(test.Player, "Server is full", cancellationToken).AsTask().WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
 
         Assert.Same(test.Player, Assert.Single(test.Disconnections).Player);
     }
@@ -216,9 +276,18 @@ public class PlayerServiceDisconnectTests
             );
 
             var links = StandIn.Create<ILinkService>(
-                (method, arguments) => method.Name is "ConnectAnywhereAsync"
-                    ? arguments.Length is 2 ? FirstConnection() : Reconnect()
-                    : null
+                (method, arguments) =>
+                {
+                    if (method.Name is "TryGetLink")
+                        arguments[1] = Link;
+
+                    return method.Name switch
+                    {
+                        "TryGetLink" => Link is not null,
+                        "ConnectAnywhereAsync" => arguments.Length is 2 ? FirstConnection() : Reconnect(),
+                        _ => null
+                    };
+                }
             );
 
             var events = StandIn.Create<IEventService>(
@@ -229,9 +298,11 @@ public class PlayerServiceDisconnectTests
                         case PlayerConnectingEvent:
                             return Activator.CreateInstance(method.ReturnType, Player);
                         case PlayerKickEvent kick:
-                            // The player is told why it was kicked
                             _events.Add(kick);
-                            return ValueTask.FromResult(true);
+                            return ValueTask.FromResult(KickHandled);
+                        case PlayerDisconnectedEvent disconnected when arguments[1] is CancellationToken token:
+                            _events.Add(disconnected);
+                            return new ValueTask(DisconnectHandling.WaitAsync(token));
                         default:
                             _events.Add(arguments[0]!);
                             return null;
@@ -256,7 +327,19 @@ public class PlayerServiceDisconnectTests
 
         public Task ScopeDisposal { get; set; } = Task.CompletedTask;
 
+        /// <summary>Gets or sets whether a plugin told the player why it was kicked.</summary>
+        public bool KickHandled { get; set; } = true;
+
         public bool ChannelAlive { get; set; } = true;
+
+        public ILink? Link { get; set; }
+
+        public List<string> ChannelCalls { get; } = [];
+
+        public Action? Resumed { get; set; }
+
+        /// <summary>Gets or sets what plugins do when a player has left.</summary>
+        public Task DisconnectHandling { get; set; } = Task.CompletedTask;
 
         public Func<ValueTask<ConnectionResult>> FirstConnection { get; set; } = () => ValueTask.FromResult(ConnectionResult.Connected);
 
@@ -300,6 +383,12 @@ public class PlayerServiceDisconnectTests
                 {
                     if (method.Name is "Close")
                         ChannelAlive = false;
+
+                    if (!method.IsSpecialName)
+                        ChannelCalls.Add(method.Name);
+
+                    if (method.Name is "TryResume")
+                        Resumed?.Invoke();
 
                     return method.Name is "get_IsAlive" ? ChannelAlive : null;
                 }
