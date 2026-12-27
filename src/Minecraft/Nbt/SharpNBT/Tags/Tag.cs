@@ -218,9 +218,9 @@ public abstract class Tag : IEquatable<Tag>, ICloneable
     {
         get
         {
-            if (string.IsNullOrEmpty(Name))
+            if (Name is null)
                 return string.Empty;
-            return Name.All(c => c.IsValidUnquoted()) ? Name : Quote(Name);
+            return Name.Length > 0 && Name.All(c => c.IsValidUnquoted()) ? Name : Quote(Name);
         }
     }
 
