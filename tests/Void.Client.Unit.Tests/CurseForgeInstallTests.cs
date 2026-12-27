@@ -73,6 +73,18 @@ public sealed class CurseForgeInstallTests : IDisposable
     }
 
     [Fact]
+    public async Task ReportsOfTheModpackAuthorAreNotInstalled()
+    {
+        string[] reports = ["logs/latest.log", "logs/2023-05-01-1.log.gz", "debug/disconnect-2023-05-01_12.00.00-client.txt", "crash-reports/crash-2023-05-01_12.00.00-client.txt"];
+        Modpack modpack = new("pack-c", 1003, 2003, [Shared], reports.Append("config/logs/c.toml").ToDictionary(static path => path, static path => path));
+
+        await PrepareAsync(new FakeCurseForge([modpack]), modpack);
+
+        Assert.All(reports, path => Assert.False(File.Exists(Path.Join(_directory, path))));
+        Assert.True(File.Exists(Path.Join(_directory, "config", "logs", "c.toml")));
+    }
+
+    [Fact]
     public async Task RetryKeepsWhatTheFailedInstallDownloaded()
     {
         FakeCurseForge curseForge = new([A, B]);

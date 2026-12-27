@@ -156,6 +156,10 @@ internal sealed partial class GameRuntime
             if (!targetWithinMinecraftDirectory)
                 throw new InvalidDataException(message: $"Modpack override escapes the Minecraft directory: {entry.FullName}");
 
+            // What the game wrote for the modpack's author would look like what it writes here.
+            if (relativePath.Split(separator: '/')[0] is "logs" or "debug" or "crash-reports")
+                continue;
+
             overrides.Add(new ModpackOverride(entry, relativePath, targetPath));
         }
 
