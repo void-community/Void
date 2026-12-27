@@ -142,7 +142,7 @@ public static class StringNbt
             if (escape)
             {
                 escape = false;
-                sb.Append(scanner.Current);
+                sb.Append(ParseEscapeSequence(ref scanner));
                 continue;
             }
 
@@ -154,7 +154,6 @@ public static class StringNbt
 
             if (scanner.Current == '\\')
             {
-                // TODO: Control characters like \r \n, \t, etc.
                 escape = true;
                 continue;
             }
@@ -165,6 +164,35 @@ public static class StringNbt
         if (!closed)
             scanner.SyntaxError("Improperly terminated string.");
         return sb.ToString();
+    }
+
+    // Games since 1.21.5 read these. 1.12 to 1.21.4 refuse all but quotes and backslashes, and older ones keep the backslash.
+    private static string ParseEscapeSequence(ref Scanner scanner)
+    {
+        return scanner.Current switch
+        {
+            'n' => "\n",
+            'r' => "\r",
+            't' => "\t",
+            'b' => "\b",
+            'f' => "\f",
+            's' => " ",
+            'x' => ParseCodePoint(ref scanner, 2),
+            'u' => ParseCodePoint(ref scanner, 4),
+            'U' => ParseCodePoint(ref scanner, 8),
+            var character => character.ToString()
+        };
+    }
+
+    private static string ParseCodePoint(ref Scanner scanner, int length)
+    {
+        var digits = scanner.Source[(scanner.Position + 1)..];
+
+        if (digits.Length < length || !int.TryParse(digits[..length], NumberStyles.AllowHexSpecifier, NumberFormatInfo.InvariantInfo, out var codePoint) || codePoint is < 0 or > 0x10FFFF)
+            throw scanner.SyntaxError($"Expected {length} hexadecimal digits of a character.");
+
+        scanner.Position += length;
+        return codePoint <= char.MaxValue ? ((char)codePoint).ToString() : char.ConvertFromUtf32(codePoint);
     }
 
     private static string ParseUnquotedString(ref Scanner scanner)
