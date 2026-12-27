@@ -32,7 +32,8 @@ public class CommandService(ILogger<ICommandService> logger, IEventService event
 
     public async ValueTask<CommandExecutionResult> ExecuteAsync(ICommandSource source, string command, Side origin, CancellationToken cancellationToken = default)
     {
-        if (command.StartsWith('/'))
+        // A player's command comes without the slash the player typed. Another one is part of its name, such as in //wand.
+        if (origin is Side.Proxy && command.StartsWith('/'))
             command = command[1..];
 
         try

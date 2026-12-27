@@ -14,6 +14,9 @@ using Void.Minecraft.Commands.Brigadier.Extensions;
 using Void.Minecraft.Commands.Brigadier.Suggestion;
 using Void.Minecraft.Commands.Brigadier.Tree.Nodes;
 using Void.Proxy.Api.Commands;
+using Void.Proxy.Api.Network;
+using Void.Proxy.Api.Players;
+using Void.Proxy.Api.Players.Contexts;
 using Void.Proxy.Commands;
 using Void.Proxy.Events;
 using Xunit;
@@ -74,6 +77,28 @@ public class CommandServiceTests
         await commands.ExecuteAsync(new CommandSource(), "fail", TestContext.Current.CancellationToken);
 
         Assert.Equal(level, await logger.FirstLevel.Task.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData("server", Side.Client, CommandExecutionResult.Executed)]
+    [InlineData("/server", Side.Client, CommandExecutionResult.Forwarded)] // The player typed //server, which is a command of its server
+    [InlineData("/wand", Side.Client, CommandExecutionResult.Executed)] // The player typed //wand
+    [InlineData("/server", Side.Server, CommandExecutionResult.Forwarded)]
+    [InlineData("server", Side.Proxy, CommandExecutionResult.Executed)]
+    [InlineData("/server", Side.Proxy, CommandExecutionResult.Executed)]
+    [InlineData("//wand", Side.Proxy, CommandExecutionResult.Executed)]
+    [InlineData("/wand", Side.Proxy, CommandExecutionResult.Forwarded)] // The same as "wand", which is not a command of the proxy
+    public async Task CommandThatStartsWithASlashIsAnotherOneUnlessTheProxyRunsIt(string command, Side origin, CommandExecutionResult expected)
+    {
+        var commands = new CommandService(NullLogger<ICommandService>.Instance, new EventService(NullLogger<EventService>.Instance, new Container()), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
+        var services = StandIn.Create<IServiceProvider>((_, _) => NullLoggerFactory.Instance);
+        var context = StandIn.Create<IPlayerContext>((_, _) => services);
+        var player = StandIn.Create<IPlayer>((_, _) => context);
+
+        commands.Register(builder => builder.Literal("server").Executes(_ => 0));
+        commands.Register(builder => builder.Literal("/wand").Executes(_ => 0));
+
+        Assert.Equal(expected, await commands.ExecuteAsync(player, command, origin, TestContext.Current.CancellationToken));
     }
 
     [Fact]
