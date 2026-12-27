@@ -1,9 +1,13 @@
-﻿using Microsoft.Extensions.Logging;
+﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Void.Minecraft.Components.Text;
 using Void.Minecraft.Links.Extensions;
 using Void.Minecraft.Network;
 using Void.Minecraft.Network.Channels.Extensions;
 using Void.Minecraft.Players.Extensions;
+using Void.Proxy.Api.Events;
+using Void.Proxy.Api.Events.Network;
+using Void.Proxy.Api.Events.Player;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Players;
@@ -16,8 +20,27 @@ using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Clientbo
 
 namespace Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Lifecycle;
 
+#pragma warning disable CS9107 // Parameter is captured into the state of the enclosing type and its value is also passed to the base constructor. The value might be captured by the base class as well.
 public class LifecycleService(ILogger<LifecycleService> logger, IEventService events, IPlayerService players) : AbstractLifecycleService(logger, events, players)
+#pragma warning restore CS9107 // Parameter is captured into the state of the enclosing type and its value is also passed to the base constructor. The value might be captured by the base class as well.
 {
+    // Since 1.20.2 the server's Join Game, with which the player starts to play, comes only after the link has started
+    [Subscribe]
+    public async ValueTask OnMessageSent(MessageSentEvent @event, CancellationToken cancellationToken)
+    {
+        if (@event.Message is not JoinGamePacket)
+            return;
+
+        if (!@event.Player.IsMinecraft)
+            return;
+
+        if (!IsSupportedVersion(@event.Player.ProtocolVersion))
+            return;
+
+        var join = @event.Player.Context.Services.GetRequiredService<JoinService>();
+        await events.ThrowAsync(new PlayerJoinedServerEvent(@event.Player, @event.Link.Server, @event.Link, join.IsRedirected), cancellationToken);
+    }
+
     protected override async ValueTask EnableCompressionAsync(ILink link, CancellationToken cancellationToken)
     {
         await link.SendPacketAsync(new SetCompressionPacket { Threshold = 256 }, cancellationToken);

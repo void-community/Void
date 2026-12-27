@@ -47,6 +47,7 @@ public class Plugin(IDependencyService dependencies) : IProtocolPlugin
             services.AddSingleton<CommandService>();
             services.AddSingleton<BundleService>();
             services.AddSingleton<LifecycleService>();
+            services.AddScoped<JoinService>();
 
             // Each protocol plugin registers the services its players need, which another may not be loaded to register
             services.AddScoped<IChannelBuilderService, SimpleMinecraftChannelBuilderService>();
