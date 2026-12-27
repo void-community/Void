@@ -79,26 +79,6 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
     }
 
     [Subscribe]
-    public async ValueTask OnMessageSent(MessageSentEvent @event, CancellationToken cancellationToken)
-    {
-        if (!@event.Player.IsMinecraft)
-            return;
-
-        if (!IsSupportedVersion(@event.Player.ProtocolVersion))
-            return;
-
-        // Players older than 1.20.2 get their Join Game while they join, and start to play when the link starts
-        if (@event.Player.ProtocolVersion < ProtocolVersion.MINECRAFT_1_20_2)
-            return;
-
-        // The game has no world of the server until its Join Game, so the player starts to play there only once that reaches it
-        if (@event.Message is not JoinGamePacket)
-            return;
-
-        await events.ThrowAsync(new PlayerJoinedServerEvent(@event.Link.Player, @event.Link.Server, @event.Link, IsRedirected: false), cancellationToken);
-    }
-
-    [Subscribe]
     public async ValueTask OnLinkStarted(LinkStartedEvent @event, CancellationToken cancellationToken)
     {
         if (!@event.Player.IsMinecraft)
@@ -107,6 +87,7 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
         if (!IsSupportedVersion(@event.Player.ProtocolVersion))
             return;
 
+        // Newer players start to play later, with the server's Join Game
         if (@event.Player.ProtocolVersion >= ProtocolVersion.MINECRAFT_1_20_2)
             return;
 
