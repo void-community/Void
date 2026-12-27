@@ -15,6 +15,7 @@ using Void.Minecraft.Network.Messages.Packets;
 using Void.Minecraft.Network.Registries.PacketId;
 using Void.Minecraft.Network.Registries.PacketId.Extensions;
 using Void.Minecraft.Players;
+using Void.Proxy.Api.Commands;
 using Void.Proxy.Api.Console;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Authentication;
@@ -41,6 +42,7 @@ using Void.Proxy.Plugins.Dependencies;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Authentication;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Channels;
+using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Commands;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Compression;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Lifecycle;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Clientbound;
@@ -168,6 +170,21 @@ public class ServerReconfigurationTests
         Assert.IsType<PluginPacket>(Assert.Single(listener.PluginPackets));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PlayerGetsSuggestionsOnlyWhileItCanReadThem(bool isTold)
+    {
+        var connection = await Connection.CreatePlayingAsync(ProtocolVersion.Latest);
+
+        if (isTold)
+            await connection.ForwardAsync(new StartConfigurationPacket());
+
+        // The server doesn't know the proxy's commands, so it never gets the request
+        Assert.True(await connection.ReceiveAsync(new CommandSuggestionsRequestPacket { TransactionId = 1, Command = "/serv" }));
+        Assert.Equal(isTold ? 0 : 1, connection.SentToPlayer.Count(message => message is CommandSuggestionsResponsePacket));
+    }
+
     [Fact]
     public async Task KickBeforeTheAnswerSendsItsReasonInConfiguration()
     {
@@ -177,6 +194,13 @@ public class ServerReconfigurationTests
         Assert.True(await connection.KickAsync());
         Assert.IsType<NbtDisconnectPacket>(Assert.Single(connection.SentToPlayer));
         Assert.Equal(Phase.Configuration, connection.Phases.ToPlayer);
+    }
+
+    private record Suggestion : ICommandSuggestion
+    {
+        public int Start => 0;
+        public string Text => "server";
+        public string? Tooltip => null;
     }
 
     private class PluginListener : IEventListener
@@ -235,7 +259,8 @@ public class ServerReconfigurationTests
                 new RegistryService(NullLogger<RegistryService>.Instance, plugin, players, StandIn.Create<ILinkService>((_, _) => false), _events),
                 new ChannelService(),
                 new AuthenticationService(NullLogger<AuthenticationService>.Instance, _events, players, StandIn.Create<IServerService>((_, _) => null), StandIn.Create<IConsoleService>((_, _) => null), dependencies, new CompressionService(NullLogger<CompressionService>.Instance)),
-                new LifecycleService(NullLogger<LifecycleService>.Instance, _events, players));
+                new LifecycleService(NullLogger<LifecycleService>.Instance, _events, players),
+                new CommandService(NullLogger<CommandService>.Instance, _events, StandIn.Create<ICommandService>((_, _) => ValueTask.FromResult<IEnumerable<ICommandSuggestion>>([new Suggestion()]))));
 
             var services = StandIn.Create<IServiceProvider>((_, arguments) => arguments[0] as Type switch
             {
