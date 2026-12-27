@@ -16,7 +16,7 @@ public interface ICommandService
     /// Executes a command on behalf of the specified <paramref name="source" />.
     /// </summary>
     /// <param name="source">The initiator of the command.</param>
-    /// <param name="command">The command string to execute.</param>
+    /// <param name="command">The command to execute. It can start with a slash, which is not part of the command's name.</param>
     /// <param name="cancellationToken">Token used to cancel the execution.</param>
     /// <returns>A result describing the outcome of the command execution.</returns>
     public ValueTask<CommandExecutionResult> ExecuteAsync(ICommandSource source, string command, CancellationToken cancellationToken = default);
@@ -25,7 +25,10 @@ public interface ICommandService
     /// Executes a command that originated from the specified <paramref name="origin" />.
     /// </summary>
     /// <param name="source">The initiator of the command.</param>
-    /// <param name="command">The command string to execute.</param>
+    /// <param name="command">
+    /// The command to execute. From <see cref="Side.Proxy" /> it can start with a slash, which is not part of the command's name. From other sides
+    /// it comes without the slash that the player typed, so a slash at its start is part of the name, such as for <c>//wand</c>.
+    /// </param>
     /// <param name="origin">The side from which the command originated.</param>
     /// <param name="cancellationToken">Token used to cancel the execution.</param>
     /// <returns>A result describing the outcome of the command execution.</returns>
