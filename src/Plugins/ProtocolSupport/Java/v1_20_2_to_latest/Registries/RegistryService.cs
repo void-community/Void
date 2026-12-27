@@ -99,6 +99,7 @@ public class RegistryService(ILogger<RegistryService> logger, Plugin plugin, IPl
 
         switch (@event.Message)
         {
+            case AcknowledgeConfigurationPacket:
             case LoginAcknowledgedPacket:
                 await @event.Player.SetPhaseAsync(@event.Link, Side.Server, Phase.Configuration, @event.Link.ServerChannel, cancellationToken);
                 break;
