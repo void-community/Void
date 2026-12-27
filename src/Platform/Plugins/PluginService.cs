@@ -24,12 +24,11 @@ using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Extensions;
 using Void.Proxy.Plugins.Containers;
 using Void.Proxy.Plugins.Context;
-using Void.Proxy.Plugins.Dependencies;
 using Void.Proxy.Plugins.Retention;
 
 namespace Void.Proxy.Plugins;
 
-public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions, IEventService events, IDependencyService dependencies, IConsoleService consoleService, ICommandService commands, HttpClient httpClient) : IPluginService, IEventListener
+public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions, IEventService events, IDependencyService dependencies, IConsoleService consoleService, ICommandService commands, HttpClient httpClient, CopyOnWriteCollection<WeakPluginContainer> containers) : IPluginService, IEventListener
 {
     public const string DefaultPluginsPath = "plugins";
 
@@ -46,7 +45,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
         ?? throw new InvalidOperationException("The JSON serializer has no hot reload handler to drop the types of unloaded plugins with");
 
     // Plugins load concurrently while their dependencies resolve from other containers, so readers work on snapshots instead of locks.
-    private readonly CopyOnWriteCollection<WeakPluginContainer> _containers = new();
+    private readonly CopyOnWriteCollection<WeakPluginContainer> _containers = containers;
     private readonly TimeSpan _gcRate = TimeSpan.FromMilliseconds(500);
 
     private readonly AsyncLock _lock = new();
@@ -544,8 +543,7 @@ public class PluginService(ILogger<PluginService> logger, IRunOptions runOptions
     {
         logger.LogTrace("Loading {Name} plugins", name);
 
-        var resolver = await dependencies.CreateInstanceAsync<ManagedResolver>(cancellationToken, _containers);
-        var context = await dependencies.CreateInstanceAsync<PluginAssemblyLoadContext>(cancellationToken, resolver, name, stream);
+        var context = await dependencies.CreateInstanceAsync<PluginAssemblyLoadContext>(cancellationToken, name, stream);
         var plugins = GetPlugins(context.PluginAssembly ?? throw new InvalidOperationException($"Plugin context {name} unloaded as it loaded"));
 
         if (plugins.Count is 0)
