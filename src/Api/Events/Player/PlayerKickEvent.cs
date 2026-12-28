@@ -13,7 +13,7 @@ public record PlayerKickEvent(IPlayer Player, string? Text = null) : IScopedEven
     /// Gets or sets the disconnect message, which listeners can replace before the player is disconnected.
     /// </summary>
     /// <value>The disconnect message, or <see langword="null" /> to use the implementation's default message.</value>
-    public string? Text { get; set; } = Text;
+    public virtual string? Text { get; set; } = Text;
 
     /// <summary>
     ///     <see langword="true" /> if kick was made; otherwise, <see langword="false" />.
