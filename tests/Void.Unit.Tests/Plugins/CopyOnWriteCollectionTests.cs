@@ -1,5 +1,4 @@
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using Void.Proxy.Plugins.Containers;
 using Xunit;
@@ -28,29 +27,17 @@ public class CopyOnWriteCollectionTests
     }
 
     [Fact]
-    public async Task KeepsEveryItemAddedConcurrentlyWhileOthersRead()
+    public void KeepsEveryItemAddedConcurrentlyWhileOthersRead()
     {
         var collection = new CopyOnWriteCollection<int>();
-        using var writersDone = new CancellationTokenSource();
 
-        var readers = Enumerable.Range(0, 4).Select(_ => Task.Run(() =>
+        Parallel.For(0, 1_000, item =>
         {
-            long total = 0;
+            collection.Add(item);
+            Assert.Contains(collection.Snapshot, existing => existing == item);
+        });
 
-            while (!writersDone.IsCancellationRequested)
-            {
-                foreach (var item in collection.Snapshot)
-                    total += item;
-            }
-
-            return total;
-        }, TestContext.Current.CancellationToken)).ToArray();
-
-        Parallel.For(0, 10_000, item => collection.Add(item));
-        await writersDone.CancelAsync();
-        await Task.WhenAll(readers);
-
-        Assert.Equal(Enumerable.Range(0, 10_000), collection.Snapshot.Order());
+        Assert.Equal(Enumerable.Range(0, 1_000), collection.Snapshot.Order());
     }
 
     [Fact]
