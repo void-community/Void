@@ -13,5 +13,10 @@ public enum ConnectionResult
     /// <summary>
     /// A server link was established.
     /// </summary>
-    Connected
+    Connected,
+
+    /// <summary>
+    /// Nothing was done, because the player is still joining a server.
+    /// </summary>
+    StillJoining
 }

@@ -54,7 +54,7 @@ public class RedirectionService(Plugin plugin, IServerService servers, ICommandS
 
         var result = await links.ConnectAsync(player, targetServer, cancellationToken);
 
-        if (result is ConnectionResult.NotConnected)
+        if (result is not ConnectionResult.Connected)
             return 1;
 
         var currentServer = player.Link?.Server ?? throw new InvalidOperationException("Player is not linked to any server after successful redirection.");

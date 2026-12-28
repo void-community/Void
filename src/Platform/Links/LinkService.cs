@@ -23,6 +23,7 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
     private readonly CopyOnWriteCollection<ILink> _activeLinks = new();
     private readonly AsyncLock _lock = new();
     private readonly CopyOnWriteCollection<ILink> _weakLinks = new();
+    private readonly CopyOnWriteCollection<IPlayer> _movingPlayers = new();
 
     public IReadOnlyList<ILink> All => _activeLinks.Snapshot;
 
@@ -31,7 +32,7 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
         cancellationToken.ThrowIfCancellationRequested();
 
         // The caller's token can be the one of the player's link, which the move stops. So from here on only a stopping proxy ends the move.
-        return await ConnectOrKickAsync(player, server, firstConnection: player.Server is null, anonymous: false, hostApplicationLifetime.ApplicationStopping);
+        return await MoveAsync(player, token => ConnectOrKickAsync(player, server, firstConnection: player.Server is null, anonymous: false, token), hostApplicationLifetime.ApplicationStopping);
     }
 
     public async ValueTask<ConnectionResult> ConnectAnywhereAsync(IPlayer player, CancellationToken cancellationToken = default)
@@ -58,7 +59,7 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
         var anonymous = false;
 
         if (!firstConnection)
-            return await ConnectAnyAsync(player, ignoredServers, anonymous, cancellationToken);
+            return await MoveAsync(player, token => ConnectAnyAsync(player, ignoredServers, anonymous, token), cancellationToken);
 
         await player.BuildChannelAsync(channelBuilder, cancellationToken);
 
@@ -70,9 +71,9 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
         // A plugin may already have connected the player while it handled these events
         firstConnection = player.Server is null;
 
-        return selectedServer is null
-            ? await ConnectAnyAsync(player, ignoredServers, anonymous, cancellationToken)
-            : await ConnectCoreAsync(player, selectedServer, firstConnection, anonymous, cancellationToken);
+        return await MoveAsync(player, token => selectedServer is null
+            ? ConnectAnyAsync(player, ignoredServers, anonymous, token)
+            : ConnectCoreAsync(player, selectedServer, firstConnection, anonymous, token), cancellationToken);
 
         async ValueTask<ConnectionResult> ConnectAnyAsync(IPlayer player, IEnumerable<IServer> ignoredServers, bool anonymous, CancellationToken cancellationToken)
         {
@@ -155,6 +156,31 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
         }
 
         logger.LogTrace("Stopped forwarding {Link} traffic", @event.Link);
+    }
+
+    // Two moves would read the player's connection at once, for example when the player types the command for it twice
+    private async ValueTask<ConnectionResult> MoveAsync(IPlayer player, Func<CancellationToken, ValueTask<ConnectionResult>> moveAsync, CancellationToken cancellationToken)
+    {
+        player = player.Unwrap();
+
+        if (!_movingPlayers.TryAdd(player, static (moving, added) => moving == added))
+        {
+            logger.LogInformation("Player {Player} isn't moved because it is still joining a server", player);
+            return ConnectionResult.StillJoining;
+        }
+
+        var result = ConnectionResult.NotConnected;
+
+        try
+        {
+            return result = await moveAsync(cancellationToken);
+        }
+        finally
+        {
+            // A move that connected the player ended as the link started, and the player may already be on its next move
+            if (result is not ConnectionResult.Connected)
+                _movingPlayers.RemoveAll(moving => moving == player);
+        }
     }
 
     private async ValueTask<ConnectionResult> ConnectOrKickAsync(IPlayer player, IServer server, bool firstConnection, bool anonymous, CancellationToken cancellationToken = default)
@@ -278,6 +304,9 @@ public class LinkService(ILogger<LinkService> logger, IServerService servers, IE
             activated = true;
 
             await events.ThrowAsync(new LinkStartedEvent(link, unwrappedPlayer, firstConnection, anonymous), cancellationToken);
+
+            // The link can stop as soon as it starts, for example because the server closes, and the player then needs another move
+            _movingPlayers.RemoveAll(moving => moving == unwrappedPlayer);
             await link.StartAsync(cancellationToken);
 
             return ConnectionResult.Connected;
