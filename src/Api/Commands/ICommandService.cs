@@ -40,14 +40,14 @@ public interface ICommandService
     /// <param name="input">The partial command to complete.</param>
     /// <param name="source">The initiator requesting completion suggestions.</param>
     /// <param name="cancellationToken">Token used to cancel the completion operation.</param>
-    /// <returns>An array of possible completions, or an empty one when a command fails to suggest them, which is logged.</returns>
+    /// <returns>An array of possible completions, or an empty one when a command fails to suggest them, which is logged unless it raised a <c>CommandSyntaxException</c>.</returns>
     public ValueTask<IEnumerable<ICommandSuggestion>> SuggestAsync(string input, ICommandSource source, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Copies commands available to a source into another root command node.
     /// </summary>
     /// <remarks>
-    /// Existing destination children with the same names are replaced. Commands whose requirements reject <paramref name="commandSource" /> are omitted.
+    /// Existing destination children with the same names are replaced. Commands whose requirements reject <paramref name="commandSource" /> or fail are omitted.
     /// </remarks>
     /// <param name="commandNode">The destination root command node.</param>
     /// <param name="commandSource">The source used to evaluate command requirements.</param>

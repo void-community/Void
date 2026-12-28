@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Linq;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
 using DryIoc;
@@ -10,10 +11,15 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Commands.Brigadier;
 using Void.Minecraft.Commands.Brigadier.ArgumentTypes;
 using Void.Minecraft.Commands.Brigadier.Builder;
+using Void.Minecraft.Commands.Brigadier.Exceptions;
 using Void.Minecraft.Commands.Brigadier.Extensions;
 using Void.Minecraft.Commands.Brigadier.Suggestion;
 using Void.Minecraft.Commands.Brigadier.Tree.Nodes;
+using Void.Minecraft.Events.Chat;
+using Void.Minecraft.Network;
+using Void.Minecraft.Players;
 using Void.Proxy.Api.Commands;
+using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Network;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
@@ -21,6 +27,7 @@ using Void.Proxy.Commands;
 using Void.Proxy.Events;
 using Xunit;
 using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
+using ProtocolCommandService = Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Commands.CommandService;
 
 namespace Void.Unit.Tests.Commands;
 
@@ -99,6 +106,79 @@ public class CommandServiceTests
         commands.Register(builder => builder.Literal("/wand").Executes(_ => 0));
 
         Assert.Equal(expected, await commands.ExecuteAsync(player, command, origin, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // Such as a web request that timed out
+    public async Task CommandWhoseRequirementFailsCantBeUsed(bool isTimeout)
+    {
+        Exception exception = isTimeout ? new OperationCanceledException() : new InvalidOperationException();
+        var logger = new CapturingLogger();
+        var commands = CreateCommands(logger, exception);
+        var root = new RootCommandNode();
+
+        await commands.CopyToAsync(root, new CommandSource(), TestContext.Current.CancellationToken);
+        Assert.Equal(["ping"], root.Children.Select(node => node.Name));
+        Assert.Equal([exception], logger.Errors);
+
+        Assert.Equal(CommandExecutionResult.Exception, await commands.ExecuteAsync(new CommandSource(), "vip", TestContext.Current.CancellationToken));
+        Assert.Equal([exception, exception], logger.Errors);
+    }
+
+    [Fact]
+    public async Task RequirementThatTellsThePlayerWhyIsNotLoggedAsAFailure()
+    {
+        var logger = new CapturingLogger();
+        var commands = CreateCommands(logger, CommandSyntaxException.BuiltInExceptions.DispatcherParseException.Create("Only for VIPs"));
+        var root = new RootCommandNode();
+
+        await commands.CopyToAsync(root, new CommandSource(), TestContext.Current.CancellationToken);
+        Assert.Equal(["ping"], root.Children.Select(node => node.Name));
+
+        Assert.Empty(await commands.SuggestAsync("vip ", new CommandSource(), TestContext.Current.CancellationToken));
+        Assert.Equal(CommandExecutionResult.Exception, await commands.ExecuteAsync(new CommandSource(), "vip", TestContext.Current.CancellationToken));
+        Assert.Empty(logger.Errors);
+    }
+
+    [Theory]
+    [InlineData(763, 1)] // 1.20.1
+    [InlineData(764, 0)] // Another plugin supports 1.20.2, and copies the commands itself
+    public async Task PluginCopiesCommandsOnlyForItsOwnVersions(int version, int checks)
+    {
+        var checkedRequirements = 0;
+        var events = new EventService(NullLogger<EventService>.Instance, new Container());
+        var commands = new CommandService(NullLogger<ICommandService>.Instance, events, StandIn.Create<IHostApplicationLifetime>((_, _) => null));
+
+        commands.Register(builder => builder
+            .Literal("vip")
+            .Requires((_, _) =>
+            {
+                checkedRequirements++;
+                return ValueTask.FromResult(true);
+            })
+            .Executes(_ => 0));
+
+        using var client = new TcpClient();
+        var player = new MinecraftPlayer(client, StandIn.Create<IPlayerContext>((_, _) => null), remoteEndPoint: "127.0.0.1:50000", DateTimeOffset.UtcNow, ProtocolVersion.Get(version));
+        var protocol = new ProtocolCommandService(NullLogger<ProtocolCommandService>.Instance, events, commands);
+
+        await protocol.OnAvailableCommands(new AvailableCommandsEvent(StandIn.Create<ILink>((_, _) => null), player, new RootCommandNode()), TestContext.Current.CancellationToken);
+        Assert.Equal(checks, checkedRequirements);
+    }
+
+    [Fact]
+    public async Task CanceledRequirementIsNotLoggedAsAFailure()
+    {
+        // Such as when the player leaves
+        var canceled = new CancellationToken(canceled: true);
+        var logger = new CapturingLogger();
+        var commands = CreateCommands(logger, new OperationCanceledException());
+
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await commands.CopyToAsync(new RootCommandNode(), new CommandSource(), canceled));
+        await Assert.ThrowsAsync<OperationCanceledException>(async () => await commands.ExecuteAsync(new CommandSource(), "vip", canceled));
+
+        Assert.Empty(logger.Errors);
     }
 
     [Fact]
@@ -239,9 +319,22 @@ public class CommandServiceTests
         }
     }
 
+    // "ping", which everyone can use, "admin", which nobody can, and "vip", whose requirement fails
+    private static CommandService CreateCommands(ILogger<ICommandService> logger, Exception requirementFailure)
+    {
+        var commands = new CommandService(logger, new EventService(NullLogger<EventService>.Instance, new Container()), StandIn.Create<IHostApplicationLifetime>((_, _) => null));
+        commands.Register(builder => builder.Literal("vip").Requires((_, _) => throw requirementFailure).Executes(_ => 0));
+        commands.Register(builder => builder.Literal("admin").Requires((_, _) => ValueTask.FromResult(false)).Executes(_ => 0));
+        commands.Register(builder => builder.Literal("ping").Executes(_ => 0));
+
+        return commands;
+    }
+
     private sealed class CapturingLogger : ILogger<ICommandService>
     {
         public ConcurrentQueue<string> Critical { get; } = new();
+
+        public ConcurrentQueue<Exception?> Errors { get; } = new();
 
         public TaskCompletionSource<LogLevel> FirstLevel { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -253,6 +346,9 @@ public class CommandServiceTests
         {
             if (logLevel is LogLevel.Critical)
                 Critical.Enqueue(formatter(state, exception));
+
+            if (logLevel is LogLevel.Error)
+                Errors.Enqueue(exception);
 
             FirstLevel.TrySetResult(logLevel);
         }
