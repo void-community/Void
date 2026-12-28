@@ -89,6 +89,10 @@ public class RegistryService(ILogger<RegistryService> logger, Plugin plugin, IPl
             case LoginAcknowledgedPacket:
                 await @event.Player.SetPhaseAsync(@event.Link, Side.Client, Phase.Configuration, playerChannel, cancellationToken);
                 break;
+            case AcknowledgeFinishConfigurationPacket:
+                // Even if the server is gone and never gets the answer, the player sends play packets from here on
+                playerChannel.ReplaceSystemPackets(Operation.Read, _plugin, Registry.ServerboundPlayMappings);
+                break;
         }
     }
 
@@ -111,7 +115,6 @@ public class RegistryService(ILogger<RegistryService> logger, Plugin plugin, IPl
                 await @event.Player.SetPhaseAsync(@event.Link, Side.Server, Phase.Play, @event.Link.ServerChannel, cancellationToken);
                 break;
             case AcknowledgeFinishConfigurationPacket:
-                @event.Link.PlayerChannel.ReplaceSystemPackets(Operation.Read, _plugin, Registry.ServerboundPlayMappings);
                 @event.Link.ServerChannel.ReplaceSystemPackets(Operation.Write, _plugin, Registry.ServerboundPlayMappings);
                 break;
         }

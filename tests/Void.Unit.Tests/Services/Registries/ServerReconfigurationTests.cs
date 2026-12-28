@@ -130,6 +130,32 @@ public class ServerReconfigurationTests
         Assert.Empty(connection.SentToPlayer);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PlayerIsMovedWhenItsServerClosesAsTheConfigurationEnds(bool hasAnswered)
+    {
+        var connection = await Connection.CreatePlayingAsync(ProtocolVersion.Latest);
+        await connection.ForwardAsync(new StartConfigurationPacket());
+        await connection.ForwardAsync(new AcknowledgeConfigurationPacket());
+        await connection.ForwardAsync(new FinishConfigurationPacket());
+
+        if (hasAnswered)
+            await connection.ReceiveAsync(new AcknowledgeFinishConfigurationPacket());
+        else
+            connection.PlayerMessages.Enqueue(new AcknowledgeFinishConfigurationPacket());
+
+        // The server doesn't have the answer yet
+        Assert.Equal(Phase.Configuration, connection.Phases.ToServer);
+
+        connection.PlayerMessages.Enqueue(new AcknowledgeConfigurationPacket());
+        await connection.StartMoveAsync();
+
+        Assert.Empty(connection.PlayerMessages);
+        Assert.IsType<StartConfigurationPacket>(Assert.Single(connection.SentToPlayer));
+        Assert.Equal((Phase.Configuration, Phase.Configuration), (connection.Phases.ToPlayer, connection.Phases.FromPlayer));
+    }
+
     [Fact]
     public async Task PluginSeesTheConfigurationThatTheProxyStarts()
     {
@@ -274,9 +300,15 @@ public class ServerReconfigurationTests
 
         public async Task ForwardAsync(INetworkMessage message)
         {
+            Assert.False(await ReceiveAsync(message));
+            await SendAsync(message is IMinecraftServerboundPacket ? Side.Client : Side.Server, message);
+        }
+
+        /// <summary>Tells whether the proxy keeps the message.</summary>
+        public async Task<bool> ReceiveAsync(INetworkMessage message)
+        {
             var (from, direction) = message is IMinecraftServerboundPacket ? (Side.Client, Direction.Serverbound) : (Side.Server, Direction.Clientbound);
-            await _events.ThrowAsync(new MessageReceivedEvent(from, from, Side.Proxy, direction, message, _link, _player), TestContext.Current.CancellationToken);
-            await SendAsync(from, message);
+            return await _events.ThrowWithResultAsync(new MessageReceivedEvent(from, from, Side.Proxy, direction, message, _link, _player), TestContext.Current.CancellationToken);
         }
 
         public async Task SendAsync(Side origin, INetworkMessage message)
@@ -332,6 +364,8 @@ public class ServerReconfigurationTests
                         ServerResumed?.Invoke();
                         return null;
                     case nameof(INetworkChannel.ReadMessageAsync):
+                        // Any other packet arrives as a binary message
+                        Assert.True(PlayerMessages.Peek() is MinecraftBinaryPacket || stream.Registries.PacketIdSystem.Read.Contains(PlayerMessages.Peek()));
                         return ValueTask.FromResult(PlayerMessages.Dequeue());
                     case nameof(INetworkChannel.WriteMessageAsync):
                         SentToPlayer.Add(Assert.IsAssignableFrom<INetworkMessage>(arguments[0]));
