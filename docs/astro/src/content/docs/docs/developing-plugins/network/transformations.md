@@ -124,11 +124,8 @@ wrapper.Passthrough<ByteProperty>();
 Register your flat transformations for the player at the same time when you register your packet:
 ```csharp
 [Subscribe]
-public void OnPhaseChanged(PhaseChangedEvent @event)
+public void OnPlayerJoinedServer(PlayerJoinedServerEvent @event)
 {
-    if (@event.Phase is not Phase.Play)
-        return;
-
     @event.Player.RegisterPacket<SetHeldItemClientboundPacket>([
         new(0x4F, ProtocolVersion.MINECRAFT_1_20_2),
         new(0x51, ProtocolVersion.MINECRAFT_1_20_3),
@@ -138,8 +135,9 @@ public void OnPhaseChanged(PhaseChangedEvent @event)
         new(0x67, ProtocolVersion.MINECRAFT_1_21_9)
     ]);
 
-    // Register transformations for the channel that changed phase
-    @event.Player.RegisterTransformations<SetHeldItemClientboundPacket>(@event.Channel, Transformations);
+    // The proxy receives the packet from the server and sends it to the player, so register the transformations on both channels
+    @event.Player.RegisterTransformations<SetHeldItemClientboundPacket>(@event.Link.ServerChannel, Transformations);
+    @event.Player.RegisterTransformations<SetHeldItemClientboundPacket>(@event.Link.PlayerChannel, Transformations);
 }
 ```
 
