@@ -24,4 +24,14 @@ public class TagReaderTests
 
         Assert.Throws<EndOfStreamException>(() => reader.ReadTag());
     }
+
+    [Fact]
+    public void ReadsTheLastTagOfAName()
+    {
+        using var reader = new TagReader(new MemoryStream([10, 0, 0, 1, 0, 1, (byte)'a', 1, 1, 0, 1, (byte)'a', 2, 0]), FormatOptions.Java);
+
+        var compound = Assert.IsType<CompoundTag>(reader.ReadTag());
+        var tag = Assert.IsType<ByteTag>(Assert.Single(compound.Values));
+        Assert.Equal(2, tag.Value);
+    }
 }

@@ -37,4 +37,16 @@ public class NbtTagParseTests
     {
         Assert.Equal("{a:2,b:3}", NbtTag.Parse("{a:1,b:3,a:2}").ToString());
     }
+
+    [Theory]
+    [InlineData((byte)'a')]
+    [InlineData(null)] // An empty name
+    public void ReadsTheLastBinaryTagOfAName(byte? name)
+    {
+        byte[] prefix = name is { } letter ? [1, 0, 1, letter] : [1, 0, 0];
+        byte[] data = [10, 0, 0, .. prefix, 1, .. prefix, 2, 0];
+
+        NbtTag.Parse(data, out var tag);
+        Assert.Equal([10, 0, 0, .. prefix, 2, 0], tag.AsStream().ToArray());
+    }
 }

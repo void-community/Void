@@ -286,7 +286,9 @@ public class TagReader : TagIO
             if (type == TagType.End)
                 break;
 
-            compound.Add(ReadTag(type, true));
+            // Like the game, keep the last tag of a name
+            var tag = ReadTag(type, true);
+            compound[tag.Name ?? ""] = tag;
         }
 
         return compound;
