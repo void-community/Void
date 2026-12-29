@@ -17,6 +17,7 @@ public final class ConnectionOutcomeTest {
         field(GameAutomationController.class, "pending").set(null, null);
         JoinedConnection.joined(null);
         JoinedConnection.reasonGraceNanos = JoinedConnection.DefaultReasonGraceNanos;
+        JoinedConnection.transferGraceNanos = JoinedConnection.DefaultTransferGraceNanos;
     }
 
     @Test
@@ -144,6 +145,136 @@ public final class ConnectionOutcomeTest {
     }
 
     @Test
+    public void transferredGameIsFollowedToTheConnectionItOpensNext() {
+        Network joined = new Network(true);
+        JoinedConnection.joined(joined);
+
+        // The game disconnects with the reason of a transfer, tells its listener, and only then opens its next connection
+        ConnectionTrace.event(ConnectionTrace.Disconnect, joined, transfer());
+        joined.open = false;
+        GameAutomationController.connectionRejected(new Listener(joined), transfer());
+        Assert.assertTrue(GameAutomationController.connectionJson().contains("\"connection.open\""));
+
+        Network next = new Network(true);
+        GameAutomationController.connectionListenerCreated(new Listener(next), next);
+        Assert.assertTrue(GameAutomationController.connectionJson().contains("\"connection.open\""));
+
+        // From here on the next connection is the joined one, which only another transfer changes
+        Network other = new Network(true);
+        GameAutomationController.connectionListenerCreated(new Listener(other), other);
+
+        // Its end is the game leaving, and a disconnect closes it
+        JoinedConnection.reasonGraceNanos = 0;
+        JoinedConnection.transferGraceNanos = 0;
+        Assert.assertTrue(GameAutomationController.connectionJson().contains("\"connection.open\""));
+        Assert.assertEquals("{\"status\":\"ok\",\"stage\":\"disconnect.requested\"}", GameAutomationController.disconnectJson());
+        Assert.assertFalse(next.open);
+        Assert.assertTrue(other.open);
+        Assert.assertEquals("The connection to the server closed", JoinedConnection.closedReason());
+    }
+
+    @Test
+    public void gameTransferredOverAConnectionThatClosedFirstIsFollowed() {
+        Network joined = new Network(true);
+        JoinedConnection.joined(joined);
+
+        // A server may close the connection before the game has handled its transfer. The game then keeps no reason and tells its listener
+        // of an ordinary disconnect, and opens its next connection all the same.
+        joined.open = false;
+        ConnectionTrace.event(ConnectionTrace.Disconnect, joined, transfer());
+        GameAutomationController.connectionRejected(new Listener(joined), "Disconnected");
+        Assert.assertTrue(GameAutomationController.connectionJson().contains("\"connection.open\""));
+
+        Network next = new Network(true);
+        GameAutomationController.connectionListenerCreated(new Listener(next), next);
+
+        JoinedConnection.reasonGraceNanos = 0;
+        JoinedConnection.transferGraceNanos = 0;
+        Assert.assertTrue(GameAutomationController.connectionJson().contains("\"connection.open\""));
+
+        next.open = false;
+        Assert.assertEquals("The connection to the server closed", JoinedConnection.closedReason());
+    }
+
+    @Test
+    public void transferredGameThatOpensNoConnectionHasLeftTheServer() {
+        Network joined = new Network(true);
+        JoinedConnection.joined(joined);
+
+        ConnectionTrace.event(ConnectionTrace.Disconnect, joined, transfer());
+        joined.open = false;
+        Assert.assertNull(JoinedConnection.closedReason());
+
+        JoinedConnection.transferGraceNanos = 0;
+        Assert.assertEquals("Transferred to another server", JoinedConnection.closedReason());
+    }
+
+    @Test
+    public void transferredGameIsFollowedOnlyToAnotherConnection() {
+        Network joined = new Network(true);
+        JoinedConnection.joined(joined);
+
+        ConnectionTrace.event(ConnectionTrace.Disconnect, joined, transfer());
+        joined.open = false;
+
+        // A listener the game makes for the connection it leaves, or for none, doesn't bring the connection to the next server
+        GameAutomationController.connectionListenerCreated(new Listener(joined), joined);
+        GameAutomationController.connectionListenerCreated(new Listener(null), null);
+
+        JoinedConnection.transferGraceNanos = 0;
+        Assert.assertEquals("Transferred to another server", JoinedConnection.closedReason());
+    }
+
+    @Test
+    public void gameThatDisconnectsWithAnotherTranslatedReasonIsNotTransferred() {
+        Network joined = new Network(true);
+        JoinedConnection.joined(joined);
+
+        // The game describes every reason it translates alike, but for the key
+        ConnectionTrace.event(ConnectionTrace.Disconnect, joined, translated("disconnect.endOfStream", "End of stream"));
+        joined.open = false;
+
+        Network other = new Network(true);
+        GameAutomationController.connectionListenerCreated(new Listener(other), other);
+        Assert.assertEquals("End of stream", JoinedConnection.closedReason());
+    }
+
+    @Test
+    public void transferOverAnotherConnectionLeavesTheJoinedOneFollowed() {
+        Network joined = new Network(true);
+        JoinedConnection.joined(joined);
+        JoinedConnection.reasonGraceNanos = 0;
+
+        Network other = new Network(true);
+        ConnectionTrace.event(ConnectionTrace.Disconnect, other, transfer());
+        other.open = false;
+
+        Network next = new Network(true);
+        GameAutomationController.connectionListenerCreated(new Listener(next), next);
+
+        joined.open = false;
+        Assert.assertEquals("The connection to the server closed", JoinedConnection.closedReason());
+    }
+
+    @Test
+    public void connectionTheGameOpensWithoutATransferIsNotFollowed() {
+        Network joined = new Network(true);
+        JoinedConnection.joined(joined);
+        JoinedConnection.reasonGraceNanos = 0;
+
+        Network other = new Network(true);
+        GameAutomationController.connectionListenerCreated(new Listener(other), other);
+        GameAutomationController.connectionRejected(new Listener(joined), "Kicked by an operator");
+        joined.open = false;
+
+        Assert.assertEquals("Kicked by an operator", JoinedConnection.closedReason());
+
+        // Nor is one it opens after any other reason, such as a server list that asks servers for their status
+        GameAutomationController.connectionListenerCreated(new Listener(other), other);
+        Assert.assertEquals("Kicked by an operator", JoinedConnection.closedReason());
+    }
+
+    @Test
     public void connectionIsUnknownUntilTheGameJoinsAServer() {
         Assert.assertTrue(GameAutomationController.connectionJson().contains("\"connection.unknown\""));
         Assert.assertNull(JoinedConnection.closedReason());
@@ -195,6 +326,25 @@ public final class ConnectionOutcomeTest {
         Assert.assertFalse(request.isAlive());
         Assert.assertTrue(response[0].contains("request.cancelled"));
         Assert.assertNull(field(GameAutomationController.class, "pending").get(null));
+    }
+
+    /** The reason the game disconnects with when a server transfers it, as Minecraft 26.4 describes and translates it. */
+    private static com.mojang.brigadier.Message transfer() {
+        return translated("disconnect.transfer", "Transferred to another server");
+    }
+
+    private static com.mojang.brigadier.Message translated(final String key, final String text) {
+        return new com.mojang.brigadier.Message() {
+            @Override
+            public String getString() {
+                return text;
+            }
+
+            @Override
+            public String toString() {
+                return "translation{key='" + key + "', args=[]}";
+            }
+        };
     }
 
     private static com.mojang.brigadier.Message message(final String text) {
