@@ -90,10 +90,23 @@ public abstract class AbstractEncryptionService(IEventService events, ICryptoSer
 
         var response = await ReceiveEncryptionResponseAsync(link, cancellationToken);
 
-        if (!VerifyToken(player, tokens.Get(TokenType.VerifyToken).Span, response.VerifyToken, response.Salt))
-            return false; // invalid verify token
+        byte[] sharedSecret;
 
-        var sharedSecret = crypto.Instance.Decrypt(response.SharedSecret, RSAEncryptionPadding.Pkcs1);
+        try
+        {
+            if (!VerifyToken(player, tokens.Get(TokenType.VerifyToken).Span, response.VerifyToken, response.Salt))
+                return false; // invalid verify token
+
+            sharedSecret = crypto.Instance.Decrypt(response.SharedSecret, RSAEncryptionPadding.Pkcs1);
+        }
+        catch (CryptographicException)
+        {
+            return false; // not encrypted with the proxy's key
+        }
+
+        if (sharedSecret.Length is not 16)
+            return false; // not a key for AES-128
+
         tokens.Store(TokenType.SharedSecret, sharedSecret);
 
         link.PlayerChannel.AddBefore<MinecraftPacketMessageStream, AesCfb8BufferedStream>(new AesCfb8BufferedStream(sharedSecret));
