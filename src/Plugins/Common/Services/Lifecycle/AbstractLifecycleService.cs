@@ -112,6 +112,10 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
         if (!IsSupportedVersion(@event.Player.ProtocolVersion))
             return;
 
+        // Raised also for a kick that a plugin canceled to keep it from the player, because the server has disconnected the player all the same
+        if (@event.Message is DisconnectPacket disconnect)
+            await events.ThrowAsync(new PlayerKickedFromServerEvent(@event.Player, @event.Link.Server, @event.Link, disconnect.Reason), cancellationToken);
+
         // Plugins such as SlowJoin may answer keep-alives on the player's behalf.
         if (@event.Result)
             return;

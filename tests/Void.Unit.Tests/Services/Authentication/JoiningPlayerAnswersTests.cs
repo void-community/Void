@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using DryIoc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Void.Minecraft.Events;
 using Void.Minecraft.Network;
 using Void.Minecraft.Players;
 using Void.Proxy.Api.Console;
@@ -28,6 +29,7 @@ using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
 using Void.Proxy.Plugins.Dependencies;
 using Void.Unit.Tests.Network.Packets;
+using Void.Unit.Tests.Services.Lifecycle;
 using Xunit;
 using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
 using AuthenticationService = Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Authentication.AuthenticationService;
@@ -116,6 +118,18 @@ public class JoiningPlayerAnswersTests
         Assert.Equal([0x0D], join.SentToServer.Cast<MinecraftBinaryPacket>().Select(message => message.Id));
     }
 
+    [Fact]
+    public async Task ServerThatKicksAJoiningPlayerRaisesItsKick()
+    {
+        using var join = new Join(ProtocolVersion.MINECRAFT_1_20) { KickReason = "&cThe server is full" };
+        var listener = new KickListener();
+        join.Events.RegisterListeners(listener, new ServerKickTests.LifecycleService(join.Events, ProtocolVersion.MINECRAFT_1_20));
+
+        Assert.Null(await join.ReceiveJoinGameAsync(playerMessages: [Message(id: 0x0D)], awaitedId: 0x0D).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        Assert.Equal(["&cThe server is full"], listener.Reasons);
+    }
+
     private static MinecraftBinaryPacket Message(int id)
     {
         return new MinecraftBinaryPacket(id, new MemoryStream([(byte)id, 0, 0, 0, 0]));
@@ -127,6 +141,17 @@ public class JoiningPlayerAnswersTests
         public void OnLoginPluginMessage(LoginPluginMessageEvent @event)
         {
             @event.Result = false;
+        }
+    }
+
+    private class KickListener : IEventListener
+    {
+        public List<string> Reasons { get; } = [];
+
+        [Subscribe]
+        public void OnPlayerKickedFromServer(PlayerKickedFromServerEvent @event)
+        {
+            Reasons.Add(@event.Reason.SerializeLegacy());
         }
     }
 
@@ -156,6 +181,7 @@ public class JoiningPlayerAnswersTests
         private int _awaitedId;
 
         public EventService Events { get; }
+        public string? KickReason { get; init; }
         public List<INetworkMessage> SentToServer { get; } = [];
 
         public Join(ProtocolVersion protocolVersion)
@@ -168,6 +194,7 @@ public class JoiningPlayerAnswersTests
 
             services.RegisterInstance<IEventService>(Events);
             services.RegisterInstance<ILoggerFactory>(NullLoggerFactory.Instance);
+            services.RegisterInstance(StandIn.Create<IPlayerService>((_, _) => null));
             services.RegisterInstance<IDependencyService>(new DependencyService(NullLogger<DependencyService>.Instance, services));
 
             var context = StandIn.Create<IPlayerContext>((method, _) => method.Name switch
@@ -235,7 +262,7 @@ public class JoiningPlayerAnswersTests
             }
 
             await _answered.Task.WaitAsync(cancellationToken);
-            return JoinGamePacketTests.CreatePacket(_protocolVersion);
+            return KickReason is null ? JoinGamePacketTests.CreatePacket(_protocolVersion) : new JsonDisconnectPacket { Reason = KickReason };
         }
 
         private async ValueTask<INetworkMessage> ReadPlayerMessageAsync(CancellationToken cancellationToken)

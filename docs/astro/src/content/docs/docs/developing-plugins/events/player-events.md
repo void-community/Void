@@ -29,6 +29,20 @@ Do not change the `Result` property of this event until you are very sure what y
 class PlayerKickEvent(IPlayer Player, string? Text = null) : IScopedEventWithResult<bool>;
 ```
 
+[**PlayerKickedFromServerEvent**](/reference/Void.Minecraft.Events.PlayerKickedFromServerEvent) tells when a server disconnected a Minecraft player and told it why, for example with `/kick`, a ban or a whitelist.
+It is raised while the player logs in to the server, joins it or plays on it, also when a plugin keeps the kick from the player to move it to another server.
+A kick by the proxy raises `PlayerKickEvent` instead.
+```csharp
+class PlayerKickedFromServerEvent(IPlayer Player, IServer Server, ILink Link, Component Reason) : IScopedEvent;
+```
+```csharp
+[Subscribe]
+public void OnPlayerKickedFromServer(PlayerKickedFromServerEvent @event)
+{
+    logger.LogInformation("{Server} kicked {Player}: {Reason}", @event.Server.Name, @event.Player, @event.Reason.SerializeLegacy());
+}
+```
+
 [**PlayerSearchServerEvent**](/reference/Void.Proxy.Api.Events.Player.PlayerSearchServerEvent) helps determine the server that the player should connect to.
 You can rely on this event to redirect the player to a different server.  
 Just close the `ILink.ServerChannel` network channel, and the player instance will start searching for a new server.
