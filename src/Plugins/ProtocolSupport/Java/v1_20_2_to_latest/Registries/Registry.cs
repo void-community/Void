@@ -50,6 +50,7 @@ public static class Registry
     {
         { PacketIdDefinitions.ServerboundChatCommand, typeof(ChatCommandPacket) },
         { PacketIdDefinitions.ServerboundSignedChatCommand, typeof(SignedChatCommandPacket) },
+        { PacketIdDefinitions.ServerboundChatAcknowledgement, typeof(ChatAcknowledgementPacket) },
         { PacketIdDefinitions.ServerboundPlayKeepAliveResponse, typeof(KeepAliveResponsePacket) },
         { PacketIdDefinitions.ServerboundAcknowledgeConfiguration, typeof(AcknowledgeConfigurationPacket) },
         { PacketIdDefinitions.ServerboundCommandSuggestionsRequest, typeof(CommandSuggestionsRequestPacket) }
