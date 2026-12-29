@@ -179,10 +179,16 @@ public abstract class Tag : IEquatable<Tag>, ICloneable
         using var writer = new TagWriter(stream, FormatOptions.BedrockNetwork, true);
         using var reader = new TagReader(stream, FormatOptions.BedrockNetwork, true);
 
+        // The writer leaves out the type of a tag that has no name or is in a list
+        var isNamed = Name is not null && Parent is not ListTag;
+
+        if (!isNamed)
+            stream.WriteByte((byte)Type);
+
         writer.WriteTag(this);
         stream.Seek(0, SeekOrigin.Begin);
 
-        return reader.ReadTag(!string.IsNullOrWhiteSpace(Name));
+        return reader.ReadTag(isNamed);
     }
 
 

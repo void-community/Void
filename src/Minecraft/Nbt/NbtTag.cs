@@ -161,9 +161,6 @@ public abstract record NbtTag
 
         result = tag;
 
-        if (readName && result.Name is null)
-            result.Name = "";
-
         return stream.Position;
     }
 

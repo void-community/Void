@@ -1,6 +1,5 @@
 ﻿using System;
 using System.IO;
-using System.Reflection;
 using Void.Minecraft.Nbt.SharpNBT;
 using Void.Minecraft.Nbt.SharpNBT.Tags;
 
@@ -12,8 +11,6 @@ namespace Void.Minecraft.Nbt;
 /// <param name="leaveOpen">Whether to leave <paramref name="stream"/> open when the reader is disposed.</param>
 public class NbtReader(Stream stream, FormatOptions options, bool leaveOpen = false) : TagReader(stream, options, leaveOpen)
 {
-    private static readonly FieldInfo? _tagNameField = typeof(Tag).GetField($"<{nameof(Tag.Name)}>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic);
-
     /// <summary>Reads a compound payload through its terminating end tag.</summary>
     /// <param name="named">Whether to read the compound's name before its payload.</param>
     /// <returns>The compound, including children with empty names preserved as empty strings.</returns>
@@ -29,13 +26,7 @@ public class NbtReader(Stream stream, FormatOptions options, bool leaveOpen = fa
             if (tagType == TagType.End)
                 break;
 
-            var tag = ReadTag(tagType, named: true);
-
-            // TODO: Fix SharpNBT. Name should not be null here because vanilla sometimes sends empty string in key name but SharpNBT changes it to null.
-            if (tag.Name is null)
-                _tagNameField?.SetValue(tag, "");
-
-            compoundTag.Add(tag);
+            compoundTag.Add(ReadTag(tagType, named: true));
         }
 
         return compoundTag;
