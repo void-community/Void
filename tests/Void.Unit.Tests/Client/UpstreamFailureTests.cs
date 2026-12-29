@@ -1,10 +1,15 @@
+using System;
+using System.IO;
 using System.Net;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using Void.Client;
 using Xunit;
 
-namespace Void.Client.Unit.Tests;
+namespace Void.Unit.Tests.Client;
 
 public sealed class UpstreamFailureTests : IDisposable
 {

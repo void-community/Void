@@ -1,4 +1,7 @@
-namespace Void.Client.Unit.Tests;
+using System;
+using System.IO;
+
+namespace Void.Unit.Tests.Client;
 
 /// <summary>The scripts of the client image, which tests run from the repository.</summary>
 internal static class ClientScript

@@ -1,9 +1,12 @@
+using System;
+using System.IO;
 using System.Runtime.Versioning;
+using System.Threading.Tasks;
 using Void.Client;
 using Void.Client.Failures;
 using Xunit;
 
-namespace Void.Client.Unit.Tests;
+namespace Void.Unit.Tests.Client;
 
 [Collection(typeof(WrittenScriptTestsCollection))]
 [UnsupportedOSPlatform("windows")]
@@ -87,6 +90,8 @@ public sealed class PreparationScriptTests : IDisposable
 
     private void WriteScript(string name, string body)
     {
+        Assert.SkipWhen(OperatingSystem.IsWindows(), "Preparation scripts run in the Linux client image");
+
         string path = Path.Join(Directory.CreateDirectory(Scripts).FullName, name);
         File.WriteAllText(path, $"#!/bin/sh\n{body}\n");
         File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);

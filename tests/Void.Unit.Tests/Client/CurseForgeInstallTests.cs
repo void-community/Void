@@ -1,14 +1,21 @@
+using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.IO;
 using System.IO.Compression;
+using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using Void.Client;
 using Void.Client.Failures;
 using Xunit;
 
-namespace Void.Client.Unit.Tests;
+namespace Void.Unit.Tests.Client;
 
 public sealed class CurseForgeInstallTests : IDisposable
 {
@@ -225,7 +232,8 @@ public sealed class CurseForgeInstallTests : IDisposable
         File.WriteAllText(Path.Join(mods, "1.21.1", "nested.jar"), "nested");
         string elsewhere = Directory.CreateDirectory(Path.Join(_directory, "elsewhere")).FullName;
         File.WriteAllText(Path.Join(elsewhere, "keep.txt"), "keep");
-        Directory.CreateSymbolicLink(Path.Join(mods, "linked"), elsewhere);
+        if (!OperatingSystem.IsWindows())
+            Directory.CreateSymbolicLink(Path.Join(mods, "linked"), elsewhere);
 
         GameRuntime.PruneModpackFiles(_directory, new HashSet<string>(StringComparer.Ordinal) { Path.Join(mods, "kept.jar") });
 

@@ -1,7 +1,9 @@
+using System;
 using System.Diagnostics;
+using System.Threading.Tasks;
 using Xunit;
 
-namespace Void.Client.Unit.Tests;
+namespace Void.Unit.Tests.Client;
 
 public sealed class XmessageShimTests
 {

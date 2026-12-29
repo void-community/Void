@@ -1,7 +1,9 @@
+using System;
+using System.IO;
 using Void.Client;
 using Xunit;
 
-namespace Void.Client.Unit.Tests;
+namespace Void.Unit.Tests.Client;
 
 public sealed class CrashReportsTests
 {
@@ -315,7 +317,8 @@ public sealed class CrashReportsTests
             File.SetLastWriteTimeUtc(newest, launchedAt.AddSeconds(20));
             File.WriteAllText(notes, "Description: Notes");
             File.WriteAllText(optionsFile, "fullscreen:false");
-            File.CreateSymbolicLink(link, optionsFile);
+            if (!OperatingSystem.IsWindows())
+                File.CreateSymbolicLink(link, optionsFile);
 
             Assert.True(CrashReports.IsReport(report, minecraftDirectory, launchedAt));
             Assert.True(CrashReports.IsReport("crash-reports/crash-2026-10-20_06.19.30-client.txt", minecraftDirectory, launchedAt));
