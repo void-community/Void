@@ -109,3 +109,9 @@ public async ValueTask OnSearchServerPrivateKey(SearchServerPrivateKeyEvent @eve
     @event.Result = privateKey;
 }
 ```
+
+:::note[Moving to other servers]
+The proxy accepts players that your server has authenticated this way. If the proxy can read their connection, they can also move to servers where the proxy authenticates players itself.
+
+Players of a server in offline mode can't, because nobody has checked who they are.
+:::
