@@ -54,6 +54,27 @@ public class ForgeHandshakeServiceTests
         Assert.False(modData.Result);
     }
 
+    [Fact]
+    public void HandsAServerTheHandshakeOfATransferredPlayerAsOneThatLogsIn()
+    {
+        using var client = new TcpClient();
+        var player = new MinecraftPlayer(client, StandIn.Create<IPlayerContext>((_, _) => null), remoteEndPoint: "127.0.0.1:50000", DateTimeOffset.UtcNow, ProtocolVersion.MINECRAFT_1_21);
+        var link = StandIn.Create<ILink>((_, _) => null);
+        var service = new HandshakeService(player.Context);
+
+        // State 3 is how a game says that a server transferred it here, which it can be since Minecraft 1.20.5.
+        var handshake = new ModdedHandshakePacket { ProtocolVersion = 767, ServerAddress = "localhost\0FORGE", ServerPort = 25565, NextState = 3 };
+        service.OnMessageReceived(new MessageReceivedEvent(Side.Client, Side.Client, Side.Proxy, Direction.Serverbound, handshake, link, player));
+
+        var build = new HandshakeBuildEvent(player, link);
+        service.OnServerboundHandshakeBuild(build);
+
+        var sent = Assert.IsType<ModdedHandshakePacket>(build.Result?.Packet);
+        Assert.Equal(2, sent.NextState);
+        Assert.Equal(2, build.Result?.NextState);
+        Assert.Equal("localhost\0FORGE", sent.ServerAddress);
+    }
+
     private static byte[] WrapLogin(byte[] message)
     {
         var payload = new byte[64];
