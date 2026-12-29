@@ -5,7 +5,7 @@ using Void.Minecraft.Network;
 namespace Void.EndToEnd.Tests.Generators.Sources;
 
 /// <summary>
-/// Generates a test class of every connection test family for every server type and protocol version it can play, from its first one to the
+/// Generates a test class of every connection test family for every server type and protocol version both can play, from their first one to the
 /// latest one the proxy supports, such as <c>PaperDirectConnectionTests_1_12_1</c> and <c>ForgeDirectConnectionTests_1_12_1</c>. Each class
 /// runs in a test collection of its server type and protocol version, whose fixture holds the servers, proxy and games the collection's
 /// classes share.
@@ -62,6 +62,13 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
             Name: "ProxiedServerRedirectionTests",
             BaseClassName: "ProxiedServerRedirectionTestBase",
             MethodNameFormat: "PortableMinecraftClientMovesBetween{0}ServersThroughProxy"
+        ),
+        // Games before Minecraft 1.16 log in only at Mojang's own session server, where a game of the tests has no account.
+        new(
+            Name: "ProxiedOnlineForwardingTests",
+            BaseClassName: "ProxiedOnlineForwardingTestBase",
+            MethodNameFormat: "PortableMinecraftClientPlaysOn{0}ServerInOnlineModeThroughProxy",
+            FirstVersion: ProtocolVersion.MINECRAFT_1_16
         ),
         new(
             Name: "ProxiedKickTests",
@@ -150,10 +157,11 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
     /// <see cref="ProtocolVersion.MINECRAFT_1_7_6"/>. Versions after the last one known here are always included, so a new Minecraft release
     /// gets its collections before the server type has a build for it.
     /// </summary>
-    private static IEnumerable<string> GetProtocolVersionKeys(ServerType serverType)
+    /// <param name="firstVersion">The oldest protocol version to include, or <see langword="null"/> for the server type's first one.</param>
+    private static IEnumerable<string> GetProtocolVersionKeys(ServerType serverType, ProtocolVersion? firstVersion = null)
     {
         return ProtocolVersion.Range(serverType.FirstVersion, ProtocolVersion.Latest)
-            .Where(version => !serverType.MissingVersions.Contains(version))
+            .Where(version => !serverType.MissingVersions.Contains(version) && (firstVersion is null || version >= firstVersion))
             .Select(version => version.FirstRelease.ToString().Replace('.', '_'));
     }
 
@@ -214,7 +222,7 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
         {
             var methodName = string.Format(family.MethodNameFormat, serverType.Name);
 
-            foreach (var key in GetProtocolVersionKeys(serverType))
+            foreach (var key in GetProtocolVersionKeys(serverType, family.FirstVersion))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
@@ -254,5 +262,6 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
     /// <param name="Name">The family's class name without its server type prefix and protocol version suffix.</param>
     /// <param name="BaseClassName">The test base the family's classes derive from, which takes the collection's fixture.</param>
     /// <param name="MethodNameFormat">The test method name, with <c>{0}</c> standing for the server type.</param>
-    private sealed record Family(string Name, string BaseClassName, string MethodNameFormat);
+    /// <param name="FirstVersion">The oldest protocol version the family's test can play, or <see langword="null"/> when it plays every one.</param>
+    private sealed record Family(string Name, string BaseClassName, string MethodNameFormat, ProtocolVersion? FirstVersion = null);
 }

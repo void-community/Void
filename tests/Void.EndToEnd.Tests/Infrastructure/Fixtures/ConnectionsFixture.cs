@@ -14,9 +14,10 @@ using Xunit;
 namespace Void.EndToEnd.Tests.Infrastructure.Fixtures;
 
 /// <summary>
-/// What the tests of one server type and protocol version play on, one test after another: two servers, the proxy in front of them, and two
-/// games. Starting each once lets a test cost only what it plays. The games launch with the first test that plays them, so a collection whose
-/// servers don't start, and whose tests skip, launches none.
+/// What the tests of one server type and protocol version play on, one test after another: two servers, the proxy in front of them, two
+/// games, and from Minecraft 1.16 a server in online mode with the session server it logs players in at. Starting each once lets a test cost
+/// only what it plays. The games launch with the first test that plays them, so a collection whose servers don't start, and whose tests skip,
+/// launches none.
 /// </summary>
 public abstract class ConnectionsFixture(ProtocolVersion protocolVersion) : IAsyncLifetime
 {
@@ -25,6 +26,7 @@ public abstract class ConnectionsFixture(ProtocolVersion protocolVersion) : IAsy
     private (string Reason, bool Warn)? _skip;
     private VoidProxy? _voidProxy;
     private DateTime _voidLogWindowStartedAt;
+    private SessionServer? _sessionServer;
     private ReusableGame? _game1;
     private ReusableGame? _game2;
     private readonly MemorySampler _memory = new();
@@ -45,11 +47,23 @@ public abstract class ConnectionsFixture(ProtocolVersion protocolVersion) : IAsy
 
     public VoidProxy VoidProxy => _voidProxy ?? throw new InvalidOperationException($"{nameof(VoidProxy)} is not started.");
 
+    /// <summary>The server in online mode, which the collection's proxy isn't in front of. Collections of games before Minecraft 1.16 have none.</summary>
+    public abstract MinecraftServer OnlineServer { get; }
+
+    /// <summary>Where the games log in to play on <see cref="OnlineServer"/>, which they have no Mojang account for. Collections without that server have none.</summary>
+    public SessionServer SessionServer => _sessionServer ?? throw new InvalidOperationException($"{nameof(SessionServer)} is not started.");
+
     /// <summary>The game every test plays.</summary>
     public ReusableGame Game1 => _game1 ?? throw new InvalidOperationException($"{nameof(Game1)} is not available.");
 
     /// <summary>The game a test with a second player plays.</summary>
     public ReusableGame Game2 => _game2 ?? throw new InvalidOperationException($"{nameof(Game2)} is not available.");
+
+    /// <summary>
+    /// Whether the collection has a server in online mode. Games and servers before Minecraft 1.16 log players in only at Mojang's own session
+    /// server, where a game of the tests has no account.
+    /// </summary>
+    protected bool HasOnlineServer => protocolVersion >= ProtocolVersion.MINECRAFT_1_16;
 
     /// <summary>Skips the test when there is no game for the protocol version to play, or its servers stopped while they started.</summary>
     public void SkipIfUnavailable()
@@ -60,14 +74,17 @@ public abstract class ConnectionsFixture(ProtocolVersion protocolVersion) : IAsy
 
     public async ValueTask InitializeAsync()
     {
+        if (HasOnlineServer)
+            _sessionServer = await SessionServer.StartAsync(Timeouts.SetupTimeoutToken);
+
         await StartServersAsync();
 
         // Servers that didn't start leave their tests to skip, with nothing to play or proxy.
         if (!IsAvailable)
             return;
 
-        _game1 = new ReusableGame(protocolVersion, Setup);
-        _game2 = new ReusableGame(protocolVersion, Setup);
+        _game1 = new ReusableGame(protocolVersion, Setup, _sessionServer);
+        _game2 = new ReusableGame(protocolVersion, Setup, _sessionServer);
         _voidProxy = await StartVoidProxyAsync();
         _voidLogWindowStartedAt = DateTime.UtcNow;
     }
@@ -104,6 +121,9 @@ public abstract class ConnectionsFixture(ProtocolVersion protocolVersion) : IAsy
             await _memory.DisposeAsync();
 
             await Task.WhenAll(new[] { _game1, _game2 }.OfType<ReusableGame>().Select(game => game.DisposeAsync().AsTask()));
+
+            if (_sessionServer is { } sessionServer)
+                await sessionServer.DisposeAsync();
         }
         finally
         {

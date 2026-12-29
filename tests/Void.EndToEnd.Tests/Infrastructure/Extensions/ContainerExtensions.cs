@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
 using Void.EndToEnd.Tests.Infrastructure.Exceptions;
 
@@ -10,6 +11,15 @@ namespace Void.EndToEnd.Tests.Infrastructure.Extensions;
 
 public static class ContainerExtensions
 {
+    extension(ContainerBuilder builder)
+    {
+        /// <summary>Lets the container reach the machine it runs on by Docker's name for it, which a container on Linux has only when asked for.</summary>
+        public ContainerBuilder WithDockerHost()
+        {
+            return OperatingSystem.IsLinux() ? builder.WithExtraHost(EndPointExtensions.DockerHost, "host-gateway") : builder;
+        }
+    }
+
     extension(IContainer container)
     {
         public async Task ExpectTextAsync(string text, CancellationToken cancellationToken = default)

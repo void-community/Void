@@ -5,7 +5,8 @@ namespace Void.EndToEnd.Tests.Infrastructure.Extensions;
 
 public static class EndPointExtensions
 {
-    private const string DockerHost = "host.docker.internal";
+    /// <summary>The name a container reaches the machine it runs on by.</summary>
+    public const string DockerHost = "host.docker.internal";
 
     extension(EndPoint endPoint)
     {

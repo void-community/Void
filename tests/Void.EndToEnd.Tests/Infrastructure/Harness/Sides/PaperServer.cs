@@ -17,8 +17,13 @@ public record PaperServer(IContainer Container, string LogFileName) : MinecraftS
     /// <summary>What Paper's early builds for Minecraft 1.12 report when they start, since they download Mojang's server from an address Mojang no longer serves.</summary>
     public const string UnusableBuildMessage = "Error downloading original jar";
 
+    // Paper's own settings: a longer keep-alive, and Paper for Minecraft 1.17 refuses any Java but 16, which the image has no variant for,
+    // while it runs on Java 17 too.
+    private const string JvmOptions = "-Dpaper.playerconnection.keepalive=120 -DPaper.IgnoreJavaVersion=true";
+
     /// <param name="vanilla">Whether to start vanilla Minecraft's server rather than Paper's.</param>
-    public static async Task<PaperServer> CreateAsync(ReleaseVersion release, bool vanilla, string logFileName, CancellationToken cancellationToken = default, int? maximumPlayers = null)
+    /// <param name="sessionServer">Where the server logs its players in, in online mode, or <see langword="null"/> for a server in offline mode.</param>
+    public static async Task<PaperServer> CreateAsync(ReleaseVersion release, bool vanilla, string logFileName, CancellationToken cancellationToken = default, int? maximumPlayers = null, SessionServer? sessionServer = null)
     {
         // The image has no Java 16 variant, and Java 17 runs those releases too.
         var javaMajorVersion = await MojangVersionCatalog.FindJavaMajorVersionAsync(release, cancellationToken);
@@ -47,12 +52,11 @@ public record PaperServer(IContainer Container, string LogFileName) : MinecraftS
 
         builder = WithCreativePeaceful(builder, release);
 
-        // Paper's own settings: a longer keep-alive, and no throttle on players that reconnect at once, which vanilla servers don't have.
+        // Paper's own settings, and no throttle on players that reconnect at once, which vanilla servers don't have.
         if (!vanilla)
         {
             builder = builder
-                // Paper for Minecraft 1.17 refuses any Java but 16, which the image has no variant for, while it runs on Java 17 too.
-                .WithEnvironment("JVM_OPTS", "-Dpaper.playerconnection.keepalive=120 -DPaper.IgnoreJavaVersion=true")
+                .WithEnvironment("JVM_OPTS", JvmOptions)
                 .WithEnvironment("PATCH_DEFINITIONS", "patches")
                 // The throttle is patched into an empty bukkit.yml, which the server fills in. The image's default configs are left out, as
                 // Paper since Minecraft 26.4 keeps the throttle in its own config and takes it from bukkit.yml only while it has none yet.
@@ -63,6 +67,9 @@ public record PaperServer(IContainer Container, string LogFileName) : MinecraftS
         }
 
         builder = await ModLoaderFixes.AddToAsync(builder, cancellationToken);
+
+        if (sessionServer is not null)
+            builder = WithOnlineMode(builder, sessionServer, vanilla ? string.Empty : JvmOptions);
 
         if (maximumPlayers is { } value)
             builder = builder.WithEnvironment("MAX_PLAYERS", value.ToString());

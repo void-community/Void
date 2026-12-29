@@ -12,7 +12,8 @@ namespace Void.EndToEnd.Tests.Infrastructure.Harness;
 /// that plays it, and again after a test that didn't end left it stopped.
 /// </summary>
 /// <param name="setup">The modded game to play, or <see langword="null"/> to play vanilla Minecraft of the protocol version.</param>
-public sealed class ReusableGame(ProtocolVersion protocolVersion, GameSetup? setup) : IIntegrationSide
+/// <param name="sessionServer">Where the game logs in to play on a server in online mode, or <see langword="null"/> for Mojang, where a game of the tests has no account.</param>
+public sealed class ReusableGame(ProtocolVersion protocolVersion, GameSetup? setup, SessionServer? sessionServer = null) : IIntegrationSide
 {
     private PortableMinecraftClient? _client;
     private PortableMinecraftClient.Game? _game;
@@ -49,7 +50,7 @@ public sealed class ReusableGame(ProtocolVersion protocolVersion, GameSetup? set
             if (_game is { } game && !await IsPlayableAsync(game, cancellationToken))
                 await StopGameAsync();
 
-            _game ??= await _client.LaunchGameAsync(protocolVersion, setup, cancellationToken);
+            _game ??= await _client.LaunchGameAsync(protocolVersion, setup, sessionServer, cancellationToken);
         }
         catch
         {
