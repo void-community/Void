@@ -50,6 +50,7 @@ public interface IProxy
     /// <remarks>This method temporarily halts the ability to accept new connections. Existing connections
     /// remain unaffected and continue to operate normally. Use this method when you need to stop accepting new
     /// connections without disrupting online players.</remarks>
+    /// <exception cref="InvalidOperationException">The proxy is stopping, or its listener is not created yet.</exception>
     public void PauseAcceptingConnections();
 
     /// <summary>
