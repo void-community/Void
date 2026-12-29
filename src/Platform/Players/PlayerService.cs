@@ -209,6 +209,10 @@ public class PlayerService(ILogger<PlayerService> logger, IDependencyService dep
         if (_kicking.ContainsKey(@event.Player.Unwrap()))
             return;
 
+        // The player already plays on another server, for example because it asked for one just before its server closed
+        if (links.HasLink(@event.Player))
+            return;
+
         logger.LogTrace("Reconnecting player {Player} after link {Link} stopped due to {Reason}", @event.Player, @event.Link, @event.Reason);
 
         try

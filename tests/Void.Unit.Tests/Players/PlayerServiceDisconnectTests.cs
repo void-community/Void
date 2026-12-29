@@ -46,6 +46,19 @@ public class PlayerServiceDisconnectTests
         Assert.Single(test.Disconnections);
     }
 
+    [Fact]
+    public async Task PlayerThatAlreadyPlaysOnAnotherServerStaysThere()
+    {
+        var test = await Proxy.JoinAsync();
+        test.HasLink = true;
+        test.Reconnect = () => ValueTask.FromException<ConnectionResult>(new InvalidOperationException("The player was moved"));
+
+        await test.Service.OnLinkStopped(test.LinkStopped(LinkStopReason.ServerDisconnected), TestContext.Current.CancellationToken);
+
+        Assert.Empty(test.Kicks);
+        Assert.Empty(test.Disconnections);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -207,9 +220,12 @@ public class PlayerServiceDisconnectTests
             );
 
             var links = StandIn.Create<ILinkService>(
-                (method, arguments) => method.Name is "ConnectAnywhereAsync"
-                    ? arguments.Length is 2 ? FirstConnection() : Reconnect()
-                    : null
+                (method, arguments) => method.Name switch
+                {
+                    nameof(ILinkService.ConnectAnywhereAsync) => arguments.Length is 2 ? FirstConnection() : Reconnect(),
+                    nameof(ILinkService.HasLink) => HasLink,
+                    _ => null
+                }
             );
 
             var events = StandIn.Create<IEventService>(
@@ -248,6 +264,8 @@ public class PlayerServiceDisconnectTests
         public Task ScopeDisposal { get; set; } = Task.CompletedTask;
 
         public bool ChannelAlive { get; set; } = true;
+
+        public bool HasLink { get; set; }
 
         public Func<ValueTask<ConnectionResult>> FirstConnection { get; set; } = () => ValueTask.FromResult(ConnectionResult.Connected);
 

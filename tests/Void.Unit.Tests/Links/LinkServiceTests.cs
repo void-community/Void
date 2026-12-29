@@ -118,7 +118,7 @@ public class LinkServiceTests
         // The next server closes the connection on both tries. The link that stops can cancel the token of the command that started the move.
         test.ClosingAuthentications = 2;
         using var command = new CancellationTokenSource();
-        test.ServerConnecting = command.Cancel;
+        test.ServerConnecting = command.CancelAsync;
         await test.Links.ConnectAsync(test.Player, test.LastServer, command.Token);
 
         Assert.Equal([(test.Server, true), (test.Server, false)], test.StartedLinks);
@@ -130,7 +130,7 @@ public class LinkServiceTests
         var test = new Proxy(closingAuthentications: 2);
 
         using var command = new CancellationTokenSource();
-        test.ServerConnecting = command.Cancel;
+        test.ServerConnecting = command.CancelAsync;
         await test.Links.ConnectAnywhereAsync(test.Player, command.Token);
 
         Assert.Equal([(test.LastServer, false)], test.StartedLinks);
@@ -140,7 +140,7 @@ public class LinkServiceTests
     public async Task StoppingProxyTriesNoFurtherServer()
     {
         var test = new Proxy(closingAuthentications: 2);
-        test.ServerConnecting = test.Stopping.Cancel;
+        test.ServerConnecting = test.Stopping.CancelAsync;
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await test.Links.ConnectAnywhereAsync(test.Player, TestContext.Current.CancellationToken));
         Assert.Equal(1, test.ServerConnections);
@@ -150,7 +150,7 @@ public class LinkServiceTests
     public async Task StoppingProxyTriesTheSameServerOnlyOnce()
     {
         var test = new Proxy(closingAuthentications: 2);
-        test.ServerConnecting = test.Stopping.Cancel;
+        test.ServerConnecting = test.Stopping.CancelAsync;
 
         await Assert.ThrowsAsync<OperationCanceledException>(async () => await test.Links.ConnectAsync(test.Player, test.Server, TestContext.Current.CancellationToken));
         Assert.Equal(1, test.ServerConnections);
@@ -167,6 +167,75 @@ public class LinkServiceTests
 
         Assert.True(test.Links.HasLink(test.Player));
         Assert.Equal([(test.Server, true)], test.StartedLinks);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task PlayerThatIsJoiningAServerIsNotMoved(bool isAskedForServer, bool isAskedForServerAgain)
+    {
+        ConnectionResult? other = null, again = null;
+        var test = new Proxy(closingAuthentications: 0, isConnecting: !isAskedForServer);
+
+        // For example because the player typed the command twice
+        test.ServerConnecting = async () =>
+        {
+            test.ServerConnecting = null;
+            other = await MoveAsync(test.OtherPlayer, isAskedForServer);
+
+            // The other player's next move fails
+            test.ClosingAuthentications = 4;
+            await MoveAsync(test.OtherPlayer, isAskedForServer);
+            again = await MoveAsync(new PlayerProxy(test.Player), isAskedForServerAgain);
+        };
+
+        Assert.Equal(ConnectionResult.Connected, await MoveAsync(test.Player, isAskedForServer));
+        Assert.Equal((ConnectionResult.Connected, ConnectionResult.StillJoining), (other, again));
+        Assert.Equal(6, test.ServerConnections); // One of the player, the others of the other player
+        Assert.Equal(ConnectionResult.Connected, await MoveAsync(test.Player, isAskedForServerAgain));
+
+        ValueTask<ConnectionResult> MoveAsync(IPlayer player, bool isAskedForServer) => isAskedForServer
+            ? test.Links.ConnectAsync(player, test.Server, TestContext.Current.CancellationToken)
+            : test.Links.ConnectAnywhereAsync(player, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task PlayerWhoseNewServerClosesAtOnceIsMovedOn()
+    {
+        var test = new Proxy(closingAuthentications: 0);
+        var serverReached = new TaskCompletionSource();
+        Task<ConnectionResult>? next = null;
+
+        test.LinkStarting = async () =>
+        {
+            test.LinkStarting = null;
+            test.ServerConnecting = () => serverReached.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+            Assert.True(test.Links.TryGetLink(test.Player, out var link));
+            await link.StopAsync(TestContext.Current.CancellationToken);
+            next = test.Links.ConnectAnywhereAsync(test.Player, [link.Server], TestContext.Current.CancellationToken).AsTask();
+        };
+
+        await test.Links.ConnectAsync(test.Player, test.Server, TestContext.Current.CancellationToken);
+
+        // The first move has ended, but the next one is still running
+        Assert.Equal(ConnectionResult.StillJoining, await test.Links.ConnectAsync(test.Player, test.Server, TestContext.Current.CancellationToken));
+
+        serverReached.SetResult();
+        Assert.NotNull(next);
+        Assert.Equal(ConnectionResult.Connected, await next);
+    }
+
+    [Fact]
+    public async Task PlayerCanMoveAfterAMoveThrewAnException()
+    {
+        var test = new Proxy(closingAuthentications: 1) { HasPlayerLeft = true };
+        await Assert.ThrowsAsync<StreamClosedException>(async () => await test.Links.ConnectAsync(test.Player, test.Server, TestContext.Current.CancellationToken));
+
+        test.HasPlayerLeft = false;
+        Assert.Equal(ConnectionResult.Connected, await test.Links.ConnectAsync(test.Player, test.Server, TestContext.Current.CancellationToken));
     }
 
     [Fact]
@@ -319,10 +388,11 @@ public class LinkServiceTests
 
                 return link = StandIn.Create<ILink>((method, _) => method.Name switch
                 {
-                    "get_Player" => Player,
+                    "get_Player" => @event.Player,
                     "get_Server" => @event.Server,
                     "get_ServerChannel" => @event.ServerChannel,
-                    nameof(ILink.StopAsync) when link is not null => Links.OnLinkStopped(new LinkStoppedEvent(link, Player, LinkStopReason.Requested), TestContext.Current.CancellationToken),
+                    nameof(ILink.StartAsync) when LinkStarting is not null => new ValueTask(LinkStarting()),
+                    nameof(ILink.StopAsync) when link is not null => Links.OnLinkStopped(new LinkStoppedEvent(link, @event.Player, LinkStopReason.Requested), TestContext.Current.CancellationToken),
                     _ => null
                 });
             }
@@ -344,13 +414,18 @@ public class LinkServiceTests
                     return ValueTask.FromResult(playerChannel);
                 }
 
-                if (method.Name is not nameof(IChannelBuilderService.BuildServerChannelAsync))
-                    return null;
-
-                ServerConnections++;
-                ServerConnecting?.Invoke();
-                return ValueTask.FromResult(StandIn.Create<INetworkChannel>((_, _) => null));
+                return method.Name is nameof(IChannelBuilderService.BuildServerChannelAsync) ? ConnectAsync() : null;
             });
+
+            async ValueTask<INetworkChannel> ConnectAsync()
+            {
+                ServerConnections++;
+
+                if (ServerConnecting is not null)
+                    await ServerConnecting();
+
+                return StandIn.Create<INetworkChannel>((_, _) => null);
+            }
 
             var events = StandIn.Create<IEventService>((_, arguments) => arguments[0] switch
             {
@@ -394,10 +469,13 @@ public class LinkServiceTests
                 };
             });
 
-            Player = StandIn.Create<IPlayer>((method, _) => method.Name switch
+            Player = CreatePlayer("Steve");
+            OtherPlayer = CreatePlayer("Alex");
+
+            IPlayer CreatePlayer(string name) => StandIn.Create<IPlayer>((method, _) => method.Name switch
             {
                 "get_Context" => context,
-                "get_Name" => "Steve",
+                "get_Name" => name,
                 _ => null
             });
 
@@ -410,13 +488,17 @@ public class LinkServiceTests
 
         public CancellationTokenSource Stopping { get; } = new();
 
-        public Action? ServerConnecting { get; set; }
+        public Func<Task>? ServerConnecting { get; set; }
+
+        public Func<Task>? LinkStarting { get; set; }
 
         public int ClosingAuthentications { get; set; }
 
         public (IServer Server, bool IsFirst)[] StartedLinks { get; private set; } = [];
 
         public IPlayer Player { get; }
+
+        public IPlayer OtherPlayer { get; }
 
         public IServer Server { get; } = StandIn.Create<IServer>((method, _) => method.Name is "get_Name" ? "args-server-1" : null);
 
