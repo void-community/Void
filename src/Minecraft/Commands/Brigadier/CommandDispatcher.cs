@@ -376,7 +376,7 @@ public record CommandDispatcher(RootCommandNode Root) : ICommandDispatcher
                     }
                     else if (childUsage.Count > 1)
                     {
-                        var builder = new StringBuilder(open);
+                        var builder = new StringBuilder().Append(open);
                         var count = 0;
 
                         foreach (var child in children)
