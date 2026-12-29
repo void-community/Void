@@ -413,8 +413,11 @@ public final class GameAutomationController {
     }
 
     public static synchronized void connectionListenerCreated(Object listener, Object connection) {
-        if (pending == null || !pending.submitted || pending.connection != null)
+        if (pending == null || !pending.submitted || pending.connection != null) {
+            // No connect waits for its connection: this one is known already, or the game opened it by itself.
+            JoinedConnection.transferred(connection);
             return;
+        }
         pending.connection = connection;
     }
 

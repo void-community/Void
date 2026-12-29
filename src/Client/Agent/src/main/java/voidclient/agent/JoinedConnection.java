@@ -7,15 +7,19 @@ import java.lang.reflect.Modifier;
 
 /**
  * Follows the network connection of the server the game last joined. One connection carries login, configuration, play and a
- * proxy's server switches, so it stays open until the game really leaves that server.
+ * proxy's server switches, so it stays open until the game really leaves that server. A server that transfers the game makes it open
+ * another connection, which is followed in place of the one it closes.
  */
 final class JoinedConnection {
     private static final String ChannelName = "io.netty.channel.Channel";
     private static final String MessageName = "com.mojang.brigadier.Message";
+    /** How the game describes the reason it disconnects with when a server transfers it, whatever its language. */
+    private static final String TransferReason = "key='disconnect.transfer'";
     private static volatile WeakReference<Object> connection = new WeakReference<Object>(null);
     private static volatile boolean joined;
     private static volatile String disconnectReason;
     private static volatile long closedAt;
+    private static volatile long transferredAt;
 
     /**
      * How long the game has to tell why its connection closed once its network thread closed the channel. The game handles the packets
@@ -23,6 +27,13 @@ final class JoinedConnection {
      */
     static final long DefaultReasonGraceNanos = java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
     static volatile long reasonGraceNanos = DefaultReasonGraceNanos;
+
+    /**
+     * How long a transferred game has to open the connection to the server it was transferred to, which is as long as it waits for
+     * that server to accept the connection.
+     */
+    static final long DefaultTransferGraceNanos = java.util.concurrent.TimeUnit.SECONDS.toNanos(30);
+    static volatile long transferGraceNanos = DefaultTransferGraceNanos;
 
     private JoinedConnection() {
     }
@@ -32,6 +43,8 @@ final class JoinedConnection {
         closedAt = 0;
         connection = new WeakReference<Object>(value);
         joined = value != null;
+        // Last, so that a transferred game reads as connected until its next connection is the one followed.
+        transferredAt = 0;
     }
 
     static void disconnected(Object value, Object reason) {
@@ -44,8 +57,24 @@ final class JoinedConnection {
      * tells its listener only once it handles the closed connection, which a busy game does well after the channel closed.
      */
     static void disconnecting(Object value, Object reason) {
-        if (value != null && value == connection.get() && Boolean.TRUE.equals(isOpen(value)))
+        if (value == null || value != connection.get())
+            return;
+
+        if (Boolean.TRUE.equals(isOpen(value)))
             disconnectReason = reasonText(reason);
+
+        // The game follows a transfer also when the server closed the connection first, though it then keeps no reason
+        if (String.valueOf(reason).contains(TransferReason))
+            transferredAt = System.nanoTime();
+    }
+
+    /**
+     * Follows the connection the game opens by itself once a server transferred it away from the joined one, because the game plays
+     * on over that connection.
+     */
+    static void transferred(Object value) {
+        if (transferredAt != 0 && value != null && value != connection.get())
+            joined(value);
     }
 
     /**
@@ -109,6 +138,10 @@ final class JoinedConnection {
      */
     static String closedReason() {
         if (!joined)
+            return null;
+
+        // A transferred game is between two connections until it opens the one to the server it was transferred to.
+        if (transferredAt != 0 && System.nanoTime() - transferredAt < transferGraceNanos)
             return null;
 
         Object value = connection.get();

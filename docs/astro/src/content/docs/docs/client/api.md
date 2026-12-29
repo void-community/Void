@@ -279,6 +279,7 @@ Switching servers behind a proxy keeps the game `connected`.
 ### After a connection ends
 
 If the game leaves the server, for example after a kick or a timeout, `state` returns to `ready` and `server` becomes `null`.
+A game that a server transfers to another server stays `connected`, with the `server` it connected to first, unless it fails to connect to that server within 30 seconds.
 `disconnect` keeps why the game isn't connected, both after it left a server and after a connection failed:
 
 ```json
