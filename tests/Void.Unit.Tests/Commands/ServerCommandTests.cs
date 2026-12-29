@@ -67,6 +67,12 @@ public class ServerCommandTests
         Assert.Equal(["No server is named surviva"], messages);
     }
 
+    [Fact]
+    public async Task PlayerThatLeavesRightAfterTheMoveCausesNoError()
+    {
+        Assert.Equal(Survival, await ExecuteAsync("server survival", messages: [], isLeaving: true, Lobby, Lobby, Survival));
+    }
+
     /// <summary>Runs <c>/server</c> often enough to see every server the player can be moved to.</summary>
     private static async Task<IEnumerable<IServer?>> ExecuteRepeatedlyAsync(IServer current, params IServer[] all)
     {
@@ -78,26 +84,31 @@ public class ServerCommandTests
         return targets.OrderBy(server => server?.Name);
     }
 
+    private static Task<IServer?> ExecuteAsync(string command, List<string> messages, IServer current, params IServer[] all)
+    {
+        return ExecuteAsync(command, messages, isLeaving: false, current, all);
+    }
+
     /// <summary>Runs a command as a player of a server.</summary>
     /// <returns>The server the player is moved to, or <see langword="null"/> when the player stays.</returns>
-    private static async Task<IServer?> ExecuteAsync(string command, List<string> messages, IServer current, params IServer[] all)
+    private static async Task<IServer?> ExecuteAsync(string command, List<string> messages, bool isLeaving, IServer current, params IServer[] all)
     {
         IServer? target = null;
-        var link = StandIn.Create<ILink>((_, _) => current);
+        var link = StandIn.Create<ILink>((_, _) => target ?? current);
         var links = StandIn.Create<ILinkService>((method, arguments) =>
         {
             if (method.Name is nameof(ILinkService.ConnectAsync))
             {
                 target = Assert.IsType<RuntimeServer>(arguments[1]);
-                return ValueTask.FromResult(ConnectionResult.NotConnected);
+                return ValueTask.FromResult(ConnectionResult.Connected);
             }
 
             arguments[1] = link;
-            return true;
+            return target is null || !isLeaving;
         });
 
         var services = StandIn.Create<IServiceProvider>((_, _) => links);
-        var context = StandIn.Create<IPlayerContext>((_, _) => services);
+        var context = StandIn.Create<IPlayerContext>((method, _) => method.Name is "get_Logger" ? NullLogger.Instance : services);
         var player = StandIn.Create<IPlayer>((method, arguments) =>
         {
             if (method.Name is not nameof(IPlayer.SendMessageAsync))
