@@ -70,6 +70,13 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
             MethodNameFormat: "PortableMinecraftClientPlaysOn{0}ServerInOnlineModeThroughProxy",
             FirstVersion: ProtocolVersion.MINECRAFT_1_16
         ),
+        // Games since Minecraft 1.20.5 can be transferred, which is how the proxy moves a player to a server that logs it in itself.
+        new(
+            Name: "ProxiedOnlineForwardingRedirectionTests",
+            BaseClassName: "ProxiedOnlineForwardingRedirectionTestBase",
+            MethodNameFormat: "PortableMinecraftClientMovesBetween{0}ServersInOnlineModeThroughProxy",
+            FirstVersion: ProtocolVersion.MINECRAFT_1_20_5
+        ),
         new(
             Name: "ProxiedKickTests",
             BaseClassName: "ProxiedKickTestBase",
