@@ -26,8 +26,6 @@ public record PortableMinecraftClient(IContainer Container, HttpClient HttpClien
     private const int ApiPort = 80;
     private const int ClientStatePollDelayMilliseconds = 250;
     private const string Display = ":99";
-    private const string DockerHost = "host.docker.internal";
-    private const string DockerHostGateway = "host-gateway";
     private const string LogMessagePrefix = $"[{nameof(Void)}.{nameof(EndToEnd)}.{nameof(Tests)}]";
 
     private readonly DateTime _readLogsSince = DateTime.UtcNow;
@@ -61,10 +59,7 @@ public record PortableMinecraftClient(IContainer Container, HttpClient HttpClien
                     .ForPort(ApiPort)
                     .ForPath("/api/health"), options => options.WithTimeout(TimeSpan.FromMinutes(1))));
 
-        if (OperatingSystem.IsLinux())
-            builder = builder.WithExtraHost(DockerHost, DockerHostGateway);
-
-        builder = await ModLoaderFixes.AddToAsync(builder, cancellationToken);
+        builder = await ModLoaderFixes.AddToAsync(builder.WithDockerHost(), cancellationToken);
 
         var container = builder.Build();
 
@@ -80,9 +75,10 @@ public record PortableMinecraftClient(IContainer Container, HttpClient HttpClien
     }
 
     /// <param name="setup">The modded game to start, or <see langword="null"/> to start vanilla Minecraft of the protocol version.</param>
-    public async Task<Game> LaunchGameAsync(ProtocolVersion protocolVersion, GameSetup? setup, CancellationToken cancellationToken = default)
+    /// <param name="sessionServer">Where the game logs in to play on a server in online mode, or <see langword="null"/> for Mojang, where a game of the tests has no account.</param>
+    public async Task<Game> LaunchGameAsync(ProtocolVersion protocolVersion, GameSetup? setup, SessionServer? sessionServer, CancellationToken cancellationToken = default)
     {
-        return await Game.LaunchAsync(this, protocolVersion, setup, cancellationToken);
+        return await Game.LaunchAsync(this, protocolVersion, setup, sessionServer, cancellationToken);
     }
 
     /// <summary>
@@ -118,7 +114,7 @@ public record PortableMinecraftClient(IContainer Container, HttpClient HttpClien
                 : Path.Combine(Directory.GetCurrentDirectory(), "steps", name, protocolVersion.ToString(), username);
         }
 
-        public static async Task<Game> LaunchAsync(PortableMinecraftClient client, ProtocolVersion protocolVersion, GameSetup? setup, CancellationToken cancellationToken = default)
+        public static async Task<Game> LaunchAsync(PortableMinecraftClient client, ProtocolVersion protocolVersion, GameSetup? setup, SessionServer? sessionServer, CancellationToken cancellationToken = default)
         {
             var game = new Game(client, protocolVersion, setup, Convert.ToHexString(BitConverter.GetBytes(Random.Shared.Next())), DateTime.UtcNow);
 
@@ -133,7 +129,7 @@ public record PortableMinecraftClient(IContainer Container, HttpClient HttpClien
                 if (setup is not null)
                     await game.InstallModsAsync(setup, cancellationToken);
 
-                await game.StartAsync(cancellationToken);
+                await game.StartAsync(sessionServer, cancellationToken);
             }
             catch
             {
@@ -355,7 +351,7 @@ public record PortableMinecraftClient(IContainer Container, HttpClient HttpClien
             return Task.CompletedTask;
         }
 
-        private async Task StartAsync(CancellationToken cancellationToken = default)
+        private async Task StartAsync(SessionServer? sessionServer, CancellationToken cancellationToken = default)
         {
             var newerRelease = ProtocolVersion >= ProtocolVersion.MINECRAFT_26_1;
 
@@ -378,6 +374,9 @@ public record PortableMinecraftClient(IContainer Container, HttpClient HttpClien
             // The client's game jar of Forge for Minecraft 1.7.2 carries no Mojang signature, which its FML refuses to launch unless told to ignore it.
             if (Setup is { Loader: ModLoader.Forge, MinecraftRelease: { Major: 1, Minor: 7, Patch: 2 } })
                 arguments = [.. arguments, "--jvm-arg=-Dfml.ignoreInvalidMinecraftCertificates=true"];
+
+            if (sessionServer is not null)
+                arguments = [.. arguments, .. sessionServer.JvmArguments.Select(argument => $"--jvm-arg={argument}")];
 
             // The client starts a loader build as the servers report it, with its Minecraft version.
             using var response = Setup switch

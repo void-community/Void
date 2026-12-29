@@ -45,10 +45,13 @@ public abstract class ModdedConnectionsFixture(ModLoader loader, ProtocolVersion
     private readonly string?[] _loaderVersions = loader is ModLoader.NeoForge ? [null, "beta"] : [null];
 
     private MinecraftServer[]? _servers;
+    private MinecraftServer? _onlineServer;
+    private Exception? _onlineServerFailure;
     private GameSetup? _setup;
 
     public override bool IsAvailable => _servers is not null;
     public override IReadOnlyList<MinecraftServer> Servers => _servers ?? throw new InvalidOperationException($"{nameof(Servers)} are not started.");
+    public override MinecraftServer OnlineServer => _onlineServer ?? throw new InvalidOperationException($"{nameof(OnlineServer)} is not started.", _onlineServerFailure);
     public override GameSetup? Setup => _setup ?? throw new InvalidOperationException($"{nameof(Servers)} are not started.");
 
     protected override async Task StartServersAsync()
@@ -91,8 +94,7 @@ public abstract class ModdedConnectionsFixture(ModLoader loader, ProtocolVersion
 
     protected override async Task DisposeServersAsync()
     {
-        if (_servers is { } servers)
-            await Task.WhenAll(servers.Select(server => server.DisposeAsync().AsTask()));
+        await Task.WhenAll((_servers ?? []).Append(_onlineServer).OfType<MinecraftServer>().Select(server => server.DisposeAsync().AsTask()));
     }
 
     private async Task<StartOutcome> TryStartAsync(ReleaseVersion release, List<IntegrationTestException> failures)
@@ -114,7 +116,7 @@ public abstract class ModdedConnectionsFixture(ModLoader loader, ProtocolVersion
         {
             try
             {
-                (_servers, _setup) = await StartServersAsync(release, loaderVersion, contentMod, TestContext.Current.CancellationToken);
+                (_servers, _onlineServer, _setup) = await StartServersAsync(release, loaderVersion, contentMod, TestContext.Current.CancellationToken);
                 return StartOutcome.Started;
             }
             catch (IntegrationTestException exception) when (exception.Message.Contains(_loaderMissingMessage, StringComparison.Ordinal))
@@ -140,22 +142,34 @@ public abstract class ModdedConnectionsFixture(ModLoader loader, ProtocolVersion
         return StartOutcome.ContentModsMissing;
     }
 
-    private async Task<(MinecraftServer[] Servers, GameSetup Setup)> StartServersAsync(ReleaseVersion release, string? loaderVersion, string contentMod, CancellationToken cancellationToken)
+    private async Task<(MinecraftServer[] Servers, MinecraftServer? OnlineServer, GameSetup Setup)> StartServersAsync(ReleaseVersion release, string? loaderVersion, string contentMod, CancellationToken cancellationToken)
     {
         var serverTasks = Enumerable.Range(start: 1, ServerCount).Select(index => ModdedServer.CreateAsync(loader, release, loaderVersion, contentMod, $"server-{index}.log", cancellationToken)).ToArray();
 
+        if (HasOnlineServer)
+            serverTasks = [.. serverTasks, ModdedServer.CreateAsync(loader, release, loaderVersion, contentMod, "server-online.log", cancellationToken, SessionServer)];
+
         try
         {
-            await Task.WhenAll(serverTasks);
+            try
+            {
+                await Task.WhenAll(serverTasks);
+            }
+            catch (Exception exception) when (serverTasks[..ServerCount].All(task => task.IsCompletedSuccessfully))
+            {
+                // Only the server in online mode didn't start, and it differs from the others only by what the tests add to it. So the test
+                // that plays on it fails with the cause, and the other tests play.
+                _onlineServerFailure = exception;
+            }
 
-            var servers = serverTasks.Select(task => task.Result).ToArray();
+            var servers = serverTasks.Where(task => task.IsCompletedSuccessfully).Select(task => task.Result).ToArray();
             var setups = await Task.WhenAll(servers.Select(server => server.ReadSetupAsync(cancellationToken)));
 
             // Each server picks its game when it starts, while clients play one game on all of them.
             if (setups.Any(setup => setup.LoaderVersion != setups[0].LoaderVersion || !setup.Mods.Select(mod => mod.FileName).SequenceEqual(setups[0].Mods.Select(mod => mod.FileName))))
                 throw new IntegrationTestException($"{loader} servers for Minecraft {release} with {contentMod} installed different games: {string.Join("; ", setups.Select(setup => $"{setup} with {string.Join(", ", setup.Mods.Select(mod => mod.FileName))}"))}");
 
-            return ([.. servers], setups[0]);
+            return ([.. servers[..ServerCount]], servers.ElementAtOrDefault(ServerCount), setups[0]);
         }
         catch
         {

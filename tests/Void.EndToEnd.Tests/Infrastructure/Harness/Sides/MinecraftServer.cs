@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using Docker.DotNet;
@@ -23,6 +24,11 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
     private const int StartupFailureLogLines = 200;
     // Where the image feeds the console from when it creates the console pipe
     private const string ConsolePipePath = "/tmp/minecraft-console-in";
+    // "The server generates a 1024-bit RSA keypair on startup."
+    // https://minecraft.wiki/w/Java_Edition_protocol/Encryption?oldid=3932431
+    private const int PrivateKeySize = 1024;
+    // The numbers Java keeps an RSA private key as: its modulus, its two exponents, its two primes, and what it computes faster with
+    private static readonly string[] PrivateKeyNumbers = ["n", "e", "d", "p", "q", "pe", "qe", "coeff"];
     private static readonly TimeSpan StatusPollInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan LogPollInterval = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan StallCheckInterval = TimeSpan.FromSeconds(10);
@@ -99,6 +105,56 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
         await ExpectLogAsync(marker, sentAt, cancellationToken);
     }
 
+    /// <summary>
+    /// Reads the private key a server in online mode makes when it starts, out of the server's memory, as a debugger does. The server gives
+    /// the key to nobody, while a proxy that leaves logging players in to the server needs it to read what the two then say to each other.
+    /// </summary>
+    public async Task<byte[]> ReadPrivateKeyAsync(CancellationToken cancellationToken = default)
+    {
+        using var debugger = await JavaDebugger.AttachAsync(Container.Hostname, Container.GetMappedPublicPort(JavaDebugger.Port), cancellationToken);
+        var privateKeys = new List<byte[]>();
+
+        foreach (var keyPair in await debugger.FindObjectsAsync("java.security.KeyPair", cancellationToken))
+        {
+            if (await debugger.ReadFieldAsync(keyPair, "privateKey", cancellationToken) is not { } privateKey)
+                continue;
+
+            var numbers = new List<byte[]>();
+
+            // Java keeps each number as an object whose magnitude is an array of the number's 32-bit words, the most significant first.
+            foreach (var name in PrivateKeyNumbers)
+            {
+                if (await debugger.ReadFieldAsync(privateKey, name, cancellationToken) is { } number && await debugger.ReadFieldAsync(number, "mag", cancellationToken) is { } magnitude)
+                    numbers.Add(await debugger.ReadArrayAsync(magnitude, cancellationToken));
+            }
+
+            // A key of another kind than RSA has other numbers.
+            if (numbers.Count != PrivateKeyNumbers.Length)
+                continue;
+
+            var size = Fit(numbers[0]).Length;
+            var half = (size + 1) / 2;
+
+            using var rsa = RSA.Create(new RSAParameters
+            {
+                Modulus = Fit(numbers[0]),
+                Exponent = Fit(numbers[1]),
+                D = Fit(numbers[2], size),
+                P = Fit(numbers[3], half),
+                Q = Fit(numbers[4], half),
+                DP = Fit(numbers[5], half),
+                DQ = Fit(numbers[6], half),
+                InverseQ = Fit(numbers[7], half)
+            });
+
+            // Servers such as Paper keep keys of their own too, of other sizes.
+            if (rsa.KeySize is PrivateKeySize)
+                privateKeys.Add(rsa.ExportPkcs8PrivateKey());
+        }
+
+        return privateKeys.Count is 1 ? privateKeys[0] : throw new IntegrationTestException($"The server keeps {privateKeys.Count} private keys of {PrivateKeySize} bits, where it should keep the one it logs players in with");
+    }
+
     public async Task ExpectTextAsync(string text, bool lookupHistory = false, CancellationToken cancellationToken = default)
     {
         await ExpectLogAsync(text, lookupHistory ? _readLogsSince : DateTime.UtcNow, cancellationToken);
@@ -160,6 +216,24 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
         }
 
         throw new InvalidOperationException($"{serverDescription} startup attempts were exhausted without returning or throwing.");
+    }
+
+    /// <summary>
+    /// Puts a server in online mode, where it logs its players in at a session server, and lets a debugger attach to it, which reads its
+    /// private key. A debugger runs code in the server it attaches to, and its port is published as the server's other ports are, on every
+    /// address of the machine that runs Docker.
+    /// </summary>
+    /// <param name="jvmOptions">What else the server starts its Java with, which the image takes in the same variable.</param>
+    protected static ContainerBuilder WithOnlineMode(ContainerBuilder builder, SessionServer sessionServer, string jvmOptions)
+    {
+        return builder
+            .WithDockerHost()
+            .WithPortBinding(JavaDebugger.Port, assignRandomHostPort: true)
+            .WithEnvironment("ONLINE_MODE", "TRUE")
+            // "Whether to only allow players with a Mojang-signed public key to join the server." A game that logs in elsewhere has no such key.
+            // https://minecraft.wiki/w/Server.properties?oldid=3950251
+            .WithEnvironment("ENFORCE_SECURE_PROFILE", "FALSE")
+            .WithEnvironment("JVM_OPTS", string.Join(' ', [jvmOptions, JavaDebugger.JvmArgument, .. sessionServer.JvmArguments]));
     }
 
     // From Minecraft 1.13 the image writes the game mode and the difficulty as names. Servers read names only from 1.14. So a 1.13
@@ -229,6 +303,16 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
         {
             return false;
         }
+    }
+
+    // Java keeps a number in whole 32-bit words, while a key takes its numbers without leading zeros, or at the length its size sets.
+    private static byte[] Fit(byte[] number, int? length = null)
+    {
+        var digits = number.AsSpan().TrimStart((byte)0);
+        var fitted = new byte[length ?? digits.Length];
+
+        digits.CopyTo(fitted.AsSpan(fitted.Length - digits.Length));
+        return fitted;
     }
 
     private static bool IsTransientStartupFailure(Exception exception)
