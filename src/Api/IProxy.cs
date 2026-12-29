@@ -39,6 +39,9 @@ public interface IProxy
     /// <summary>
     /// Starts accepting connections on the listener.
     /// </summary>
+    /// <remarks>When the port is in use, this waits until it is free. When something calls <see cref="PauseAcceptingConnections"/>
+    /// in the meantime, the proxy stays paused and this returns without accepting connections.</remarks>
+    /// <exception cref="InvalidOperationException">The proxy is stopping, or its listener is not created yet.</exception>
     public ValueTask StartAcceptingConnectionsAsync(CancellationToken cancellationToken);
 
     /// <summary>
