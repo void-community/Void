@@ -8,6 +8,7 @@ using DryIoc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Buffers;
+using Void.Minecraft.Events.Chat;
 using Void.Minecraft.Network;
 using Void.Minecraft.Network.Channels.Extensions;
 using Void.Minecraft.Network.Definitions;
@@ -15,6 +16,7 @@ using Void.Minecraft.Network.Messages.Packets;
 using Void.Minecraft.Network.Registries.PacketId;
 using Void.Minecraft.Network.Registries.PacketId.Extensions;
 using Void.Minecraft.Players;
+using Void.Proxy.Api.Commands;
 using Void.Proxy.Api.Console;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Authentication;
@@ -41,6 +43,7 @@ using Void.Proxy.Plugins.Dependencies;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Authentication;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Channels;
+using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Commands;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Compression;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Lifecycle;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Clientbound;
@@ -179,6 +182,30 @@ public class ServerReconfigurationTests
         Assert.Equal(Phase.Configuration, connection.Phases.ToPlayer);
     }
 
+    [Fact]
+    public async Task CommandBeforeTheAnswerIsNotSentToTheServer()
+    {
+        foreach (var protocolVersion in Plugin.SupportedVersions)
+        {
+            var connection = await Connection.CreatePlayingAsync(protocolVersion);
+            await connection.ForwardAsync(new StartConfigurationPacket());
+            await connection.ForwardAsync(new AcknowledgeConfigurationPacket());
+            await connection.ForwardAsync(new FinishConfigurationPacket());
+
+            // The player was told that its configuration ends. The server takes no play packets before it has the player's answer.
+            Assert.Equal(ChatSendResult.NotPlaying, await connection.RunCommandAsync());
+
+            // The proxy has the player's answer, but the server doesn't have it yet
+            Assert.False(await connection.ReceiveAsync(new AcknowledgeFinishConfigurationPacket()));
+            Assert.Equal(ChatSendResult.NotPlaying, await connection.RunCommandAsync());
+            Assert.Empty(connection.SentToServer);
+
+            await connection.SendAsync(Side.Client, new AcknowledgeFinishConfigurationPacket());
+            Assert.Equal(ChatSendResult.Success, await connection.RunCommandAsync());
+            Assert.Single(connection.SentToServer);
+        }
+    }
+
     private class PluginListener : IEventListener
     {
         public List<INetworkMessage> PluginPackets { get; } = [];
@@ -219,8 +246,8 @@ public class ServerReconfigurationTests
 
         private Connection(ProtocolVersion protocolVersion)
         {
-            _playerChannel = CreateChannel(new MinecraftPacketMessageStream());
-            _serverChannel = CreateChannel(new MinecraftPacketMessageStream());
+            _playerChannel = CreateChannel(new MinecraftPacketMessageStream(), SentToPlayer);
+            _serverChannel = CreateChannel(new MinecraftPacketMessageStream(), SentToServer);
 
             var container = new Container();
             _events = new EventService(NullLogger<EventService>.Instance, container);
@@ -235,13 +262,21 @@ public class ServerReconfigurationTests
                 new RegistryService(NullLogger<RegistryService>.Instance, plugin, players, StandIn.Create<ILinkService>((_, _) => false), _events),
                 new ChannelService(),
                 new AuthenticationService(NullLogger<AuthenticationService>.Instance, _events, players, StandIn.Create<IServerService>((_, _) => null), StandIn.Create<IConsoleService>((_, _) => null), dependencies, new CompressionService(NullLogger<CompressionService>.Instance)),
-                new LifecycleService(NullLogger<LifecycleService>.Instance, _events, players));
+                new LifecycleService(NullLogger<LifecycleService>.Instance, _events, players),
+                new CommandService(NullLogger<CommandService>.Instance, _events, StandIn.Create<ICommandService>((_, _) => null)));
+
+            var links = StandIn.Create<ILinkService>((_, arguments) =>
+            {
+                arguments[1] = _link;
+                return true;
+            });
 
             var services = StandIn.Create<IServiceProvider>((_, arguments) => arguments[0] as Type switch
             {
                 { } type when type == typeof(ILoggerFactory) => NullLoggerFactory.Instance,
                 { } type when type == typeof(IDependencyService) => dependencies,
                 { } type when type == typeof(IChannelBuilderService) => StandIn.Create<IChannelBuilderService>((_, _) => null),
+                { } type when type == typeof(ILinkService) => links,
                 _ => _events
             });
 
@@ -270,6 +305,8 @@ public class ServerReconfigurationTests
         public Queue<INetworkMessage> PlayerMessages { get; } = [];
 
         public List<INetworkMessage> SentToPlayer { get; } = [];
+
+        public List<INetworkMessage> SentToServer { get; } = [];
 
         /// <summary>The phase whose packets are read from the server, written to the player, read from the player and written to the server.</summary>
         public (Phase FromServer, Phase ToPlayer, Phase FromPlayer, Phase ToServer) Phases
@@ -331,6 +368,12 @@ public class ServerReconfigurationTests
             await _events.ThrowAsync(new AuthenticationStartingEvent(_link, _player), TestContext.Current.CancellationToken);
         }
 
+        /// <summary>A plugin runs a command for the player.</summary>
+        public async Task<ChatSendResult> RunCommandAsync()
+        {
+            return await _events.ThrowWithResultAsync(new ChatCommandSendEvent(_player, "spawn", Side.Proxy), TestContext.Current.CancellationToken);
+        }
+
         public async Task<bool> KickAsync()
         {
             return await _events.ThrowWithResultAsync(new PlayerKickEvent(_player, "Reason"), TestContext.Current.CancellationToken);
@@ -345,7 +388,7 @@ public class ServerReconfigurationTests
             return Phase.Configuration;
         }
 
-        private INetworkChannel CreateChannel(MinecraftPacketMessageStream stream)
+        private INetworkChannel CreateChannel(MinecraftPacketMessageStream stream, List<INetworkMessage> sent)
         {
             return StandIn.Create<INetworkChannel>((method, arguments) =>
             {
@@ -368,7 +411,7 @@ public class ServerReconfigurationTests
                         Assert.True(PlayerMessages.Peek() is MinecraftBinaryPacket || stream.Registries.PacketIdSystem.Read.Contains(PlayerMessages.Peek()));
                         return ValueTask.FromResult(PlayerMessages.Dequeue());
                     case nameof(INetworkChannel.WriteMessageAsync):
-                        SentToPlayer.Add(Assert.IsAssignableFrom<INetworkMessage>(arguments[0]));
+                        sent.Add(Assert.IsAssignableFrom<INetworkMessage>(arguments[0]));
                         return null;
                     default:
                         return null;
