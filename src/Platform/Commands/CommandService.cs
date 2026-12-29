@@ -41,7 +41,18 @@ public class CommandService(ILogger<ICommandService> logger, IEventService event
             var player = source as IPlayer;
             player?.Logger.LogInformation("Entered command: {Command}", command);
 
-            var results = await _dispatcher.ParseAsync(new StringReader(command), source, cancellationToken);
+            ParseResults results;
+
+            try
+            {
+                results = await _dispatcher.ParseAsync(new StringReader(command), source, cancellationToken);
+            }
+            // The requirement of the command failed
+            catch (Exception exception) when (exception is not CommandSyntaxException && (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested))
+            {
+                logger.LogError(exception, "An exception occurred while parsing command {Command} from {Source}", command, source);
+                return CommandExecutionResult.Exception;
+            }
 
             if (results.Reader.CanRead || ContextChain.TryFlatten(results.Context.Build(results.Reader.Source)) is null)
             {
@@ -92,6 +103,11 @@ public class CommandService(ILogger<ICommandService> logger, IEventService event
             var suggestions = await _dispatcher.SuggestAsync(input, source, cancellationToken);
             return [.. suggestions.All.Select(suggestion => new CommandSuggestion(suggestion.Range.Start, suggestion.Text, suggestion.Tooltip?.Value))];
         }
+        catch (CommandSyntaxException)
+        {
+            // The command can't read the unfinished input, or its requirement tells the source why it can't use the command
+            return [];
+        }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             logger.LogError(exception, "An exception occurred while suggesting completions of {Input} to {Source}", input, source);
@@ -106,8 +122,21 @@ public class CommandService(ILogger<ICommandService> logger, IEventService event
 
         foreach (var node in _dispatcher.Root.Children)
         {
-            if (!await node.CanUseAsync(commandSource, cancellationToken))
+            try
+            {
+                if (!await node.CanUseAsync(commandSource, cancellationToken))
+                    continue;
+            }
+            catch (CommandSyntaxException)
+            {
+                // The requirement tells the source why it can't use the command, which matters once the source runs it
                 continue;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                logger.LogError(exception, "{Source} can't use command {Command} because its requirement failed", commandSource, node.Name);
+                continue;
+            }
 
             destinationRoot.RemoveChild(node.Name);
             destinationRoot.AddChild(node);

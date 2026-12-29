@@ -132,6 +132,9 @@ public abstract class AbstractCommandService(ILogger logger, IEventService event
     [Subscribe]
     public async ValueTask OnAvailableCommands(AvailableCommandsEvent @event, CancellationToken cancellationToken)
     {
+        if (!IsSupportedVersion(@event.Player.ProtocolVersion))
+            return;
+
         await commands.CopyToAsync(@event.Node, @event.Player, cancellationToken);
     }
 

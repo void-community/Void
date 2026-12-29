@@ -17,8 +17,8 @@ public enum CommandExecutionResult
     Executed,
 
     /// <summary>
-    /// Parsing the command input raised a <c>CommandSyntaxException</c>.
-    /// When the source is a player the exception message is delivered to them before this value is returned.
+    /// Parsing the command input failed, for example because a command's requirement threw an exception.
+    /// When it raised a <c>CommandSyntaxException</c> and the source is a player, the exception message is delivered to them before this value is returned.
     /// </summary>
     Exception
 }
