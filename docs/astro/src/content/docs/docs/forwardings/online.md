@@ -18,7 +18,7 @@ However, there are [**examples**](https://github.com/caunt/Void/blob/main/src/Se
 
 :::caution[Limitations]
 - You have to install a plugin, mod, or server with built-in implementation.
-- Support for redirections to online servers requires the [**Transfer packet**](https://minecraft.wiki/w/Java_Edition_protocol/Packets#Transfer_(configuration)) (available since Minecraft 1.20.5).
+- A player that has already joined a server can be redirected to an online server only since Minecraft 1.20.5, see [**Redirections**](#redirections).
 - Without the server's private key, the proxy can't read the player's packets. The proxy's commands, such as `/server`, and plugins that use packets then don't work for the player.
 :::
 
@@ -113,3 +113,12 @@ public async ValueTask OnSearchServerPrivateKey(SearchServerPrivateKeyEvent @eve
     @event.Result = privateKey;
 }
 ```
+
+## Redirections
+
+A server logs in only a player that connects anew. So to redirect a player that has already joined a server to a server with `AuthenticationSide` set to `Server`, Void transfers the player's game to the address the game connected to Void with. The game connects again, and Void sends it to that server, which logs it in.
+
+- Games know the [**Transfer packet**](https://minecraft.wiki/w/Java_Edition_protocol/Packets#Transfer_(configuration)) since Minecraft 1.20.5. An older game can't be redirected to such a server.
+- The address the game connected with has to lead to the same Void again. Another Void behind that address doesn't know the transfer, and sends the player to the server a new player joins.
+- The game closes its connection for the move, and Void closes it after `KickTimeout` milliseconds when the game doesn't. So plugins see the player disconnect, and a new player connect and join the server. `ILinkService.ConnectAsync` ends as for every player that has left, with a `StreamClosedException`.
+- The game has 30 seconds to connect again. A game that comes later joins the server a new player joins.

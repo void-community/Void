@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net.Sockets;
 using System.Threading;
@@ -26,8 +27,12 @@ using Void.Proxy.Api.Servers;
 using Void.Proxy.Plugins.Common.Events;
 using Void.Proxy.Plugins.Common.Network.Messages.Binary;
 using Void.Proxy.Plugins.Common.Services.Authentication;
+using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Compression;
+using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Clientbound;
+using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Serverbound;
 using Xunit;
 using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
+using AuthenticationService = Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Authentication.AuthenticationService;
 
 namespace Void.Unit.Tests.Services.Authentication;
 
@@ -114,6 +119,39 @@ public class AuthenticationServiceTests
 
         Assert.True(serverClosed);
         Assert.False(forwardedToPlayer);
+    }
+
+    [Fact]
+    public async Task ServerThatAsksForACookieIsAnsweredThatThePlayerKeepsNone()
+    {
+        // A game keeps cookies for the server it is transferred to, and the proxy connects to every server anew.
+        var sent = new List<INetworkMessage>();
+        var server = StandIn.Create<INetworkChannel>((method, arguments) =>
+        {
+            if (method.Name is nameof(INetworkChannel.WriteMessageAsync) && arguments is [INetworkMessage message, ..])
+                sent.Add(message);
+
+            return null;
+        });
+
+        var events = StandIn.Create<IEventService>((_, _) => null);
+        var services = StandIn.Create<IServiceProvider>((_, _) => events);
+        var context = StandIn.Create<IPlayerContext>((method, _) => method.Name is "get_Services" ? services : null);
+        using var client = new TcpClient();
+        var player = new MinecraftPlayer(client, context, remoteEndPoint: "127.0.0.1:50000", DateTimeOffset.UtcNow, ProtocolVersion.MINECRAFT_1_20_5);
+        var link = StandIn.Create<ILink>((method, _) => method.Name switch
+        {
+            "get_Player" => player,
+            "get_ServerChannel" => server,
+            _ => null
+        });
+
+        var result = await new ExposedAuthenticationService(events).HandleAsync(link, new CookieRequestPacket { Key = "example:session" });
+
+        Assert.Equal(AuthenticationResult.NoResult, result);
+        var response = Assert.IsType<CookieResponsePacket>(Assert.Single(sent));
+        Assert.Equal("example:session", response.Key);
+        Assert.Null(response.Payload);
     }
 
     [Theory]
@@ -260,6 +298,21 @@ public class AuthenticationServiceTests
         protected override ValueTask<AuthenticationResult> HandleServerPacketAsync(ILink link, IMinecraftClientboundPacket packet, CancellationToken cancellationToken)
         {
             return ValueTask.FromResult(AuthenticationResult.Authenticated);
+        }
+    }
+
+    private sealed class ExposedAuthenticationService(IEventService events) : AuthenticationService(
+        NullLogger<AuthenticationService>.Instance,
+        events,
+        StandIn.Create<IPlayerService>((_, _) => null),
+        StandIn.Create<IServerService>((_, _) => null),
+        StandIn.Create<IConsoleService>((_, _) => null),
+        StandIn.Create<IDependencyService>((_, _) => null),
+        new CompressionService(NullLogger<CompressionService>.Instance))
+    {
+        public ValueTask<AuthenticationResult> HandleAsync(ILink link, IMinecraftClientboundPacket packet)
+        {
+            return HandleServerPacketAsync(link, packet, TestContext.Current.CancellationToken);
         }
     }
 }

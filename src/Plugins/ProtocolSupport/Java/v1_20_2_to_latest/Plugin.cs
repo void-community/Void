@@ -16,6 +16,7 @@ using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Compression;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Encryption;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Lifecycle;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Registries;
+using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Transfers;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Transformations;
 using BundleService = Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Bundles.BundleService;
 
@@ -41,6 +42,8 @@ public class Plugin(IDependencyService dependencies) : IProtocolPlugin
             services.AddSingleton<ChannelService>();
             services.AddSingleton<CompressionService>();
             services.AddSingleton<EncryptionService>();
+            services.AddSingleton(TimeProvider.System);
+            services.AddSingleton<TransferService>();
             services.AddSingleton<AuthenticationService>();
             services.AddSingleton<TransformationService>();
 
