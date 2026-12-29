@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Numerics;
 using System.Text;
 
@@ -82,18 +83,18 @@ public abstract class ArrayTag<T> : Tag, IReadOnlyList<T> where T : unmanaged, I
     /// <returns>A reference to the first value in the underlying array.</returns>
     public ref T GetPinnableReference() => ref array[0];
 
-    private protected string Stringify(bool named, char prefix, char? suffix)
+    private protected string Stringify<TValue>(bool named, char prefix, ReadOnlySpan<TValue> values, char? suffix) where TValue : IFormattable
     {
-        var sb = new StringBuilder(32 + array.Length * 4);
+        var sb = new StringBuilder(32 + values.Length * 4);
         if (named)
             sb.Append($"{StringifyName}:");
         sb.Append($"[{prefix};");
 
-        for (var i = 0; i < array.Length; i++)
+        for (var i = 0; i < values.Length; i++)
         {
             if (i > 0)
                 sb.Append(',');
-            sb.Append(array[i]);
+            sb.Append(CultureInfo.InvariantCulture, $"{values[i]}");
             if (suffix != null)
                 sb.Append(suffix.Value);
         }

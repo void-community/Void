@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Numerics;
 
 namespace Void.Minecraft.Nbt.SharpNBT.Tags;
@@ -56,6 +57,9 @@ public abstract class NumericTag<T> : Tag, IEquatable<NumericTag<T>>, IComparabl
         if (ReferenceEquals(this, obj)) return 0;
         return obj is NumericTag<T> other ? CompareTo(other) : throw new ArgumentException($"Object must be of type {nameof(NumericTag<T>)}");
     }
+
+    // Numbers are written the same in every system language
+    private protected string Stringify<TValue>(bool named, TValue value, string suffix) where TValue : IFormattable => string.Create(CultureInfo.InvariantCulture, $"{(named ? $"{StringifyName}:" : "")}{value}{suffix}");
 
     /// <summary>
     /// Compares two values to determine equality.

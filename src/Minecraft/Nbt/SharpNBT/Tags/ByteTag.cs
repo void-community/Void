@@ -129,5 +129,5 @@ public class ByteTag : NumericTag<byte>
     public static implicit operator sbyte(ByteTag tag) => unchecked((sbyte)tag.Value);
 
     /// <inheritdoc />
-    public override string Stringify(bool named = true) => named ? $"{StringifyName}:{Value}B" : $"{Value}B";
+    public override string Stringify(bool named = true) => Stringify(named, (sbyte)this, "B");
 }

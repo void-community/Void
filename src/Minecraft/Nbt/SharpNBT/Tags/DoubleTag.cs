@@ -40,5 +40,5 @@ public class DoubleTag : NumericTag<double>
     public static implicit operator double(DoubleTag tag) => tag.Value;
 
     /// <inheritdoc />
-    public override string Stringify(bool named = true) => named ? $"{StringifyName}:{Value}D" : $"{Value}D";
+    public override string Stringify(bool named = true) => Stringify(named, Value, "D");
 }

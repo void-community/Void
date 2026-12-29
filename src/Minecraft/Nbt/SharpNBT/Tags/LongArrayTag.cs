@@ -70,5 +70,5 @@ public class LongArrayTag : ArrayTag<long>
     }
 
     /// <inheritdoc />
-    public override string Stringify(bool named = true) => Stringify(named, 'L', 'l');
+    public override string Stringify(bool named = true) => Stringify<long>(named, 'L', Span, 'l');
 }
