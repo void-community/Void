@@ -1,6 +1,7 @@
 ﻿using Microsoft.Extensions.Logging;
 using Void.Minecraft.Links.Extensions;
 using Void.Minecraft.Network;
+using Void.Minecraft.Network.Channels.Extensions;
 using Void.Minecraft.Players.Extensions;
 using Void.Proxy.Api.Commands;
 using Void.Proxy.Api.Events;
@@ -28,6 +29,10 @@ public class CommandService(ILogger<CommandService> logger, IEventService events
 
         if (player.Link is not { } link)
             throw new InvalidOperationException("Player has no link.");
+
+        // The player was told that its configuration ends. The server takes no play packets before it has the player's answer.
+        if (!link.ServerChannel.MinecraftRegistries.PacketIdSystem.Contains<AcknowledgeConfigurationPacket>())
+            return false;
 
         await link.SendPacketAsync(new ChatCommandPacket { Command = command }, cancellationToken);
         return true;
