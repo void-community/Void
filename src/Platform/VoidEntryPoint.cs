@@ -186,6 +186,10 @@ public static class VoidEntryPoint
         {
             try
             {
+                // A stop during the start leaves plugins unloaded, and the arguments may contain their options, which are then unknown
+                if (host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.IsCancellationRequested)
+                    return 0;
+
                 return await command.Parse(options.Arguments).InvokeAsync(cancellationToken: cancellationToken);
             }
             finally

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
@@ -171,6 +172,86 @@ public class PlatformPauseTests
         await continued;
 
         Assert.Equal(ProxyStatus.Stopping, platform.Status);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task ProxyCanStopWhileItWaitsForThePort()
+    {
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var otherProgram = new TcpListener(IPAddress.IPv6Any, 0) { Server = { DualMode = true } };
+        otherProgram.Start();
+
+        var platform = CreatePlatform(StandIn.Create<ILogger<Platform>>((_, _) => null), StandIn.Create<IPlayerService>((method, _) => method.Name is "get_All" ? Array.Empty<IPlayer>() : null), stopping.Token, ((IPEndPoint)otherProgram.LocalEndpoint).Port);
+
+        // The host cancels this token too when the proxy stops
+        var started = platform.StartAsync(stopping.Token);
+        Assert.False(started.IsCompleted);
+
+        await stopping.CancelAsync();
+        await started;
+        await platform.StopAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(ProxyStatus.Stopping, platform.Status);
+    }
+
+    [Fact]
+    public async Task ProxyThatIsStoppedBeforeItListensDoesNotStart()
+    {
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        var messages = new List<string?>();
+
+        var logger = StandIn.Create<ILogger<Platform>>((_, arguments) =>
+        {
+            if (arguments is [_, _, { } message, ..])
+                messages.Add(message.ToString());
+
+            return null;
+        });
+
+        var platform = CreatePlatform(logger, StandIn.Create<IPlayerService>((method, _) => method.Name is "get_All" ? Array.Empty<IPlayer>() : null), stopping.Token);
+
+        await stopping.CancelAsync();
+        await platform.StartAsync(stopping.Token);
+        await platform.StopAsync(TestContext.Current.CancellationToken);
+
+        Assert.Contains("Proxy was stopped before it started", messages);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task StartThatIsCanceledOnceTheProxyListensSucceeds()
+    {
+        using var starting = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        var logger = StandIn.Create<ILogger<Platform>>((_, arguments) =>
+        {
+            if (arguments is [_, _, { } message, ..] && message.ToString()?.StartsWith("Connection listener started") is true)
+                starting.Cancel();
+
+            return null;
+        });
+
+        var platform = CreatePlatform(logger, StandIn.Create<IPlayerService>((method, _) => method.Name is "get_All" ? Array.Empty<IPlayer>() : null), stopping.Token);
+
+        await platform.StartAsync(starting.Token);
+        Assert.True(starting.IsCancellationRequested);
+
+        await stopping.CancelAsync();
+        await platform.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task StartThatIsCanceledWithoutAStopFails()
+    {
+        using var starting = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        using var otherProgram = new TcpListener(IPAddress.IPv6Any, 0) { Server = { DualMode = true } };
+        otherProgram.Start();
+
+        var platform = CreatePlatform(StandIn.Create<ILogger<Platform>>((_, _) => null), StandIn.Create<IPlayerService>((_, _) => null), TestContext.Current.CancellationToken, ((IPEndPoint)otherProgram.LocalEndpoint).Port);
+        var started = platform.StartAsync(starting.Token);
+        await starting.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => started);
     }
 
     [Fact(Timeout = 30_000)]
