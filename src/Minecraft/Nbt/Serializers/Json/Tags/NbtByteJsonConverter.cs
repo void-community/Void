@@ -13,5 +13,5 @@ public class NbtByteJsonConverter : JsonConverter<NbtByte>
     public override NbtByte Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) => throw new NotSupportedException();
 
     /// <inheritdoc/>
-    public override void Write(Utf8JsonWriter writer, NbtByte tag, JsonSerializerOptions options) => writer.WriteNumberValue(tag.Value);
+    public override void Write(Utf8JsonWriter writer, NbtByte tag, JsonSerializerOptions options) => writer.WriteNumberValue((sbyte)tag.Value);
 }

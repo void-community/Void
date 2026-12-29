@@ -25,8 +25,8 @@ public class NbtTagNumberAdapter
     /// <exception cref="JsonException">The token cannot be represented by an NBT numeric type.</exception>
     public static NbtTag DeserializeNumber(ref Utf8JsonReader reader)
     {
-        if (reader.TryGetByte(out var byteValue))
-            return new NbtByte(byteValue);
+        if (reader.TryGetSByte(out var byteValue))
+            return new NbtByte((byte)byteValue);
 
         if (reader.TryGetInt16(out var shortValue))
             return new NbtShort(shortValue);
@@ -99,7 +99,7 @@ public class NbtTagNumberAdapter
 
     internal static double GetTagValue(NbtTag source) => source switch
     {
-        NbtByte tag => tag.Value,
+        NbtByte tag => (sbyte)tag.Value,
         NbtShort tag => tag.Value,
         NbtInt tag => tag.Value,
         NbtLong tag => tag.Value,

@@ -18,7 +18,7 @@ public class NbtByteArrayJsonConverter : JsonConverter<NbtByteArray>
         writer.WriteStartArray();
 
         foreach (var value in tag.Data)
-            writer.WriteNumberValue(value);
+            writer.WriteNumberValue((sbyte)value);
 
         writer.WriteEndArray();
     }
