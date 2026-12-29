@@ -11,13 +11,11 @@ using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Extensions;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
-using Void.Proxy.Plugins.Common.Network.Packets.Transformations.v1_11_1_to_v1_12;
 using Void.Proxy.Plugins.Common.Network.Packets.Transformations.v1_12_1_to_v1_12_2;
 using Void.Proxy.Plugins.Common.Network.Packets.Transformations.v1_15_2_to_v1_16;
 using Void.Proxy.Plugins.Common.Network.Packets.Transformations.v1_20_2_to_v1_20_3;
 using Void.Proxy.Plugins.Common.Network.Packets.Transformations.v1_21_4_to_v1_21_5;
 using Void.Proxy.Plugins.Common.Network.Packets.Transformations.v1_7_6_to_v1_8;
-using Void.Proxy.Plugins.Common.Network.Packets.Transformations.v1_8_to_v1_9;
 
 namespace Void.Proxy.Plugins.Common.Network.Packets.Transformations;
 
@@ -32,9 +30,8 @@ public static class NetworkTransformations
     public static PacketTransformation[] ChatMessage { get; } =
     [
         new ChatMessageTransformation1_8(),
-        new ChatMessageTransformation1_9(),
-        new ChatMessageTransformation1_12(),
-        new ChatMessageTransformation1_16()
+        new ChatMessageTransformation1_16(),
+        new ChatMessageTransformation1_21_5()
     ];
 
     public static PacketTransformation[] SystemChatMessage { get; } =
