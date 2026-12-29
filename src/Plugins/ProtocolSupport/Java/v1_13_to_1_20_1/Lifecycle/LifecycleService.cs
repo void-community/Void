@@ -8,7 +8,6 @@ using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Extensions;
-using Void.Proxy.Plugins.Common.Extensions;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 using Void.Proxy.Plugins.Common.Services.Lifecycle;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Extensions;
@@ -49,12 +48,12 @@ public class LifecycleService(ILogger<LifecycleService> logger, IEventService ev
 
         if (await player.IsPlayingAsync(cancellationToken))
         {
-            // A player in the middle of a bundle handles nothing until the bundle ends. The kick would wait inside the bundle until the
-            // player is gone. So end the bundle first.
-            if (player.GetBundles(GetType().Assembly).IsActivated)
-                await channel.SendPacketAsync(new BundleDelimiterPacket(), cancellationToken);
-
             await channel.SendPacketAsync(new JsonDisconnectPacket { Reason = reason }, cancellationToken);
+
+            // A player in the middle of a bundle handles nothing until the bundle ends, so this ends it. It comes after the reason, because
+            // the server may end the bundle at the same moment. Then this starts a new bundle, and the reason must not be in that one.
+            if (player.ProtocolVersion >= ProtocolVersion.MINECRAFT_1_19_4)
+                await channel.SendPacketAsync(new BundleDelimiterPacket(), cancellationToken);
         }
         else if (await player.IsLoggingInAsync(cancellationToken))
         {
