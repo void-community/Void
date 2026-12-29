@@ -15,9 +15,9 @@ namespace Void.EndToEnd.Tests.Infrastructure.Fixtures;
 
 /// <summary>
 /// What the tests of one server type and protocol version play on, one test after another: two servers, the proxy in front of them, two
-/// games, and from Minecraft 1.16 a server in online mode with the session server it logs players in at. Starting each once lets a test cost
-/// only what it plays. The games launch with the first test that plays them, so a collection whose servers don't start, and whose tests skip,
-/// launches none.
+/// games, and from Minecraft 1.16 the session server that the servers log players in at while a test has them in online mode. Starting each
+/// once lets a test cost only what it plays. The games launch with the first test that plays them, so a collection whose servers don't start,
+/// and whose tests skip, launches none.
 /// </summary>
 public abstract class ConnectionsFixture(ProtocolVersion protocolVersion) : IAsyncLifetime
 {
@@ -47,10 +47,7 @@ public abstract class ConnectionsFixture(ProtocolVersion protocolVersion) : IAsy
 
     public VoidProxy VoidProxy => _voidProxy ?? throw new InvalidOperationException($"{nameof(VoidProxy)} is not started.");
 
-    /// <summary>The server in online mode, which the collection's proxy isn't in front of. Collections of games before Minecraft 1.16 have none.</summary>
-    public abstract MinecraftServer OnlineServer { get; }
-
-    /// <summary>Where the games log in to play on <see cref="OnlineServer"/>, which they have no Mojang account for. Collections without that server have none.</summary>
+    /// <summary>Where the games log in to play on servers in online mode, which they have no Mojang account for. Collections of games before Minecraft 1.16 have none.</summary>
     public SessionServer SessionServer => _sessionServer ?? throw new InvalidOperationException($"{nameof(SessionServer)} is not started.");
 
     /// <summary>The game every test plays.</summary>
@@ -60,10 +57,10 @@ public abstract class ConnectionsFixture(ProtocolVersion protocolVersion) : IAsy
     public ReusableGame Game2 => _game2 ?? throw new InvalidOperationException($"{nameof(Game2)} is not available.");
 
     /// <summary>
-    /// Whether the collection has a server in online mode. Games and servers before Minecraft 1.16 log players in only at Mojang's own session
-    /// server, where a game of the tests has no account.
+    /// Whether a test can switch the servers to online mode. Games and servers before Minecraft 1.16 log players in only at Mojang's own
+    /// session server, where a game of the tests has no account.
     /// </summary>
-    protected bool HasOnlineServer => protocolVersion >= ProtocolVersion.MINECRAFT_1_16;
+    protected bool HasOnlineMode => protocolVersion >= ProtocolVersion.MINECRAFT_1_16;
 
     /// <summary>Skips the test when there is no game for the protocol version to play, or its servers stopped while they started.</summary>
     public void SkipIfUnavailable()
@@ -74,7 +71,7 @@ public abstract class ConnectionsFixture(ProtocolVersion protocolVersion) : IAsy
 
     public async ValueTask InitializeAsync()
     {
-        if (HasOnlineServer)
+        if (HasOnlineMode)
             _sessionServer = await SessionServer.StartAsync(Timeouts.SetupTimeoutToken);
 
         await StartServersAsync();

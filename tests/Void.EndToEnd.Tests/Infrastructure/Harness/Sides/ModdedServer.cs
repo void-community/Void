@@ -57,7 +57,7 @@ public record ModdedServer(IContainer Container, string LogFileName, ModLoader M
 
     /// <param name="loaderVersion">The loader build as the image selects it, such as beta for NeoForge's newest beta, or <see langword="null"/> for its newest stable build.</param>
     /// <param name="contentMod">A mod that must be installed on both sides, as the image takes Modrinth projects, such as storagedrawers, or refined-storage:alpha for its newest build of any kind. The image installs it with the mods it requires.</param>
-    /// <param name="sessionServer">Where the server logs its players in, in online mode, or <see langword="null"/> for a server in offline mode.</param>
+    /// <param name="sessionServer">Where the server logs its players in while a test has it in online mode, or <see langword="null"/> for a server that stays in offline mode.</param>
     public static async Task<ModdedServer> CreateAsync(ModLoader loader, ReleaseVersion release, string? loaderVersion, string contentMod, string logFileName, CancellationToken cancellationToken = default, SessionServer? sessionServer = null)
     {
         // The image has no Java 16 variant, and Java 17 runs those releases too.
@@ -108,7 +108,7 @@ public record ModdedServer(IContainer Container, string LogFileName, ModLoader M
         builder = await ModLoaderFixes.AddToAsync(builder.WithEnvironment("JVM_OPTS", jvmOptions), cancellationToken);
 
         if (sessionServer is not null)
-            builder = WithOnlineMode(builder, sessionServer, jvmOptions);
+            builder = WithSessionServer(builder, sessionServer, jvmOptions);
 
         return new ModdedServer(await StartContainerAsync(builder, $"{loader} {loaderVersion ?? "stable"} server for Minecraft {release} with {contentMod}", release, cancellationToken), logFileName, loader, release);
     }
