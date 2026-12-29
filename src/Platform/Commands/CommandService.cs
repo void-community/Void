@@ -119,27 +119,54 @@ public class CommandService(ILogger<ICommandService> logger, IEventService event
     {
         lock (this)
         {
-            ClearByAssembly(@event.Plugin.GetType().Assembly);
-            RemoveUnusableNodes(_dispatcher.Root);
+            var assembly = @event.Plugin.GetType().Assembly;
+
+            ClearByAssembly(assembly);
+            RemoveUnusableNodes(_dispatcher.Root, assembly);
         }
     }
 
     // Removes a command that has nothing left to run after its plugin's handlers are gone. When the plugin loads again, it registers the
     // command as new, with its suggestions. Otherwise the new command would be merged into what is left of the old one.
-    private static bool RemoveUnusableNodes(CommandNode node)
+    private static void RemoveUnusableNodes(CommandNode root, Assembly assembly)
     {
-        foreach (var child in node.Children.ToArray())
+        foreach (var node in FindReachable(root, []))
         {
-            if (!RemoveUnusableNodes(child))
-                node.RemoveChild(child.Name);
+            foreach (var child in node.Children)
+            {
+                if (!IsUsable(child, assembly, []))
+                    node.RemoveChild(child.Name);
+            }
         }
+    }
 
-        return node.Executor is not null || node.RedirectTarget is not null || node.Children.Any();
+    // A redirect can lead to a node that is not in the tree, such as a subcommand of a command that was removed
+    private static IEnumerable<CommandNode> FindReachable(CommandNode node, HashSet<CommandNode> visited)
+    {
+        if (!visited.Add(node))
+            yield break;
+
+        yield return node;
+
+        foreach (var child in node.RedirectTarget is { } target ? node.Children.Append(target) : node.Children)
+        {
+            foreach (var reachable in FindReachable(child, visited))
+                yield return reachable;
+        }
+    }
+
+    // Redirects can lead back to a node that was visited before
+    private static bool IsUsable(CommandNode node, Assembly assembly, HashSet<CommandNode> visited)
+    {
+        if (!visited.Add(node) || HasCodeFromAssembly(node, assembly))
+            return false;
+
+        return node.Executor is not null || node.Children.Any(child => IsUsable(child, assembly, visited)) || (node.RedirectTarget is { } target && IsUsable(target, assembly, visited));
     }
 
     private void ClearByAssembly(Assembly assembly)
     {
-        foreach (var node in _dispatcher.All())
+        foreach (var node in FindReachable(_dispatcher.Root, []))
         {
             if (node.Executor is not null)
             {
@@ -177,6 +204,18 @@ public class CommandService(ILogger<ICommandService> logger, IEventService event
                 }
             }
         }
+    }
+
+    // A command can't stay without this code. Without its requirement, for example, every player could use it.
+    private static bool HasCodeFromAssembly(CommandNode node, Assembly assembly)
+    {
+        if (node.Requirement is { } requirement && IsFromAssembly(requirement, assembly))
+            return true;
+
+        if (node is ArgumentCommandNode argument && argument.Type.GetType().Assembly == assembly)
+            return true;
+
+        return node.RedirectModifier is { } modifier && IsFromAssembly(modifier.Target?.GetFieldValue("modifier") as SingleRedirectModifier ?? (Delegate)modifier, assembly);
     }
 
     // A static method has no target, so its declaring type shows which assembly it comes from. The same is true for a lambda's closure.
