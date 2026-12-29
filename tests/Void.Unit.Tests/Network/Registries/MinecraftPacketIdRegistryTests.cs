@@ -32,7 +32,9 @@ public class MinecraftPacketIdRegistryTests
         registry.RegisterPacket<OverloadedPacket>(ProtocolVersion.Latest, new MinecraftPacketIdMapping(0x05, ProtocolVersion.Oldest));
 
         Assert.Equal([typeof(OverloadedPacket)], registry.PacketTypes);
-        Assert.Throws<ArgumentException>(() => registry.RegisterPacket<OverloadedPacket>(ProtocolVersion.Latest, new MinecraftPacketIdMapping(0x06, ProtocolVersion.Oldest)));
+        var exception = Assert.Throws<ArgumentException>(() => registry.RegisterPacket<OverloadedPacket>(ProtocolVersion.Latest, new MinecraftPacketIdMapping(0x06, ProtocolVersion.Oldest)));
+        Assert.Contains("already has packet Id 5", exception.Message);
+        Assert.False(registry.TryGetType(0x06, out _));
         Assert.Throws<ArgumentException>(() => registry.RegisterPacket<IMinecraftPacket>(ProtocolVersion.Latest, new MinecraftPacketIdMapping(0x05, ProtocolVersion.Oldest)));
     }
 
