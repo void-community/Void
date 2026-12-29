@@ -21,11 +21,11 @@ public class CommandUsageTests
         dispatcher.Root.AddChild(dye);
         dispatcher.Root.AddChild(LiteralArgumentBuilder.Create("all").Redirect(dispatcher.Root).Build());
 
-        Assert.Equal(["paint", "dye => paint", "all ..."], await dispatcher.GetAllUsageAsync(dispatcher.Root, source, restricted: false, TestContext.Current.CancellationToken));
-        Assert.Equal(["dye => paint"], await dispatcher.GetAllUsageAsync(dye, source, restricted: false, TestContext.Current.CancellationToken));
+        Assert.Equal(["paint", "dye -> paint", "all ..."], await dispatcher.GetAllUsageAsync(dispatcher.Root, source, restricted: false, TestContext.Current.CancellationToken));
+        Assert.Equal(["dye -> paint"], await dispatcher.GetAllUsageAsync(dye, source, restricted: false, TestContext.Current.CancellationToken));
 
         var smartUsage = await dispatcher.GetSmartUsageAsync(dispatcher.Root, source, TestContext.Current.CancellationToken);
-        Assert.Equal(["paint", "dye => paint", "all ..."], dispatcher.Root.Children.Select(child => smartUsage[child]));
+        Assert.Equal(["paint", "dye -> paint", "all ..."], dispatcher.Root.Children.Select(child => smartUsage[child]));
     }
 
     [Fact]
@@ -38,8 +38,8 @@ public class CommandUsageTests
         paint.AddChild(again);
         dispatcher.Root.AddChild(paint);
 
-        Assert.Equal(["paint", "paint again => paint"], await dispatcher.GetAllUsageAsync(dispatcher.Root, source, restricted: false, TestContext.Current.CancellationToken));
+        Assert.Equal(["paint", "paint again -> paint"], await dispatcher.GetAllUsageAsync(dispatcher.Root, source, restricted: false, TestContext.Current.CancellationToken));
         Assert.Equal("paint [again]", (await dispatcher.GetSmartUsageAsync(dispatcher.Root, source, TestContext.Current.CancellationToken))[paint]);
-        Assert.Equal("[again] => paint", (await dispatcher.GetSmartUsageAsync(paint, source, TestContext.Current.CancellationToken))[again]);
+        Assert.Equal("[again] -> paint", (await dispatcher.GetSmartUsageAsync(paint, source, TestContext.Current.CancellationToken))[again]);
     }
 }

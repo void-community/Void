@@ -298,7 +298,7 @@ public record CommandDispatcher(RootCommandNode Root) : ICommandDispatcher
 
         if (node.RedirectTarget is not null)
         {
-            var redirect = node.RedirectTarget == Root ? "..." : "=> " + node.RedirectTarget.UsageText;
+            var redirect = node.RedirectTarget == Root ? "..." : "-> " + node.RedirectTarget.UsageText;
             result.Add(prefix.Length is 0 ? node.UsageText + ArgumentSeparator + redirect : prefix + ArgumentSeparator + redirect);
         }
         else if (node.Children.Any())
@@ -343,7 +343,7 @@ public record CommandDispatcher(RootCommandNode Root) : ICommandDispatcher
         {
             if (node.RedirectTarget is not null)
             {
-                var redirect = node.RedirectTarget == Root ? "..." : "=> " + node.RedirectTarget.UsageText;
+                var redirect = node.RedirectTarget == Root ? "..." : "-> " + node.RedirectTarget.UsageText;
                 return self + ArgumentSeparator + redirect;
             }
             else
