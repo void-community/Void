@@ -85,13 +85,17 @@ public class Platform(
         Status = ProxyStatus.Stopping;
 
         logger.LogInformation("Stopping proxy");
-        await ThrowStopEventAsync<ProxyStoppingEvent>(cancellationToken);
+        await ThrowEventAsync<ProxyStoppingEvent>(cancellationToken);
 
         await players.ForEachAsync(async (player, cancellationToken) =>
         {
             try
             {
                 await players.KickPlayerAsync(player, "Proxy is shutting down", cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                // The caller gave up while the player was still leaving
             }
             catch (Exception exception)
             {
@@ -105,7 +109,7 @@ public class Platform(
 
         _listener?.Stop();
 
-        await ThrowStopEventAsync<ProxyStoppedEvent>(cancellationToken);
+        await ThrowEventAsync<ProxyStoppedEvent>(cancellationToken);
 
         logger.LogInformation("Unloading plugins");
         await plugins.UnloadPluginsAsync(cancellationToken);
@@ -203,23 +207,29 @@ public class Platform(
         }
     }
 
-    // Players still have to be kicked and plugins unloaded, so a listener that fails doesn't end the stop
-    private async ValueTask ThrowStopEventAsync<TEvent>(CancellationToken cancellationToken) where TEvent : IEvent, new()
+    // Players still have to be accepted, or kicked and plugins unloaded, so a listener that fails doesn't end the start or the stop.
+    // A separate method, so that it has its own state machine. Otherwise the caller, which can run until the proxy stops, would hold the exception
+    // in a debug build, and with it the plugin that threw it.
+    private async ValueTask ThrowEventAsync<TEvent>(CancellationToken cancellationToken) where TEvent : IEvent, new()
     {
         try
         {
             await events.ThrowAsync<TEvent>(cancellationToken);
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The caller gave up while a listener was still working
+        }
         catch (Exception exception)
         {
-            logger.LogError(exception, "A listener of {EventName} failed, and the proxy stops regardless", typeof(TEvent).Name);
+            logger.LogError(exception, "A listener of {EventName} failed, and the proxy carries on regardless", typeof(TEvent).Name);
         }
     }
 
     private async Task ExecuteAsync(CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(_listener);
-        await events.ThrowAsync<ProxyStartedEvent>(cancellationToken);
+        await ThrowEventAsync<ProxyStartedEvent>(cancellationToken);
 
         try
         {
