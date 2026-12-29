@@ -1,4 +1,5 @@
-﻿using Void.Minecraft.Components.Text.Transformers;
+﻿using Void.Minecraft.Components.Text.Serializers;
+using Void.Minecraft.Components.Text.Transformers;
 using Void.Minecraft.Nbt.Serializers.Json;
 using Void.Minecraft.Network.Registries.Transformations.Mappings;
 using Void.Minecraft.Network.Registries.Transformations.Properties;
@@ -21,7 +22,7 @@ public record SystemChatMessageTransformation1_20_3 : BaseTransformation1_20_3
         var namedNbtProperty = wrapper.Read<NbtProperty>();
         var componentNbt = ComponentNbtTransformers.Downgrade_v1_20_3_to_v1_20_2(namedNbtProperty.AsNbtTag);
 
-        wrapper.Write(StringProperty.FromJsonNode(NbtJsonSerializer.Serialize(componentNbt)));
+        wrapper.Write(StringProperty.FromJsonNode(ComponentJsonSerializer.Serialize(componentNbt)));
         wrapper.Passthrough<BoolProperty>();
     }
 }
