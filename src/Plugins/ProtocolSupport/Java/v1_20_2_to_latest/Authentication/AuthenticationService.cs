@@ -184,6 +184,10 @@ public class AuthenticationService(ILogger<AuthenticationService> logger, IEvent
 
                 await link.SendPacketAsync(new LoginPluginResponsePacket { MessageId = loginPluginRequest.MessageId, Data = loginPluginMessage.Response ?? [], Successful = loginPluginMessage.Successful }, cancellationToken);
                 break;
+            case CookieRequestPacket cookieRequest:
+                // A game keeps cookies only from one connection to the next it is transferred to, and the proxy connects to the server anew
+                await link.SendPacketAsync(new CookieResponsePacket { Key = cookieRequest.Key, Payload = null }, cancellationToken);
+                break;
             case EncryptionRequestPacket or LoginKeyRequestPacket:
                 throw new InvalidOperationException("Authentication side is set to Proxy, but server is in online-mode.");
             default:

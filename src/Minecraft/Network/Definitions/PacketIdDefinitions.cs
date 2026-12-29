@@ -104,6 +104,12 @@ public static class PacketIdDefinitions
         new(0x03, ProtocolVersion.Oldest)
     ];
 
+    /// <summary>Mappings for the serverbound login cookie-response packet.</summary>
+    public static readonly MinecraftPacketIdMapping[] ServerboundLoginCookieResponse =
+    [
+        new(0x04, ProtocolVersion.MINECRAFT_1_20_5)
+    ];
+
     /// <summary>Mappings for the serverbound login options-applied packet.</summary>
     public static readonly MinecraftPacketIdMapping[] ServerboundLoginOptionsApplied =
     [
@@ -148,6 +154,12 @@ public static class PacketIdDefinitions
     public static readonly MinecraftPacketIdMapping[] ClientboundLoginPluginRequest =
     [
         new(0x04, ProtocolVersion.Oldest)
+    ];
+
+    /// <summary>Mappings for the clientbound login cookie-request packet.</summary>
+    public static readonly MinecraftPacketIdMapping[] ClientboundLoginCookieRequest =
+    [
+        new(0x05, ProtocolVersion.MINECRAFT_1_20_5)
     ];
 
     /// <summary>Mappings for the clientbound login apply-options packet.</summary>
@@ -204,6 +216,20 @@ public static class PacketIdDefinitions
     [
         new(0x03, ProtocolVersion.MINECRAFT_1_20_2),
         new(0x04, ProtocolVersion.MINECRAFT_1_20_5)
+    ];
+
+    /// <summary>Mappings for the clientbound configuration store-cookie packet.</summary>
+    public static readonly MinecraftPacketIdMapping[] ClientboundConfigurationStoreCookie =
+    [
+        new(0x0A, ProtocolVersion.MINECRAFT_1_20_5),
+        new(0x0B, ProtocolVersion.MINECRAFT_26_3)
+    ];
+
+    /// <summary>Mappings for the clientbound configuration transfer packet.</summary>
+    public static readonly MinecraftPacketIdMapping[] ClientboundConfigurationTransfer =
+    [
+        new(0x0B, ProtocolVersion.MINECRAFT_1_20_5),
+        new(0x0C, ProtocolVersion.MINECRAFT_26_3)
     ];
 
     #endregion
