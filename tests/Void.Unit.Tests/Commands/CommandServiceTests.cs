@@ -187,6 +187,23 @@ public class CommandServiceTests
     }
 
     [Fact]
+    public async Task ParsesWhileARedirectIsTakenAway()
+    {
+        await ReadWhileARedirectIsTakenAwayAsync(20_000, async dispatcher => await dispatcher.ParseAsync(new StringReader("dye fast"), new CommandSource(), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ShowsUsageWhileARedirectIsTakenAway()
+    {
+        // The reads that this test guards against came right after one another, so it takes many more tries to get between them
+        await ReadWhileARedirectIsTakenAwayAsync(1_000_000, async dispatcher =>
+        {
+            await dispatcher.GetSmartUsageAsync(dispatcher.Root, new CommandSource(), TestContext.Current.CancellationToken);
+            await dispatcher.GetAllUsageAsync(dispatcher.Root, new CommandSource(), restricted: false, TestContext.Current.CancellationToken);
+        });
+    }
+
+    [Fact]
     public async Task SuggestsWhatACommandSuggests()
     {
         var commands = CreateCommand(new CapturingLogger(), (context, builder, cancellationToken) => ValueTask.FromResult(builder.Suggest("red", new LiteralMessage("A color")).Build()));
@@ -308,6 +325,93 @@ public class CommandServiceTests
 
         Assert.Same(paint, Assert.Single(root.Children).RedirectTarget);
         Assert.Empty(paint.Children);
+    }
+
+    [Fact]
+    public void RedirectsToRemovedCommandsAreTakenFromCommandsThatStay()
+    {
+        var root = UnloadPlugin((commands, root) =>
+        {
+            commands.Register(builder => builder.Literal("paint").Requires((_, _) => ValueTask.FromResult(true)).Executes(_ => 0));
+            commands.Register(builder => builder.Literal("stays").Executes(ExecutorOfTheProxy).Redirect(root.GetChild("paint")));
+        });
+
+        // The command still has its own handler, so it stays. Its redirect would keep the removed command, and with it the plugin.
+        Assert.Null(root.GetChild("stays").RedirectTarget);
+        Assert.Single(root.Children);
+    }
+
+    [Fact]
+    public void RedirectToACommandThatOnlyLostItsHandlerIsTaken()
+    {
+        var root = UnloadPlugin((commands, root) =>
+        {
+            commands.Register(builder => builder.Literal("paint").Executes(_ => 0));
+            commands.Register(builder => builder.Literal("stays").Executes(ExecutorOfTheProxy).Redirect(root.GetChild("paint")));
+        });
+
+        // Nothing of the plugin is left on the removed command, but it can't run any more
+        Assert.Null(root.GetChild("stays").RedirectTarget);
+        Assert.Single(root.Children);
+    }
+
+    [Fact]
+    public void RedirectIsTakenFromACommandThatStaysForItsSubcommand()
+    {
+        var root = UnloadPlugin((commands, root) =>
+        {
+            commands.Register(builder => builder.Literal("paint").Requires((_, _) => ValueTask.FromResult(true)).Executes(_ => 0));
+
+            var stays = new LiteralCommandNode("stays", null, null, root.GetChild("paint"), null, false);
+            stays.AddChild(LiteralArgumentBuilder.Create("more").Executes(ExecutorOfTheProxy).Build());
+            root.AddChild(stays);
+        });
+
+        Assert.Null(root.GetChild("stays").RedirectTarget);
+        Assert.Equal("more", Assert.Single(root.GetChild("stays").Children).Name);
+    }
+
+    [Fact]
+    public void RedirectIsTakenFromASubcommand()
+    {
+        var root = UnloadPlugin((commands, root) =>
+        {
+            commands.Register(builder => builder.Literal("paint").Requires((_, _) => ValueTask.FromResult(true)).Executes(_ => 0));
+            commands.Register(builder => builder.Literal("stays").Then(builder => builder.Literal("sub").Executes(ExecutorOfTheProxy).Redirect(root.GetChild("paint"))));
+        });
+
+        Assert.Null(root.GetChild("stays").GetChild("sub").RedirectTarget);
+    }
+
+    /// <summary>Reads the commands again and again, while the redirect of one of them is set and taken away as by a plugin that unloads.</summary>
+    private static async Task ReadWhileARedirectIsTakenAwayAsync(int times, Func<CommandDispatcher, ValueTask> readAsync)
+    {
+        var paint = LiteralArgumentBuilder.Create("paint").Then(LiteralArgumentBuilder.Create("fast").Executes(ExecutorOfTheProxy)).Build();
+        var dye = LiteralArgumentBuilder.Create("dye").Build();
+        var dispatcher = new CommandDispatcher();
+        dispatcher.Root.AddChild(dye);
+
+        using var changing = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+
+        var change = Task.Run(() =>
+        {
+            while (!changing.IsCancellationRequested)
+            {
+                dye.RedirectTarget = paint;
+                dye.RedirectTarget = null;
+            }
+        }, TestContext.Current.CancellationToken);
+
+        try
+        {
+            for (var read = 0; read < times; read++)
+                await readAsync(dispatcher);
+        }
+        finally
+        {
+            await changing.CancelAsync();
+            await change;
+        }
     }
 
     private static CommandService CreateCommand(CapturingLogger logger, SuggestionProvider suggestions)
