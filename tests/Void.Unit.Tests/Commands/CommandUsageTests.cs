@@ -42,4 +42,27 @@ public class CommandUsageTests
         Assert.Equal("paint [again]", (await dispatcher.GetSmartUsageAsync(dispatcher.Root, source, TestContext.Current.CancellationToken))[paint]);
         Assert.Equal("[again] -> paint", (await dispatcher.GetSmartUsageAsync(paint, source, TestContext.Current.CancellationToken))[again]);
     }
+
+    [Fact]
+    public async Task UsageShowsAChoiceBetweenItsBrackets()
+    {
+        var source = StandIn.Create<ICommandSource>((_, _) => null);
+        var dispatcher = new CommandDispatcher();
+
+        // The first command needs one of its two children, the second also runs without one.
+        var mix = LiteralArgumentBuilder.Create("mix").Build();
+        var optional = LiteralArgumentBuilder.Create("optional").Executes(_ => 0).Build();
+
+        foreach (var command in new[] { mix, optional })
+        {
+            command.AddChild(LiteralArgumentBuilder.Create("x").Executes(_ => 0).Build());
+            command.AddChild(LiteralArgumentBuilder.Create("y").Executes(_ => 0).Build());
+            dispatcher.Root.AddChild(command);
+        }
+
+        var smartUsage = await dispatcher.GetSmartUsageAsync(dispatcher.Root, source, TestContext.Current.CancellationToken);
+
+        Assert.Equal("mix (x|y)", smartUsage[mix]);
+        Assert.Equal("optional [x|y]", smartUsage[optional]);
+    }
 }
