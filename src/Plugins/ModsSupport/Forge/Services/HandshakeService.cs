@@ -129,6 +129,10 @@ public class HandshakeService(IPlayerContext context) : IEventListener
         if (!_playerMods.TryGetValue(@event.Player, out var mods))
             return;
 
+        // A player that a server transferred to the proxy says so in its handshake, which a server refuses unless it accepts transfers. So
+        // the player logs in at the server like the players without mods, whose handshake the proxy writes itself.
+        mods.HandshakePacket.NextState = 2;
+
         @event.Result = new HandshakeBuildEventResult(mods.HandshakePacket, mods.HandshakePacket.ServerAddress, mods.HandshakePacket.NextState, mods.HandshakePacket.Markers.Contains(ForgeMarker.Fml.Name));
     }
 
