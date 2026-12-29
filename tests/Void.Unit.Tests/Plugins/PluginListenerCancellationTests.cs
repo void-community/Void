@@ -34,7 +34,7 @@ public class PluginListenerCancellationTests : IAsyncLifetime
                 _loggedExceptions.Enqueue(arguments[3]);
 
             return null;
-        }), root);
+        }));
 
         root.RegisterInstance<IEventService>(_events);
         root.RegisterInstance<IDependencyService>(_dependencies);

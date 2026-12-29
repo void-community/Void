@@ -227,23 +227,6 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         await Task.WhenAll(scopes.Select(scope => DisposeContainerAsync(scope, cancellationToken).AsTask()));
     }
 
-    public bool TryGetServiceReuse(Type serviceType, out ServiceLifetime reuse)
-    {
-        var registration = FindPluginContainer(serviceType.Assembly) is { } pluginContainer
-            ? pluginContainer.Root.Container.GetServiceRegistrations().FirstOrDefault(registration => registration.ServiceType == serviceType)
-            : default;
-        var registered = registration.Factory is not null;
-
-        reuse = registration.Factory?.Reuse switch
-        {
-            SingletonReuse => ServiceLifetime.Singleton,
-            CurrentScopeReuse => ServiceLifetime.Scoped,
-            _ => ServiceLifetime.Transient
-        };
-
-        return registered;
-    }
-
     public IServiceProvider GetEntryPoint(IPlayer player, Assembly? preferredAssembly = null)
     {
         preferredAssembly = preferredAssembly is null ? null : GetPluginAssembly(preferredAssembly);
@@ -290,20 +273,6 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
         }
 
         return services;
-    }
-
-    public bool IsInPlayerScope(IPlayer player, object service)
-    {
-        var serviceType = service.GetType();
-        var playerStableHashCode = player.GetStableHashCode();
-
-        if (FindPluginContainer(serviceType.Assembly) is not { } pluginContainer)
-            return false;
-
-        if (!pluginContainer.Scopes.TryGetValue(playerStableHashCode, out var playerScope))
-            return false;
-
-        return playerScope.CurrentScope.SelectMany(scope => scope.GetSnapshotOfServicesWithFactoryIDs()).Any(scopedService => ReferenceEquals(scopedService.Value, service));
     }
 
     // Runs after the plugin's own unloading listeners. Those still use the plugin's services and listen to the events they raise, such as a kick.
@@ -576,7 +545,16 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
 
                 if (service is IEventListener listener)
                 {
-                    events.RegisterListeners(FindPluginContainer(listener.GetType().Assembly)?.CancellationToken ?? CancellationToken.None, listener);
+                    var scope = (serviceProvider as IResolverContext)?.CurrentScope;
+
+                    // A listener from the scope of a player only hears of that player
+                    var player = IsInScope(scope, listener) ? playerContext?.Player : null;
+
+                    // A disposed scope can't tell anymore that the listener is from it. Its player left or its plugin unloaded meanwhile.
+                    if (scope is { IsDisposed: true })
+                        return service;
+
+                    events.RegisterListeners(player, FindPluginContainer(listener.GetType().Assembly)?.CancellationToken ?? CancellationToken.None, listener);
 
                     // A player can connect while a plugin unloads. It then resolves the plugin's services after the plugin's listeners were unregistered.
                     // A player can also leave while its services are being activated. Its scopes, and their listeners, are disposed in the meantime.
@@ -628,6 +606,11 @@ public class DependencyService(ILogger<DependencyService> logger, IContainer roo
                 .Select(serviceProvider => serviceProvider.Container)
                 .SelectMany(container => container.GetServiceRegistrations())
                 .Any(registration => Matches(serviceType, registration.ServiceType) && registration.Factory?.Reuse is SingletonReuse);
+        }
+
+        static bool IsInScope(IScope? currentScope, object service)
+        {
+            return currentScope is not null && currentScope.SelectMany(scope => scope.GetSnapshotOfServicesWithFactoryIDs()).Any(scopedService => ReferenceEquals(scopedService.Value, service));
         }
 
         static bool Matches(Type requestedServiceType, Type registeredServiceType)

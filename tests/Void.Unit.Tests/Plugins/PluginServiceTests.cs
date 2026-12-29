@@ -88,7 +88,7 @@ public class PluginServiceTests
     private static PluginService CreatePluginService(string workingDirectory, out EventService events)
     {
         var root = new Container();
-        events = new EventService(NullLogger<EventService>.Instance, root);
+        events = new EventService(NullLogger<EventService>.Instance);
         var dependencies = new DependencyService(NullLogger<DependencyService>.Instance, root);
         var containers = new CopyOnWriteCollection<WeakPluginContainer>();
 

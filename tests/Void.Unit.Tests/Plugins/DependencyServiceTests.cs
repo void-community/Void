@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net.Sockets;
 using System.Threading;
@@ -205,6 +206,80 @@ public class DependencyServiceTests
         Assert.Equal(1, stayingService.Disposals);
     }
 
+    [Theory]
+    [InlineData(ServiceLifetime.Scoped, typeof(EventListener), 1)]
+    [InlineData(ServiceLifetime.Scoped, typeof(IPlayerEventListener), 1)]
+    [InlineData(ServiceLifetime.Singleton, typeof(EventListener), 1)]
+    [InlineData(ServiceLifetime.Transient, typeof(EventListener), 2)]
+    public async Task OnlyScopedListenersAreLimitedToTheirPlayer(ServiceLifetime lifetime, Type serviceType, int listenersPerEvent)
+    {
+        var (events, dependencies) = CreateServices();
+        dependencies.Register(services => services.Add(new ServiceDescriptor(serviceType, typeof(EventListener), lifetime)), activate: false);
+
+        IPlayerContext[] players = [PlayerContext(1), PlayerContext(2)];
+
+        foreach (var player in players)
+            dependencies.GetEntryPoint(player.Player).GetRequiredService(serviceType);
+
+        foreach (var player in players)
+        {
+            var @event = new PlayerEvent(player.Player);
+            await events.ThrowAsync(@event, TestContext.Current.CancellationToken);
+
+            Assert.Equal(listenersPerEvent, @event.Listeners.Count);
+        }
+    }
+
+    [Fact]
+    public async Task ScopedListenerHearsNoOtherPlayerWhileItsPluginUnloads()
+    {
+        var root = new Container(DryIocAdapter.MicrosoftDependencyInjectionRules);
+        var events = new EventService(NullLogger<EventService>.Instance);
+        var dependencies = new DependencyService(NullLogger<DependencyService>.Instance, root);
+        var otherPlayersEvent = new PlayerEvent(PlayerContext(2).Player);
+        Task? otherPlayer = null;
+
+        root.RegisterInstance(StandIn.Create<IEventService>((method, arguments) =>
+        {
+            // The services of the plugin are gone when its listeners are removed. An event of another player comes right then.
+            if (method.Name is nameof(IEventService.UnregisterListeners))
+                otherPlayer = events.ThrowAsync(otherPlayersEvent, TestContext.Current.CancellationToken).AsTask();
+
+            return method.Invoke(events, arguments);
+        }));
+
+        var plugin = await dependencies.CreateInstanceAsync<TestPlugin>(TestContext.Current.CancellationToken);
+        dependencies.Register(services => services.AddScoped<EventListener>(), activate: false);
+        dependencies.ActivatePlayerScope(PlayerContext(1));
+
+        await dependencies.OnPluginUnloaded(new PluginUnloadedEvent(plugin), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(otherPlayer);
+        await otherPlayer;
+        Assert.Empty(otherPlayersEvent.Listeners);
+        Assert.Empty(events.Listeners);
+    }
+
+    [Fact]
+    public async Task ListenerWhosePlayerLeavesAsItIsCreatedIsNotRegistered()
+    {
+        var (events, dependencies) = CreateServices();
+        var player = PlayerContext(1);
+        Task? leaving = null;
+
+        dependencies.Register(services => services.AddScoped(_ =>
+        {
+            leaving = dependencies.DisposePlayerScopeAsync(player, TestContext.Current.CancellationToken).AsTask();
+            return new EventListener();
+        }), activate: false);
+
+        dependencies.GetEntryPoint(player.Player).GetService<EventListener>();
+
+        Assert.NotNull(leaving);
+        await leaving;
+        Assert.Empty(events.Listeners.OfType<EventListener>());
+    }
+
     [Fact]
     public async Task PlayerThatLeavesHasNoListenersWhileItsServicesAreDisposed()
     {
@@ -287,7 +362,7 @@ public class DependencyServiceTests
     private static (EventService Events, DependencyService Dependencies) CreateServices()
     {
         var root = new Container(DryIocAdapter.MicrosoftDependencyInjectionRules);
-        var events = new EventService(NullLogger<EventService>.Instance, root);
+        var events = new EventService(NullLogger<EventService>.Instance);
         var dependencies = new DependencyService(NullLogger<DependencyService>.Instance, root);
 
         root.RegisterInstance<IEventService>(events);
@@ -396,6 +471,19 @@ public class DependencyServiceTests
             await Task.Yield();
             throw new InvalidOperationException("synthetic failure");
         }
+    }
+
+    public sealed record PlayerEvent(IPlayer Player) : IScopedEvent
+    {
+        public List<EventListener> Listeners { get; } = [];
+    }
+
+    public interface IPlayerEventListener;
+
+    public sealed class EventListener : IPlayerEventListener, IEventListener
+    {
+        [Subscribe]
+        public void OnPlayerEvent(PlayerEvent @event) => @event.Listeners.Add(this);
     }
 
     public sealed class PlayerListener(IEventService events) : IEventListener, IDisposable

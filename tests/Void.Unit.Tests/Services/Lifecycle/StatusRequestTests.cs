@@ -1,7 +1,6 @@
 using System;
 using System.Net.Sockets;
 using System.Threading.Tasks;
-using DryIoc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Network;
 using Void.Minecraft.Players;
@@ -12,9 +11,7 @@ using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Network.Channels;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
-using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Events;
-using Void.Proxy.Plugins.Dependencies;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Lifecycle;
 using Xunit;
 using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
@@ -40,9 +37,7 @@ public class StatusRequestTests
         var link = StandIn.Create<ILink>((method, _) => method.Name is "get_PlayerChannel" ? playerChannel : null);
         var service = new LifecycleService(NullLogger<LifecycleService>.Instance, StandIn.Create<IEventService>((_, _) => null), StandIn.Create<IPlayerService>((_, _) => null));
 
-        var container = new Container();
-        container.RegisterInstance<IDependencyService>(new DependencyService(NullLogger<DependencyService>.Instance, container));
-        var events = new EventService(NullLogger<EventService>.Instance, container);
+        var events = new EventService(NullLogger<EventService>.Instance);
 
         // The platform looks for the next server. It registers its listener before the plugins do.
         var platform = new NextServerSearch(() => closed);

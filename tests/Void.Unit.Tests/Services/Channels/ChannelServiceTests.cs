@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using DryIoc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Network.Messages.Packets;
 using Void.Minecraft.Profiles;
@@ -14,11 +13,9 @@ using Void.Proxy.Api.Network;
 using Void.Proxy.Api.Network.Channels;
 using Void.Proxy.Api.Network.Messages;
 using Void.Proxy.Api.Players;
-using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Events;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
-using Void.Proxy.Plugins.Dependencies;
 using Xunit;
 using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
 using Latest = Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest;
@@ -180,9 +177,7 @@ public class ChannelServiceTests
                 _ => null
             });
 
-            var container = new Container();
-            _events = new EventService(NullLogger<EventService>.Instance, container);
-            container.RegisterInstance<IDependencyService>(new DependencyService(NullLogger<DependencyService>.Instance, container));
+            _events = new EventService(NullLogger<EventService>.Instance);
             _events.RegisterListeners([new Oldest.Channels.ChannelService(), new Middle.Channels.ChannelService(), new Latest.Channels.ChannelService(), .. listeners]);
 
             Messages = new Queue<INetworkMessage>(messages);

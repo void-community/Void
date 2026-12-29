@@ -1,10 +1,14 @@
+using System;
 using System.Linq;
+using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
-using DryIoc;
 using Microsoft.Extensions.Logging.Abstractions;
+using Void.Minecraft.Network;
+using Void.Minecraft.Players;
 using Void.Proxy.Api.Events;
-using Void.Proxy.Api.Plugins.Dependencies;
+using Void.Proxy.Api.Players;
+using Void.Proxy.Api.Players.Contexts;
 using Void.Proxy.Events;
 using Xunit;
 using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
@@ -66,14 +70,52 @@ public class EventServiceTests
         Assert.Equal(1, registered.Count);
     }
 
+    [Fact]
+    public async Task ListenerOfAPlayerReceivesTheEventsOfThatPlayer()
+    {
+        var events = CreateEvents();
+        using var client = new TcpClient();
+        var listener = new PlayerListener();
+        events.RegisterListeners(Player(client, ProtocolVersion.Oldest), TestContext.Current.CancellationToken, listener);
+
+        // The proxy replaces the object of a player once it knows more about it
+        await events.ThrowAsync(new PlayerEvent(Player(client, ProtocolVersion.Latest)), TestContext.Current.CancellationToken);
+        using var otherClient = new TcpClient();
+        await events.ThrowAsync(new PlayerEvent(Player(otherClient, ProtocolVersion.Latest)), TestContext.Current.CancellationToken);
+        await events.ThrowAsync(new CountedEvent(), TestContext.Current.CancellationToken);
+
+        Assert.Equal((1, 2, 1), (listener.OwnPlayerEvents, listener.PlayerEvents, listener.OtherEvents));
+    }
+
+    private static MinecraftPlayer Player(TcpClient client, ProtocolVersion version)
+    {
+        return new MinecraftPlayer(client, StandIn.Create<IPlayerContext>((_, _) => null), remoteEndPoint: "127.0.0.1:50000", DateTimeOffset.UtcNow, version);
+    }
+
     private static EventService CreateEvents()
     {
-        var container = new Container();
-        container.RegisterInstance(StandIn.Create<IDependencyService>((_, _) => null));
-        return new EventService(NullLogger<EventService>.Instance, container);
+        return new EventService(NullLogger<EventService>.Instance);
     }
 
     public sealed record CountedEvent : IEvent;
+
+    public sealed record PlayerEvent(IPlayer Player) : IScopedEvent;
+
+    public sealed class PlayerListener : IEventListener
+    {
+        public int OwnPlayerEvents { get; private set; }
+        public int PlayerEvents { get; private set; }
+        public int OtherEvents { get; private set; }
+
+        [Subscribe]
+        public void OnOwnPlayerEvent(PlayerEvent @event) => OwnPlayerEvents++;
+
+        [Subscribe(bypassScopedFilter: true)]
+        public void OnPlayerEvent(PlayerEvent @event) => PlayerEvents++;
+
+        [Subscribe]
+        public void OnCountedEvent(CountedEvent @event) => OtherEvents++;
+    }
 
     public sealed class UnregisteringListener(EventService events, IEventListener listener) : IEventListener
     {

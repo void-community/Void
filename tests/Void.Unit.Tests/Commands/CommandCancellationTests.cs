@@ -2,7 +2,6 @@ using System;
 using System.Collections;
 using System.Net.Sockets;
 using System.Threading.Tasks;
-using DryIoc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Network;
 using Void.Minecraft.Players;
@@ -16,9 +15,7 @@ using Void.Proxy.Api.Network;
 using Void.Proxy.Api.Network.Messages;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
-using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Events;
-using Void.Proxy.Plugins.Dependencies;
 using Xunit;
 using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
 using V1_12_2 = Void.Proxy.Plugins.ProtocolSupport.Java.v1_7_2_to_1_12_2;
@@ -104,10 +101,8 @@ public class CommandCancellationTests
     public async Task PluginStopsAProxyCommandWithoutASpecialOrder()
     {
         var executed = false;
-        var container = new Container();
-        container.RegisterInstance<IDependencyService>(new DependencyService(NullLogger<DependencyService>.Instance, container));
 
-        var events = new EventService(NullLogger<EventService>.Instance, container);
+        var events = new EventService(NullLogger<EventService>.Instance);
         var commands = StandIn.Create<ICommandService>((method, _) =>
         {
             executed |= method.Name is nameof(ICommandService.ExecuteAsync);

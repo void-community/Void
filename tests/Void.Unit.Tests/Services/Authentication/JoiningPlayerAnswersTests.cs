@@ -26,7 +26,6 @@ using Void.Proxy.Plugins.Common.Events;
 using Void.Proxy.Plugins.Common.Network.Messages.Binary;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
-using Void.Proxy.Plugins.Dependencies;
 using Void.Unit.Tests.Network.Packets;
 using Xunit;
 using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
@@ -163,12 +162,11 @@ public class JoiningPlayerAnswersTests
             _protocolVersion = protocolVersion;
 
             var services = new Container();
-            Events = new EventService(NullLogger<EventService>.Instance, services);
+            Events = new EventService(NullLogger<EventService>.Instance);
             _authentication = new ExposedAuthenticationService(Events);
 
             services.RegisterInstance<IEventService>(Events);
             services.RegisterInstance<ILoggerFactory>(NullLoggerFactory.Instance);
-            services.RegisterInstance<IDependencyService>(new DependencyService(NullLogger<DependencyService>.Instance, services));
 
             var context = StandIn.Create<IPlayerContext>((method, _) => method.Name switch
             {

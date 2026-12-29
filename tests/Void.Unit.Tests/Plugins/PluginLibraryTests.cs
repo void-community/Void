@@ -32,7 +32,7 @@ public class PluginLibraryTests : IAsyncLifetime
     {
         _listener = PluginAssemblies.LoadLibrary(_plugin, "Library", typeof(LibraryListener));
         _dependencies = new DependencyService(NullLogger<DependencyService>.Instance, _root);
-        _events = new EventService(NullLogger<EventService>.Instance, _root);
+        _events = new EventService(NullLogger<EventService>.Instance);
 
         _root.RegisterInstance<IEventService>(_events);
         _root.RegisterInstance<IDependencyService>(_dependencies);
@@ -61,15 +61,15 @@ public class PluginLibraryTests : IAsyncLifetime
     public async Task ServicesAreRemovedWithThePlugin(bool registeredByLibrary)
     {
         RegisterListener(registeredByLibrary);
-        Assert.True(_dependencies.TryGetServiceReuse(_listener, out var reuse));
-        Assert.Equal(ServiceLifetime.Scoped, reuse);
 
         _dependencies.ActivatePlayerScope(DependencyServiceTests.PlayerContext(1));
         Assert.Contains(_events.Listeners, listener => listener.GetType() == _listener);
 
         await UnloadPluginAsync();
-        Assert.False(_dependencies.TryGetServiceReuse(_listener, out _));
         Assert.DoesNotContain(_events.Listeners, listener => listener.GetType() == _listener);
+
+        // The next player can't get the listener, because the plugin's services are gone
+        Assert.Null(_dependencies.GetEntryPoint(DependencyServiceTests.PlayerContext(2).Player).GetService(_listener));
     }
 
     [Fact]

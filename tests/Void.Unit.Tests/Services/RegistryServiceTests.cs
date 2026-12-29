@@ -4,7 +4,6 @@ using System.IO;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
-using DryIoc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Void.Minecraft.Buffers;
@@ -27,12 +26,10 @@ using Void.Proxy.Api.Network.Streams.Recyclable;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
 using Void.Proxy.Api.Plugins;
-using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Events;
 using Void.Proxy.Plugins.Common.Network.Messages.Binary;
 using Void.Proxy.Plugins.Common.Network.Streams.Packet;
 using Void.Proxy.Plugins.Common.Services.Registries;
-using Void.Proxy.Plugins.Dependencies;
 using Xunit;
 using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
 
@@ -192,9 +189,7 @@ public class RegistryServiceTests
             return null;
         });
 
-        var services = new Container();
-        var events = new EventService(NullLogger<EventService>.Instance, services);
-        services.RegisterInstance<IDependencyService>(new DependencyService(NullLogger<DependencyService>.Instance, services));
+        var events = new EventService(NullLogger<EventService>.Instance);
         events.RegisterListeners(listener, new RegistryService(logger, events));
 
         INetworkMessage message = isProtocolPacket ? new ProtocolPacket { Data = Message } : new MinecraftBinaryPacket(PacketId, new MemoryStream(Message));
