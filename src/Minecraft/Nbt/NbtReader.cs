@@ -67,6 +67,7 @@ public class NbtReader(Stream stream, FormatOptions options, bool leaveOpen = fa
     /// <param name="named">Whether the tag includes a name field.</param>
     /// <returns>The parsed tag.</returns>
     /// <exception cref="EndOfStreamException">The stream ends before the tag does, in a format without <see cref="FormatOptions.VarIntegers"/>.</exception>
+    /// <exception cref="FormatException">Lists and compounds in the tag are nested deeper than 513 levels.</exception>
     public new Tag ReadTag(bool named = true)
     {
         var type = ReadType();
@@ -83,23 +84,34 @@ public class NbtReader(Stream stream, FormatOptions options, bool leaveOpen = fa
             return tag;
         }
 
-        var tag2 = type switch
+        Tag tag2;
+
+        try
         {
-            TagType.End => new EndTag() as Tag,
-            TagType.Byte => ReadByte(named),
-            TagType.Short => ReadShort(named),
-            TagType.Int => ReadInt(named),
-            TagType.Long => ReadLong(named),
-            TagType.Float => ReadFloat(named),
-            TagType.Double => ReadDouble(named),
-            TagType.ByteArray => ReadByteArray(named),
-            TagType.String => ReadString(named),
-            TagType.List => ReadList(named),
-            TagType.Compound => ReadCompound(named),
-            TagType.IntArray => ReadIntArray(named),
-            TagType.LongArray => ReadLongArray(named),
-            _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
-        };
+            EnterTag(type);
+
+            tag2 = type switch
+            {
+                TagType.End => new EndTag() as Tag,
+                TagType.Byte => ReadByte(named),
+                TagType.Short => ReadShort(named),
+                TagType.Int => ReadInt(named),
+                TagType.Long => ReadLong(named),
+                TagType.Float => ReadFloat(named),
+                TagType.Double => ReadDouble(named),
+                TagType.ByteArray => ReadByteArray(named),
+                TagType.String => ReadString(named),
+                TagType.List => ReadList(named),
+                TagType.Compound => ReadCompound(named),
+                TagType.IntArray => ReadIntArray(named),
+                TagType.LongArray => ReadLongArray(named),
+                _ => throw new ArgumentOutOfRangeException(nameof(type), type, null),
+            };
+        }
+        finally
+        {
+            LeaveTag(type);
+        }
 
         OnTagRead(tag2);
         return tag2;
