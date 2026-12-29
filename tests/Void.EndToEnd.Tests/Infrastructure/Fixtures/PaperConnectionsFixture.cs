@@ -18,19 +18,13 @@ namespace Void.EndToEnd.Tests.Infrastructure.Fixtures;
 /// </summary>
 public abstract class PaperConnectionsFixture(ProtocolVersion protocolVersion) : ConnectionsFixture(protocolVersion)
 {
-    private const int ServerCount = 2;
-
     private MinecraftServer[]? _servers;
-    private MinecraftServer? _onlineServer;
-    private Exception? _onlineServerFailure;
 
     public override bool IsAvailable => _servers is not null;
 
     public override IReadOnlyList<MinecraftServer> Servers => _servers ?? throw new InvalidOperationException($"{nameof(Servers)} are not started.");
 
     public override GameSetup? Setup => null;
-
-    public override MinecraftServer OnlineServer => _onlineServer ?? throw new InvalidOperationException($"{nameof(OnlineServer)} is not started.", _onlineServerFailure);
 
     protected override async Task StartServersAsync()
     {
@@ -61,35 +55,23 @@ public abstract class PaperConnectionsFixture(ProtocolVersion protocolVersion) :
 
     private async Task StartServersAsync(ReleaseVersion release, bool vanilla)
     {
-        Task<PaperServer>[] serverTasks = [PaperServer.CreateAsync(release, vanilla, "server-1.log", TestContext.Current.CancellationToken), PaperServer.CreateAsync(release, vanilla, "server-2.log", TestContext.Current.CancellationToken)];
-
-        if (HasOnlineServer)
-            serverTasks = [.. serverTasks, PaperServer.CreateAsync(release, vanilla, "server-online.log", TestContext.Current.CancellationToken, sessionServer: SessionServer)];
+        var sessionServer = HasOnlineMode ? SessionServer : null;
+        Task<PaperServer>[] serverTasks = [PaperServer.CreateAsync(release, vanilla, "server-1.log", TestContext.Current.CancellationToken, sessionServer: sessionServer), PaperServer.CreateAsync(release, vanilla, "server-2.log", TestContext.Current.CancellationToken, sessionServer: sessionServer)];
 
         try
         {
-            await Task.WhenAll(serverTasks);
-        }
-        catch (Exception exception) when (serverTasks[..ServerCount].All(task => task.IsCompletedSuccessfully))
-        {
-            // Only the server in online mode didn't start, and it differs from the others only by what the tests add to it. So the test that
-            // plays on it fails with the cause, and the other tests play.
-            _onlineServerFailure = exception;
+            _servers = await Task.WhenAll(serverTasks);
         }
         catch
         {
             await Task.WhenAll(serverTasks.Where(task => task.IsCompletedSuccessfully).Select(task => task.Result.DisposeAsync().AsTask()));
             throw;
         }
-
-        var servers = serverTasks.Where(task => task.IsCompletedSuccessfully).Select(task => task.Result).ToArray();
-
-        _servers = servers[..ServerCount];
-        _onlineServer = servers.ElementAtOrDefault(ServerCount);
     }
 
     protected override async Task DisposeServersAsync()
     {
-        await Task.WhenAll((_servers ?? []).Append(_onlineServer).OfType<MinecraftServer>().Select(server => server.DisposeAsync().AsTask()));
+        if (_servers is { } servers)
+            await Task.WhenAll(servers.Select(server => server.DisposeAsync().AsTask()));
     }
 }

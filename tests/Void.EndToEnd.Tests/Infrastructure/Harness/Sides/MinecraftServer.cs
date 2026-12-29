@@ -29,6 +29,12 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
     private const int PrivateKeySize = 1024;
     // The numbers Java keeps an RSA private key as: its modulus, its two exponents, its two primes, and what it computes faster with
     private static readonly string[] PrivateKeyNumbers = ["n", "e", "d", "p", "q", "pe", "qe", "coeff"];
+    // The thread a server of any version and loader plays its game on
+    private const string ServerThreadName = "Server thread";
+    // Minecraft's class of a server, as Java writes its name down after its package, which Paper before Minecraft 1.17 has its own for
+    private const string ServerClassSignatureEnd = "/MinecraftServer;";
+    private const string ProxySignature = "Ljava/net/Proxy;";
+    private const string BooleanSignature = "Z";
     private static readonly TimeSpan StatusPollInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan LogPollInterval = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan StallCheckInterval = TimeSpan.FromSeconds(10);
@@ -106,8 +112,37 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
     }
 
     /// <summary>
-    /// Reads the private key a server in online mode makes when it starts, out of the server's memory, as a debugger does. The server gives
-    /// the key to nobody, while a proxy that leaves logging players in to the server needs it to read what the two then say to each other.
+    /// Switches a running server to online mode, where it logs its players in at a session server, or back to offline mode. A server reads
+    /// its mode from its settings only when it starts, so this changes the mode in the server's memory, as a debugger does. Players that log
+    /// in from then on are logged in the new way.
+    /// </summary>
+    public async Task SetOnlineModeAsync(bool onlineMode, CancellationToken cancellationToken = default)
+    {
+        using var debugger = await JavaDebugger.AttachAsync(Container.Hostname, Container.GetMappedPublicPort(JavaDebugger.Port), cancellationToken);
+
+        if (await debugger.FindThreadAsync(ServerThreadName, cancellationToken) is not { } serverThread)
+            throw new IntegrationTestException($"The server has no thread named {ServerThreadName}");
+
+        // A server keeps the thread it plays on, as its worlds do.
+        foreach (var referrer in await debugger.FindReferrersAsync(serverThread, cancellationToken))
+        {
+            var fields = (await debugger.ReadFieldsAsync(referrer, cancellationToken)).Where(field => field.ClassSignature.EndsWith(ServerClassSignatureEnd, StringComparison.Ordinal));
+
+            // Each version and loader names the field of the mode in its own way, such as onlineMode, W or f_129705_, and all of them declare
+            // it right after the proxy that the server reaches Mojang through.
+            if (fields.SkipWhile(field => field.Signature is not ProxySignature).ElementAtOrDefault(1) is not { Signature: BooleanSignature } mode)
+                continue;
+
+            await debugger.WriteFieldAsync(referrer, mode, onlineMode, cancellationToken);
+            return;
+        }
+
+        throw new IntegrationTestException($"Nothing that keeps the thread named {ServerThreadName} is a server that declares its mode after its proxy");
+    }
+
+    /// <summary>
+    /// Reads the private key a server makes when it starts, out of the server's memory, as a debugger does. The server gives the key to
+    /// nobody, while a proxy that leaves logging players in to the server needs it to read what the two then say to each other.
     /// </summary>
     public async Task<byte[]> ReadPrivateKeyAsync(CancellationToken cancellationToken = default)
     {
@@ -219,20 +254,16 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
     }
 
     /// <summary>
-    /// Puts a server in online mode, where it logs its players in at a session server, and lets a debugger attach to it, which reads its
-    /// private key. A debugger runs code in the server it attaches to, and its port is published as the server's other ports are, on every
-    /// address of the machine that runs Docker.
+    /// Lets a server be switched to online mode, where it logs its players in at a session server, and lets a debugger attach to it, which
+    /// switches the mode and reads the server's private key. A debugger runs code in the server it attaches to, and its port is published as
+    /// the server's other ports are, on every address of the machine that runs Docker.
     /// </summary>
     /// <param name="jvmOptions">What else the server starts its Java with, which the image takes in the same variable.</param>
-    protected static ContainerBuilder WithOnlineMode(ContainerBuilder builder, SessionServer sessionServer, string jvmOptions)
+    protected static ContainerBuilder WithSessionServer(ContainerBuilder builder, SessionServer sessionServer, string jvmOptions)
     {
         return builder
             .WithDockerHost()
             .WithPortBinding(JavaDebugger.Port, assignRandomHostPort: true)
-            .WithEnvironment("ONLINE_MODE", "TRUE")
-            // "Whether to only allow players with a Mojang-signed public key to join the server." A game that logs in elsewhere has no such key.
-            // https://minecraft.wiki/w/Server.properties?oldid=3950251
-            .WithEnvironment("ENFORCE_SECURE_PROFILE", "FALSE")
             .WithEnvironment("JVM_OPTS", string.Join(' ', [jvmOptions, JavaDebugger.JvmArgument, .. sessionServer.JvmArguments]));
     }
 

@@ -22,7 +22,7 @@ public record PaperServer(IContainer Container, string LogFileName) : MinecraftS
     private const string JvmOptions = "-Dpaper.playerconnection.keepalive=120 -DPaper.IgnoreJavaVersion=true";
 
     /// <param name="vanilla">Whether to start vanilla Minecraft's server rather than Paper's.</param>
-    /// <param name="sessionServer">Where the server logs its players in, in online mode, or <see langword="null"/> for a server in offline mode.</param>
+    /// <param name="sessionServer">Where the server logs its players in while a test has it in online mode, or <see langword="null"/> for a server that stays in offline mode.</param>
     public static async Task<PaperServer> CreateAsync(ReleaseVersion release, bool vanilla, string logFileName, CancellationToken cancellationToken = default, int? maximumPlayers = null, SessionServer? sessionServer = null)
     {
         // The image has no Java 16 variant, and Java 17 runs those releases too.
@@ -69,7 +69,7 @@ public record PaperServer(IContainer Container, string LogFileName) : MinecraftS
         builder = await ModLoaderFixes.AddToAsync(builder, cancellationToken);
 
         if (sessionServer is not null)
-            builder = WithOnlineMode(builder, sessionServer, vanilla ? string.Empty : JvmOptions);
+            builder = WithSessionServer(builder, sessionServer, vanilla ? string.Empty : JvmOptions);
 
         if (maximumPlayers is { } value)
             builder = builder.WithEnvironment("MAX_PLAYERS", value.ToString());
