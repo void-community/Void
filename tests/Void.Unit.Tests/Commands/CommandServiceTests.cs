@@ -188,6 +188,17 @@ public class CommandServiceTests
         Assert.Equal((0, "red", "A color"), (suggestion.Start, suggestion.Text, suggestion.Tooltip));
     }
 
+    [Fact]
+    public async Task SuggestsATextOnceThatACommandSuggestsTwice()
+    {
+        var commands = CreateCommand(new CapturingLogger(), (context, builder, cancellationToken) => ValueTask.FromResult(builder.Suggest("red", new LiteralMessage("A color")).Suggest("red", new LiteralMessage("A team")).Suggest("blue").Build()));
+
+        var suggestions = await commands.SuggestAsync("", new CommandSource(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(["blue", "red"], suggestions.Select(suggestion => suggestion.Text));
+        Assert.True(suggestions.Single(suggestion => suggestion.Text is "red").Tooltip is "A color" or "A team");
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)] // Such as a web request that timed out

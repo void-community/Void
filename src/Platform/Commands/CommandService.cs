@@ -90,7 +90,7 @@ public class CommandService(ILogger<ICommandService> logger, IEventService event
         try
         {
             var suggestions = await _dispatcher.SuggestAsync(input, source, cancellationToken);
-            return [.. suggestions.All.Select(suggestion => new CommandSuggestion(suggestion.Range.Start, suggestion.Text, suggestion.Tooltip?.Value))];
+            return [.. suggestions.All.DistinctBy(suggestion => suggestion.Text).Select(suggestion => new CommandSuggestion(suggestion.Range.Start, suggestion.Text, suggestion.Tooltip?.Value))];
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
