@@ -58,7 +58,7 @@ public static class ComponentJsonSerializer
         {
             foreach (var (name, value) in fields.ToArray())
             {
-                if (name is "bold" or "italic" or "underlined" or "strikethrough" or "obfuscated" or "interpret" && value is JsonValue number && number.TryGetValue<byte>(out var flag) && flag is 0 or 1)
+                if (name is "bold" or "italic" or "underlined" or "strikethrough" or "obfuscated" or "interpret" or "hat" && value is JsonValue number && number.TryGetValue<byte>(out var flag) && flag is 0 or 1)
                     fields[name] = flag is 1;
                 else
                     WriteFlagsAsBooleans(value);
