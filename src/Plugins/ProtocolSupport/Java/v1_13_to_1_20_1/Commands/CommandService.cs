@@ -8,6 +8,7 @@ using Void.Proxy.Api.Events.Network;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Extensions;
+using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
 using Void.Proxy.Plugins.Common.Services.Commands;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Extensions;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Packets.Serverbound;
@@ -29,6 +30,9 @@ public class CommandService(ILogger<CommandService> logger, IEventService events
         if (player.Link is not { } link)
             throw new InvalidOperationException("Player has no link.");
 
+        if (await TrySendSignedCommandAsync(link, command, cancellationToken))
+            return true;
+
         await link.SendPacketAsync(new ChatMessagePacket { Text = $"/{command}" }, cancellationToken);
         return true;
     }
@@ -38,6 +42,12 @@ public class CommandService(ILogger<CommandService> logger, IEventService events
     {
         // Another plugin canceled the command, or already handled it.
         if (@event.Result)
+            return;
+
+        if (!@event.Player.IsMinecraft)
+            return;
+
+        if (!IsSupportedVersion(@event.Player.ProtocolVersion))
             return;
 
         switch (@event.Message)
@@ -50,12 +60,11 @@ public class CommandService(ILogger<CommandService> logger, IEventService events
 
                 @event.Result = await HandleCommandAsync(@event.Link, text[1..], false, cancellationToken);
                 break;
-            case IChatCommand chatCommand:
-                @event.Result = await HandleCommandAsync(@event.Link, chatCommand.Command, chatCommand.IsSigned, cancellationToken);
-
-                if (@event.Result && chatCommand is SignedChatCommandPacket signedChatCommand)
-                    await AcknowledgeMessagesAsync(@event.Link, signedChatCommand.MessageCount, cancellationToken);
-
+            case KeyedChatCommandPacket keyedChatCommand:
+                @event.Result = await HandleCommandAsync(@event.Link, keyedChatCommand.Command, keyedChatCommand.IsSigned, cancellationToken);
+                break;
+            case SignedChatCommandPacket signedChatCommand:
+                @event.Result = await HandleCommandAsync(@event.Link, signedChatCommand.Command, true, cancellationToken);
                 break;
         }
     }

@@ -1,5 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
+using Void.Minecraft.Buffers;
 using Void.Minecraft.Commands.Brigadier.Registry;
 using Void.Minecraft.Commands.Brigadier.Tree.Nodes;
 using Void.Minecraft.Components.Text;
@@ -8,6 +9,9 @@ using Void.Minecraft.Events;
 using Void.Minecraft.Events.Chat;
 using Void.Minecraft.Links.Extensions;
 using Void.Minecraft.Network;
+using Void.Minecraft.Network.Channels.Extensions;
+using Void.Minecraft.Network.Messages.Binary;
+using Void.Minecraft.Network.Messages.Packets;
 using Void.Minecraft.Players.Extensions;
 using Void.Proxy.Api.Commands;
 using Void.Proxy.Api.Events;
@@ -17,6 +21,7 @@ using Void.Proxy.Api.Events.Player;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Network;
+using Void.Proxy.Api.Network.Streams.Recyclable;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Plugins.Common.Events;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
@@ -28,6 +33,7 @@ public abstract class AbstractCommandService(ILogger logger, IEventService event
 {
     // The IDs that the server of each player synced.
     private readonly ConcurrentDictionary<IPlayer, ArgumentTypeIds> _argumentTypeIds = [];
+    private readonly ConcurrentDictionary<IPlayer, SeenMessages> _seenMessages = [];
 
     [Subscribe]
     public void OnArgumentTypeIdsSynced(ArgumentTypeIdsSyncedEvent @event)
@@ -43,10 +49,74 @@ public abstract class AbstractCommandService(ILogger logger, IEventService event
             _argumentTypeIds.TryRemove(@event.Player, out _);
     }
 
+    // A server knows nothing about the messages of the previous one. From 1.20.5 on, the proxy can send a command that tells nothing about them.
+    [Subscribe]
+    public void OnSeenMessagesPhaseChanged(PhaseChangedEvent @event)
+    {
+        if (@event is not { Phase: Phase.Play, Side: Side.Server } || !IsSupportedVersion(@event.Player.ProtocolVersion))
+            return;
+
+        if (@event.Player.ProtocolVersion >= ProtocolVersion.MINECRAFT_1_19_3 && @event.Player.ProtocolVersion < ProtocolVersion.MINECRAFT_1_20_5)
+            _seenMessages[@event.Player] = new SeenMessages();
+    }
+
     [Subscribe]
     public void OnPlayerDisconnected(PlayerDisconnectedEvent @event)
     {
         _argumentTypeIds.TryRemove(@event.Player, out _);
+        _seenMessages.TryRemove(@event.Player, out _);
+    }
+
+    // Runs before every plugin, because a plugin can replace a message with a copy, which has to tell the server the same
+    [Subscribe(PostOrder.First - 1)]
+    public void OnSeenMessagesReceiving(MessageReceivedEvent @event)
+    {
+        if (GetSeenMessages(@event.Link) is not { } seenMessages)
+            return;
+
+        switch (@event.Message)
+        {
+            case ISeenMessagesPacket packet:
+                packet.MessageCount = seenMessages.StartHandling(packet, packet.MessageCount);
+                break;
+            case ChatAcknowledgementPacket packet:
+                seenMessages.StartHandling(packet, packet.MessageCount);
+                break;
+        }
+    }
+
+    // Runs after every plugin, because a plugin can't cancel a message anymore once it is sent
+    [Subscribe(PostOrder.Last + 1)]
+    public async ValueTask OnSeenMessagesReceived(MessageReceivedEvent @event, CancellationToken cancellationToken)
+    {
+        if (GetSeenMessages(@event.Link) is not { } seenMessages)
+            return;
+
+        switch (@event.Message)
+        {
+            case ISeenMessagesPacket packet when !@event.Result:
+                @event.Cancel();
+                await seenMessages.FinishHandlingAsync(@event.Link, packet, cancellationToken);
+                break;
+            case ISeenMessagesPacket or ChatAcknowledgementPacket:
+                @event.Cancel();
+                await seenMessages.FinishHandlingAsync(@event.Link, packet: null, cancellationToken);
+                break;
+            case IMinecraftBinaryMessage when @event.Direction is Direction.Serverbound && seenMessages.IsHandling:
+                // A plugin that fails ends the event of a chat message early. The link has gone on to the player's next packet by now.
+                await seenMessages.FinishHandlingAsync(@event.Link, packet: null, cancellationToken);
+                break;
+        }
+    }
+
+    [Subscribe]
+    public void OnSeenMessagesSent(MessageSentEvent @event)
+    {
+        if (@event is not { Direction: Direction.Serverbound, Message: IMinecraftPacket packet })
+            return;
+
+        if (GetSeenMessages(@event.Link) is { IsSending: false } seenMessages)
+            seenMessages.OnSentByPlugin(ReadPluginPacket(@event.Link, packet));
     }
 
     [Subscribe]
@@ -179,13 +249,55 @@ public abstract class AbstractCommandService(ILogger logger, IEventService event
     }
 
     // A signed command also tells the server how many chat messages the player has seen. A server that misses this disconnects the player at
-    // its next chat message or, up to 1.20.4, command. So the proxy tells it when the command doesn't reach it. While the player still joins
-    // the server, the command is left over from the previous one, whose messages the server doesn't know. Up to Minecraft 1.20.1, the link is
-    // alive before the player has read that it joined, so acknowledging a command from this short time disconnects the player.
-    protected static async ValueTask AcknowledgeMessagesAsync(ILink link, int messageCount, CancellationToken cancellationToken)
+    // its next chat message. So the proxy tells it when the command doesn't reach it. Up to 1.20.4, the player's next message does that. While
+    // the player still joins the server, the command is left over from the previous one, whose messages the server doesn't know.
+    protected async ValueTask AcknowledgeMessagesAsync(ILink link, int messageCount, CancellationToken cancellationToken)
     {
-        if (messageCount > 0 && link.IsAlive)
-            await link.SendPacketAsync(new ChatAcknowledgementPacket { MessageCount = messageCount }, cancellationToken);
+        if (messageCount <= 0 || !link.IsAlive || _seenMessages.ContainsKey(link.Player))
+            return;
+
+        await link.SendPacketAsync(new ChatAcknowledgementPacket { MessageCount = messageCount }, cancellationToken);
+    }
+
+    // Returns false for a version whose command packet tells nothing about the messages that the player has seen
+    protected async ValueTask<bool> TrySendSignedCommandAsync(ILink link, string command, CancellationToken cancellationToken)
+    {
+        if (!_seenMessages.TryGetValue(link.Player, out var seenMessages))
+            return false;
+
+        await seenMessages.SendCommandAsync(link, command, cancellationToken);
+        return true;
+    }
+
+    // While the player still joins the server, its messages are left over from the previous one, and the server doesn't get them. Up to
+    // Minecraft 1.20.1, the link is alive before the player has read that it joined. A message from this short time disconnects the player.
+    private SeenMessages? GetSeenMessages(ILink link)
+    {
+        return link is { IsAlive: true } ? _seenMessages.GetValueOrDefault(link.Player) : null;
+    }
+
+    // A plugin has types of its own for the packets of the game. What such a packet told the server is read with the proxy's type for its ID.
+    private static IMinecraftPacket ReadPluginPacket(ILink link, IMinecraftPacket packet)
+    {
+        var registries = link.ServerChannel.MinecraftRegistries;
+
+        foreach (var registry in registries.PacketIdPlugins.Write)
+        {
+            if (!registry.TryGetPacketId(packet, out var id) || !registries.PacketIdSystem.Write.TryCreateDecoder(id, out var type, out var decoder))
+                continue;
+
+            if (!type.IsAssignableTo(typeof(ISeenMessagesPacket)) && type != typeof(ChatAcknowledgementPacket))
+                continue;
+
+            using var stream = RecyclableStream.RecyclableMemoryStreamManager.GetStream();
+            var buffer = new MinecraftBuffer(stream);
+            packet.Encode(ref buffer, link.Player.ProtocolVersion);
+            stream.Position = 0;
+
+            return decoder(ref buffer, link.Player.ProtocolVersion);
+        }
+
+        return packet;
     }
 
     protected abstract ValueTask<bool> SendChatCommandAsync(IPlayer player, string command, CancellationToken cancellationToken);

@@ -3,11 +3,10 @@ using Void.Minecraft.Network;
 using Void.Minecraft.Network.Messages.Packets;
 using Void.Minecraft.Profiles;
 using Void.Proxy.Api.Extensions;
-using Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Commands;
 
 namespace Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Packets.Serverbound;
 
-public class KeyedChatCommandPacket : IMinecraftServerboundPacket<KeyedChatCommandPacket>, IChatCommand
+public class KeyedChatCommandPacket : IMinecraftServerboundPacket<KeyedChatCommandPacket>
 {
     public required bool IsSigned { get; set; }
     public required string Command { get; set; }

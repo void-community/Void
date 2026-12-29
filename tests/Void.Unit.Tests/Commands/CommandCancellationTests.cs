@@ -18,6 +18,7 @@ using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Contexts;
 using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Events;
+using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
 using Void.Proxy.Plugins.Dependencies;
 using Xunit;
 using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
@@ -53,18 +54,20 @@ public class CommandCancellationTests
         var v1_20_1 = new V1_20_1.Commands.CommandService(NullLogger<V1_20_1.Commands.CommandService>.Instance, events, commands);
         var latest = new Latest.Commands.CommandService(NullLogger<Latest.Commands.CommandService>.Instance, events, commands);
 
-        await AssertCanceledAsync(new V1_12_2.Packets.Serverbound.ChatMessagePacket { Text = "/spawn" }, @event => v1_12_2.OnMessageReceived(@event, TestContext.Current.CancellationToken));
-        await AssertCanceledAsync(new V1_20_1.Packets.Serverbound.ChatMessagePacket { Text = "/spawn" }, @event => v1_20_1.OnMessageReceived(@event, TestContext.Current.CancellationToken));
-        await AssertCanceledAsync(new V1_20_1.Packets.Serverbound.KeyedChatCommandPacket { Command = "spawn", IsSigned = false, Timestamp = 0, Salt = 0, SignedPreview = false, PreviousMessages = [], LastMessage = default, Arguments = [] }, @event => v1_20_1.OnMessageReceived(@event, TestContext.Current.CancellationToken));
-        await AssertCanceledAsync(new V1_20_1.Packets.Serverbound.SignedChatCommandPacket { Command = "spawn", Timestamp = DateTimeOffset.UtcNow, Salt = 0, ArgumentSignatures = [], MessageCount = 0, Acknowledged = new BitArray(length: 20) }, @event => v1_20_1.OnMessageReceived(@event, TestContext.Current.CancellationToken));
-        await AssertCanceledAsync(new Latest.Packets.Serverbound.ChatCommandPacket { Command = "spawn" }, @event => latest.OnMessageReceived(@event, TestContext.Current.CancellationToken));
-        await AssertCanceledAsync(new Latest.Packets.Serverbound.SignedChatCommandPacket { Command = "spawn", Timestamp = DateTimeOffset.UtcNow, Salt = 0, ArgumentSignatures = [], MessageCount = 0, Acknowledged = new BitArray(length: 20) }, @event => latest.OnMessageReceived(@event, TestContext.Current.CancellationToken));
+        await AssertCanceledAsync(ProtocolVersion.MINECRAFT_1_12_2, new V1_12_2.Packets.Serverbound.ChatMessagePacket { Text = "/spawn" }, @event => v1_12_2.OnMessageReceived(@event, TestContext.Current.CancellationToken));
+        await AssertCanceledAsync(ProtocolVersion.MINECRAFT_1_18_2, new V1_20_1.Packets.Serverbound.ChatMessagePacket { Text = "/spawn" }, @event => v1_20_1.OnMessageReceived(@event, TestContext.Current.CancellationToken));
+        await AssertCanceledAsync(ProtocolVersion.MINECRAFT_1_19, new V1_20_1.Packets.Serverbound.KeyedChatCommandPacket { Command = "spawn", IsSigned = false, Timestamp = 0, Salt = 0, SignedPreview = false, PreviousMessages = [], LastMessage = default, Arguments = [] }, @event => v1_20_1.OnMessageReceived(@event, TestContext.Current.CancellationToken));
+        await AssertCanceledAsync(ProtocolVersion.MINECRAFT_1_20, new SignedChatCommandPacket { Command = "spawn", Timestamp = DateTimeOffset.UtcNow, Salt = 0, ArgumentSignatures = [], MessageCount = 0, Acknowledged = new BitArray(length: 20) }, @event => v1_20_1.OnMessageReceived(@event, TestContext.Current.CancellationToken));
+        await AssertCanceledAsync(ProtocolVersion.MINECRAFT_1_21, new Latest.Packets.Serverbound.ChatCommandPacket { Command = "spawn" }, @event => latest.OnMessageReceived(@event, TestContext.Current.CancellationToken));
+        await AssertCanceledAsync(ProtocolVersion.MINECRAFT_1_21, new SignedChatCommandPacket { Command = "spawn", Timestamp = DateTimeOffset.UtcNow, Salt = 0, ArgumentSignatures = [], MessageCount = 0, Acknowledged = new BitArray(length: 20) }, @event => latest.OnMessageReceived(@event, TestContext.Current.CancellationToken));
 
         Assert.Equal(canceledBefore ? 0 : 6, handled);
 
-        async Task AssertCanceledAsync(INetworkMessage message, Func<MessageReceivedEvent, ValueTask> receiveAsync)
+        async Task AssertCanceledAsync(ProtocolVersion version, INetworkMessage message, Func<MessageReceivedEvent, ValueTask> receiveAsync)
         {
-            var @event = new MessageReceivedEvent(Side.Client, Side.Client, Side.Proxy, Direction.Serverbound, message, StandIn.Create<ILink>((_, _) => null), StandIn.Create<IPlayer>((_, _) => null)) { Result = canceledBefore };
+            using var client = new TcpClient();
+            var player = new MinecraftPlayer(client, StandIn.Create<IPlayerContext>((_, _) => null), remoteEndPoint: "127.0.0.1:50000", DateTimeOffset.UtcNow, version);
+            var @event = new MessageReceivedEvent(Side.Client, Side.Client, Side.Proxy, Direction.Serverbound, message, StandIn.Create<ILink>((_, _) => null), player) { Result = canceledBefore };
             await receiveAsync(@event);
 
             Assert.Equal(canceled, @event.Result);

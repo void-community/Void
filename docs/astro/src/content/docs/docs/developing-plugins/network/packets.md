@@ -180,3 +180,11 @@ public void OnMessageReceived(MessageReceivedEvent @event)
     @event.Result = true;
 }
 ```
+
+:::caution[Chat on Minecraft 1.19.3 to 1.20.4]
+Chat messages and commands of a player also tell the server which signed messages the player has seen. When you cancel one, Void tells the server itself, so you don't have to.
+
+When you send your own copy instead, send it through the [**ILink**](/docs/developing-plugins/network/links), not directly to the `ServerChannel`. Otherwise Void doesn't know of it, and the server disconnects the player.
+
+Void also decides when the server gets the player's acknowledgements of chat messages. When you cancel one, don't send another, or the server can disconnect the player.
+:::

@@ -2,14 +2,16 @@ using System;
 using System.IO;
 using Void.Minecraft.Buffers;
 using Void.Minecraft.Network;
+using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
 using Xunit;
-using LatestPacket = Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Serverbound.SignedChatCommandPacket;
-using OlderPacket = Void.Proxy.Plugins.ProtocolSupport.Java.v1_13_to_1_20_1.Packets.Serverbound.SignedChatCommandPacket;
 
 namespace Void.Unit.Tests.Network.Packets;
 
 public class SignedChatCommandPacketTests
 {
+    // One version of each protocol plugin that reads the packet
+    private static readonly ProtocolVersion[] ProtocolVersions = [ProtocolVersion.MINECRAFT_1_20, ProtocolVersion.MINECRAFT_1_21];
+
     [Theory]
     [InlineData(0)]
     [InlineData(8)]
@@ -17,17 +19,14 @@ public class SignedChatCommandPacketTests
     {
         var sent = Write(argumentSignatures, argumentSignatures);
 
-        var olderBuffer = new MinecraftBuffer(new MemoryStream(sent));
-        var olderOutput = new MemoryStream();
-        var olderOutputBuffer = new MinecraftBuffer(olderOutput);
-        OlderPacket.Decode(ref olderBuffer, ProtocolVersion.MINECRAFT_1_20).Encode(ref olderOutputBuffer, ProtocolVersion.MINECRAFT_1_20);
-        Assert.Equal(sent, olderOutput.ToArray());
-
-        var latestBuffer = new MinecraftBuffer(new MemoryStream(sent));
-        var latestOutput = new MemoryStream();
-        var latestOutputBuffer = new MinecraftBuffer(latestOutput);
-        LatestPacket.Decode(ref latestBuffer, ProtocolVersion.MINECRAFT_1_21).Encode(ref latestOutputBuffer, ProtocolVersion.MINECRAFT_1_21);
-        Assert.Equal(sent, latestOutput.ToArray());
+        foreach (var protocolVersion in ProtocolVersions)
+        {
+            var buffer = new MinecraftBuffer(new MemoryStream(sent));
+            var output = new MemoryStream();
+            var outputBuffer = new MinecraftBuffer(output);
+            SignedChatCommandPacket.Decode(ref buffer, protocolVersion).Encode(ref outputBuffer, protocolVersion);
+            Assert.Equal(sent, output.ToArray());
+        }
     }
 
     [Theory]
@@ -38,21 +37,16 @@ public class SignedChatCommandPacketTests
         var sent = Write(argumentSignatures, writtenSignatures: 0);
         var allocated = GC.GetAllocatedBytesForCurrentThread();
 
-        Assert.Contains("Too many argument signatures", Assert.ThrowsAny<Exception>(() => DecodeOlder(sent)).Message);
-        Assert.Contains("Too many argument signatures", Assert.ThrowsAny<Exception>(() => DecodeLatest(sent)).Message);
+        foreach (var protocolVersion in ProtocolVersions)
+            Assert.Contains("Too many argument signatures", Assert.ThrowsAny<Exception>(() => Decode(sent, protocolVersion)).Message);
+
         Assert.InRange(GC.GetAllocatedBytesForCurrentThread() - allocated, 0, 1024 * 1024);
     }
 
-    private static void DecodeOlder(byte[] data)
+    private static void Decode(byte[] data, ProtocolVersion protocolVersion)
     {
         var buffer = new MinecraftBuffer(new MemoryStream(data));
-        OlderPacket.Decode(ref buffer, ProtocolVersion.MINECRAFT_1_20);
-    }
-
-    private static void DecodeLatest(byte[] data)
-    {
-        var buffer = new MinecraftBuffer(new MemoryStream(data));
-        LatestPacket.Decode(ref buffer, ProtocolVersion.MINECRAFT_1_21);
+        SignedChatCommandPacket.Decode(ref buffer, protocolVersion);
     }
 
     private static byte[] Write(int argumentSignatures, int writtenSignatures)

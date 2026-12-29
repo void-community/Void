@@ -8,6 +8,7 @@ using Void.Proxy.Api.Events.Network;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Extensions;
+using Void.Proxy.Plugins.Common.Network.Packets.Serverbound;
 using Void.Proxy.Plugins.Common.Services.Commands;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Extensions;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Packets.Serverbound;
@@ -29,7 +30,9 @@ public class CommandService(ILogger<CommandService> logger, IEventService events
         if (player.Link is not { } link)
             throw new InvalidOperationException("Player has no link.");
 
-        await link.SendPacketAsync(new ChatCommandPacket { Command = command }, cancellationToken);
+        if (!await TrySendSignedCommandAsync(link, command, cancellationToken))
+            await link.SendPacketAsync(new ChatCommandPacket { Command = command }, cancellationToken);
+
         return true;
     }
 
@@ -38,6 +41,12 @@ public class CommandService(ILogger<CommandService> logger, IEventService events
     {
         // Another plugin canceled the command, or already handled it.
         if (@event.Result)
+            return;
+
+        if (!@event.Player.IsMinecraft)
+            return;
+
+        if (!IsSupportedVersion(@event.Player.ProtocolVersion))
             return;
 
         switch (@event.Message)
