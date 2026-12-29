@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Threading.Tasks;
 using Void.Minecraft.Commands.Brigadier;
+using Void.Minecraft.Commands.Brigadier.ArgumentTypes;
 using Void.Minecraft.Commands.Brigadier.Builder;
 using Void.Proxy.Api.Commands;
 using Xunit;
@@ -64,5 +65,38 @@ public class CommandUsageTests
 
         Assert.Equal("mix (x|y)", smartUsage[mix]);
         Assert.Equal("optional [x|y]", smartUsage[optional]);
+    }
+
+    [Fact]
+    public async Task UsageCountsChildrenOfTheSameTextOnce()
+    {
+        var source = StandIn.Create<ICommandSource>((_, _) => null);
+        var dispatcher = new CommandDispatcher();
+
+        // The first command needs one of its two children, the second also runs without one.
+        var set = LiteralArgumentBuilder.Create("set").Build();
+        var toggle = LiteralArgumentBuilder.Create("toggle").Executes(_ => 0).Build();
+
+        foreach (var command in new[] { set, toggle })
+        {
+            // A literal that is named like the usage of an argument, next to that argument
+            command.AddChild(LiteralArgumentBuilder.Create("<flag>").Executes(_ => 0).Build());
+            command.AddChild(RequiredArgumentBuilder.Create("flag", BoolArgumentType.Bool()).Executes(_ => 0).Build());
+            dispatcher.Root.AddChild(command);
+        }
+
+        // Texts that differ only in case are not the same
+        var cases = LiteralArgumentBuilder.Create("cases").Build();
+        cases.AddChild(LiteralArgumentBuilder.Create("x").Executes(_ => 0).Build());
+        cases.AddChild(LiteralArgumentBuilder.Create("X").Executes(_ => 0).Build());
+        dispatcher.Root.AddChild(cases);
+
+        var smartUsage = await dispatcher.GetSmartUsageAsync(dispatcher.Root, source, TestContext.Current.CancellationToken);
+
+        Assert.Equal("set <flag>", smartUsage[set]);
+
+        // Mojang's Brigadier writes the brackets twice here: around each child that may be left out, and around the one text that is left of them
+        Assert.Equal("toggle [[<flag>]]", smartUsage[toggle]);
+        Assert.Equal("cases (x|X)", smartUsage[cases]);
     }
 }
