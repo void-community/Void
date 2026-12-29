@@ -1,6 +1,7 @@
 ﻿using System.Buffers.Binary;
 using System.Security.Cryptography;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Void.Minecraft.Network;
 using Void.Minecraft.Players.Extensions;
 using Void.Proxy.Api.Crypto;
@@ -12,6 +13,7 @@ using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Network;
 using Void.Proxy.Api.Network.Messages;
 using Void.Proxy.Api.Players;
+using Void.Proxy.Api.Players.Extensions;
 using Void.Proxy.Api.Settings;
 using Void.Proxy.Plugins.Common.Crypto;
 using Void.Proxy.Plugins.Common.Events;
@@ -51,7 +53,16 @@ public abstract class AbstractEncryptionService(IEventService events, ICryptoSer
         }
         else
         {
-            var secret = Decrypt(privateKey, sharedSecret);
+            if (Decrypt(privateKey, sharedSecret) is not { } secret)
+            {
+                // Can also be the key of another server
+                @event.Player.Context.Logger.LogWarning("Encryption secret of player {Player} cannot be decrypted with the private key of server {Server}", @event.Player, @event.Link.Server);
+                await @event.Player.KickAsync("Your encryption cannot be verified.", cancellationToken);
+
+                // A server that accepted the secret encrypts from now on, which the proxy can't read
+                @event.Link.ServerChannel.Close();
+                return;
+            }
 
             @event.Link.PlayerChannel.AddBefore<MinecraftPacketMessageStream, AesCfb8BufferedStream>(new AesCfb8BufferedStream(secret));
             @event.Link.ServerChannel.AddBefore<MinecraftPacketMessageStream, AesCfb8BufferedStream>(new AesCfb8BufferedStream(secret));
@@ -133,11 +144,20 @@ public abstract class AbstractEncryptionService(IEventService events, ICryptoSer
         return original.SequenceEqual(crypto.Instance.Decrypt(encrypted, RSAEncryptionPadding.Pkcs1));
     }
 
-    protected static byte[] Decrypt(byte[] key, byte[] data)
+    private static byte[]? Decrypt(byte[] key, byte[] data)
     {
         using var rsa = RSA.Create();
         rsa.ImportPkcs8PrivateKey(key, out _);
-        return rsa.Decrypt(data, RSAEncryptionPadding.Pkcs1);
+
+        try
+        {
+            var secret = rsa.Decrypt(data, RSAEncryptionPadding.Pkcs1);
+            return secret.Length is 16 ? secret : null; // AES-128
+        }
+        catch (CryptographicException)
+        {
+            return null; // not encrypted with this key
+        }
     }
 
     protected abstract ValueTask SendEncryptionRequestAsync(ILink link, EncryptionRequest request, CancellationToken cancellationToken);
