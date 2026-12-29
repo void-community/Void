@@ -35,7 +35,8 @@ public class NbtReader(Stream stream, FormatOptions options, bool leaveOpen = fa
             if (tag.Name is null)
                 _tagNameField?.SetValue(tag, "");
 
-            compoundTag.Add(tag);
+            // Like the game, keep the last tag of a name
+            compoundTag[tag.Name ?? ""] = tag;
         }
 
         return compoundTag;
