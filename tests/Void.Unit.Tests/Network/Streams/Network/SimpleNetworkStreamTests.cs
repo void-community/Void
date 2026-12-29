@@ -119,7 +119,7 @@ public class SimpleNetworkStreamTests
         Assert.False(stream.IsAlive);
     }
 
-    private static async Task<(TcpClient ReceivingClient, TcpClient SendingClient)> CreateConnectedClientsAsync(CancellationToken cancellationToken)
+    internal static async Task<(TcpClient ReceivingClient, TcpClient SendingClient)> CreateConnectedClientsAsync(CancellationToken cancellationToken)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();

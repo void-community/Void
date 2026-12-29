@@ -4,6 +4,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Void.Proxy.Api.Network.Streams.Manual.Network;
 using Void.Proxy.Plugins.Common.Network.Streams.Encryption;
+using Void.Proxy.Plugins.Common.Network.Streams.Network;
+using Void.Unit.Tests.Network.Streams.Network;
 using Xunit;
 using static Void.Unit.Tests.Players.PlayerServiceDisconnectTests;
 
@@ -49,5 +51,37 @@ public class AesCfb8BufferedStreamTests
 
         Assert.Equal(Data, read);
         Assert.Equal(SentData, sent.ToArray());
+    }
+
+    [Fact]
+    public async Task DataThatArrivesInPiecesIsRead()
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var (client, server) = await SimpleNetworkStreamTests.CreateConnectedClientsAsync(cancellationToken);
+        using var clientScope = client;
+        server.Dispose(); // a read that waits for more than has arrived fails instead of hanging
+
+        var network = new SimpleNetworkStream(client.GetStream());
+        await using var stream = new AesCfb8BufferedStream(ReadKey, Iv, WriteKey, Iv) { BaseStream = network };
+        var buffer = new byte[64];
+
+        // A read returns what has arrived, which is often less than there is space for
+        network.PrependBuffer(ReceivedData[..5]);
+        Assert.Equal(Data[..5], buffer[..stream.Read(buffer)]);
+
+        network.PrependBuffer(ReceivedData[5..8]);
+        Assert.Equal(Data[5..8], buffer[..await stream.ReadAsync(buffer, cancellationToken)]);
+
+        network.PrependBuffer(ReceivedData[8..13]);
+        using var first = stream.ReadAsMessage(size: 4);
+        Assert.Equal(Data[8..12], first.Stream.ToArray());
+        using var second = stream.ReadAsMessage();
+        Assert.Equal(Data[12..13], second.Stream.ToArray());
+
+        network.PrependBuffer(ReceivedData[13..]);
+        using var third = await stream.ReadAsMessageAsync(size: 4, cancellationToken);
+        Assert.Equal(Data[13..17], third.Stream.ToArray());
+        using var fourth = await stream.ReadAsMessageAsync(cancellationToken: cancellationToken);
+        Assert.Equal(Data[17..], fourth.Stream.ToArray());
     }
 }
