@@ -240,6 +240,37 @@ public class CommandTreeTests
         }
     }
 
+    // A plugin that unloads takes the redirects to its commands away
+    [Fact]
+    public async Task WritesCommandsWhileTheirRedirectIsTakenAway()
+    {
+        var paint = LiteralArgumentBuilder.Create("paint").Build();
+        var dye = LiteralArgumentBuilder.Create("dye").Build();
+        var commands = new RootCommandNode();
+        commands.AddChild(dye);
+
+        using var written = new CancellationTokenSource();
+        var plugins = Task.Run(() =>
+        {
+            while (!written.IsCancellationRequested)
+            {
+                dye.RedirectTarget = paint;
+                dye.RedirectTarget = null;
+            }
+        }, TestContext.Current.CancellationToken);
+
+        try
+        {
+            for (var i = 0; i < 10_000; i++)
+                Serialize(commands, ProtocolVersion.MINECRAFT_1_21);
+        }
+        finally
+        {
+            await written.CancelAsync();
+            await plugins;
+        }
+    }
+
     [Fact]
     public void KeepsChildrenOfTheSameNameApart()
     {

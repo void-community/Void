@@ -220,8 +220,8 @@ public class CommandTreeSerializer(ProtocolVersion protocolVersion, ArgumentType
             foreach (var childCommandNode in commandNode.Children)
                 queue.Enqueue(childCommandNode);
 
-            if (commandNode.RedirectTarget is not null)
-                queue.Enqueue(commandNode.RedirectTarget);
+            if (commandNode.RedirectTarget is { } redirectTarget)
+                queue.Enqueue(redirectTarget);
         }
     }
 

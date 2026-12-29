@@ -127,7 +127,9 @@ public class CommandService(ILogger<ICommandService> logger, IEventService event
     }
 
     // Removes a command that has nothing left to run after its plugin's handlers are gone. When the plugin loads again, it registers the
-    // command as new, with its suggestions. Otherwise the new command would be merged into what is left of the old one.
+    // command as new, with its suggestions. Otherwise the new command would be merged into what is left of the old one. A command that stays
+    // loses its redirect to such a command. The redirect leads to nothing that can run, and it would keep the command with any code of the
+    // plugin that is left on it.
     private static void RemoveUnusableNodes(CommandNode root, Assembly assembly)
     {
         foreach (var node in FindReachable(root, []))
@@ -137,6 +139,9 @@ public class CommandService(ILogger<ICommandService> logger, IEventService event
                 if (!IsUsable(child, assembly, []))
                     node.RemoveChild(child.Name);
             }
+
+            if (node.RedirectTarget is { } target && !IsUsable(target, assembly, []))
+                node.RedirectTarget = null;
         }
     }
 

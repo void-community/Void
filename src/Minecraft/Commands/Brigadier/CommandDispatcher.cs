@@ -218,14 +218,16 @@ public record CommandDispatcher(RootCommandNode Root) : ICommandDispatcher
 
             context.WithExecutor(child.Executor);
 
-            if (reader.CanReadLength(child.RedirectTarget is null ? 2 : 1))
+            var redirectTarget = child.RedirectTarget;
+
+            if (reader.CanReadLength(redirectTarget is null ? 2 : 1))
             {
                 reader.Skip();
 
-                if (child.RedirectTarget is not null)
+                if (redirectTarget is not null)
                 {
-                    var childContext = new CommandContextBuilder(this, source, child.RedirectTarget, reader.Cursor);
-                    var parse = await ParseNodesAsync(child.RedirectTarget, reader, childContext, cancellationToken);
+                    var childContext = new CommandContextBuilder(this, source, redirectTarget, reader.Cursor);
+                    var parse = await ParseNodesAsync(redirectTarget, reader, childContext, cancellationToken);
 
                     context.WithChild(parse.Context);
 
@@ -296,9 +298,9 @@ public record CommandDispatcher(RootCommandNode Root) : ICommandDispatcher
         if (node.Executor is not null)
             result.Add(prefix);
 
-        if (node.RedirectTarget is not null)
+        if (node.RedirectTarget is { } redirectTarget)
         {
-            var redirect = node.RedirectTarget == Root ? "..." : "=> " + node.RedirectTarget.UsageText;
+            var redirect = redirectTarget == Root ? "..." : "=> " + redirectTarget.UsageText;
             result.Add(prefix.Length is 0 ? node.UsageText + ArgumentSeparator + redirect : prefix + ArgumentSeparator + redirect);
         }
         else if (node.Children.Any())
@@ -341,9 +343,9 @@ public record CommandDispatcher(RootCommandNode Root) : ICommandDispatcher
 
         if (!deep)
         {
-            if (node.RedirectTarget is not null)
+            if (node.RedirectTarget is { } redirectTarget)
             {
-                var redirect = node.RedirectTarget == Root ? "..." : "=> " + node.RedirectTarget.UsageText;
+                var redirect = redirectTarget == Root ? "..." : "=> " + redirectTarget.UsageText;
                 return self + ArgumentSeparator + redirect;
             }
             else
