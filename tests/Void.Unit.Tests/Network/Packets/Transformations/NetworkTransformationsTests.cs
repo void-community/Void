@@ -154,6 +154,9 @@ public class NetworkTransformationsTests
     [InlineData(5, "\"Welcome to the server!\"")]
     [InlineData(5, "{\"text\":\"Welcome to the server!\"}")]
     [InlineData(316, "\"Welcome to the server!\"")]
+    // Text that isn't JSON, and JSON that names a key twice, as servers and plugins can send
+    [InlineData(316, "Welcome to the server!")]
+    [InlineData(316, "{\"text\":\"a\",\"text\":\"Welcome to the server!\"}")]
     public void DecodePacket_LegacyChatMessage_ReadsTextComponentsWrittenAsJsonStrings(int protocol, string json)
     {
         var protocolVersion = ProtocolVersion.Range().First(version => version.Value == protocol);

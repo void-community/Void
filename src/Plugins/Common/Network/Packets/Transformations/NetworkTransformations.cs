@@ -42,7 +42,14 @@ public static class NetworkTransformations
 
     public static PacketTransformation[] PlayDisconnect { get; } =
     [
-        new PlayDisconnectTransformation1_20_3()
+        new PlayDisconnectTransformation1_20_3(),
+        new PlayDisconnectTransformation1_21_5()
+    ];
+
+    public static PacketTransformation[] JsonDisconnect { get; } =
+    [
+        new JsonDisconnectTransformation1_16(),
+        new JsonDisconnectTransformation1_21_5()
     ];
 
     public static void Register(ILink? link, IPlayer player, Phase phase)
@@ -57,6 +64,7 @@ public static class NetworkTransformations
                 RegisterMappings<KeepAliveResponsePacket>(link, KeepAlive.SelectMany(keepAlive => keepAlive.Mappings));
                 RegisterMappings<ChatMessagePacket>(link, ChatMessage.SelectMany(chatMessage => chatMessage.Mappings));
                 RegisterMappings<SystemChatMessagePacket>(link, SystemChatMessage.SelectMany(systemChatMessage => systemChatMessage.Mappings));
+                RegisterMappings<JsonDisconnectPacket>(link, JsonDisconnect.SelectMany(disconnect => disconnect.Mappings));
                 RegisterMappings<NbtDisconnectPacket>(link, PlayDisconnect.SelectMany(playDisconnect => playDisconnect.Mappings));
                 break;
             case Phase.Configuration:
@@ -64,9 +72,13 @@ public static class NetworkTransformations
                 ArgumentNullException.ThrowIfNull(link);
                 RegisterMappings<NbtDisconnectPacket>(link, PlayDisconnect.SelectMany(playDisconnect => playDisconnect.Mappings));
                 break;
+            case Phase.Login:
+                // Before 1.20.2 the proxy shows the reason in chat when a player couldn't move to another server
+                ArgumentNullException.ThrowIfNull(link);
+                RegisterMappings<JsonDisconnectPacket>(link, JsonDisconnect.SelectMany(disconnect => disconnect.Mappings));
+                break;
             case Phase.Handshake:
             case Phase.Status:
-            case Phase.Login:
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(phase), phase, null);
