@@ -360,7 +360,7 @@ public record CommandDispatcher(RootCommandNode Root) : ICommandDispatcher
                 }
                 else if (children.Count() > 1)
                 {
-                    var childUsage = new List<string>();
+                    var childUsage = new HashSet<string>();
 
                     foreach (var child in children)
                     {
