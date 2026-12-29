@@ -1,11 +1,12 @@
 using System;
 using System.Linq;
 using System.Net;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Void.EndToEnd.Tests.Infrastructure.Fixtures;
 using Void.EndToEnd.Tests.Infrastructure.Harness;
-using Void.Minecraft.Network;
+using Void.EndToEnd.Tests.Infrastructure.Harness.Sides;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Authentication;
 using Void.Proxy.Api.Events.Encryption;
@@ -34,10 +35,7 @@ public abstract class ProxiedOnlineForwardingTestBase(ConnectionsFixture fixture
 
         await LoggedExecutorAsync(async () =>
         {
-            // Since Minecraft 26.4 a game and a server agree on their secret with keys the server makes anew for each login. So the server
-            // keeps no key that reads the connection, and the proxy passes on what it can't read.
-            var privateKey = fixture.ProtocolVersion < ProtocolVersion.MINECRAFT_26_4 ? await fixture.Server1.ReadPrivateKeyAsync(Timeouts.StepTimeoutToken) : null;
-            var onlineForwarding = new OnlineForwarding(privateKey);
+            var onlineForwarding = new OnlineForwarding(fixture.Server1);
 
             try
             {
@@ -58,8 +56,7 @@ public abstract class ProxiedOnlineForwardingTestBase(ConnectionsFixture fixture
                     Assert.Contains(game.Username, fixture.SessionServer.VerifiedPlayers);
 
                     // The server sends this packet after it has encrypted the connection, so the proxy names it only when it reads with the key.
-                    if (privateKey is not null)
-                        Assert.Contains(fixture.VoidProxy.LogWriter.GetLinesSince(game.StartedAt), line => line.Contains("JoinGamePacket from \"Server\"", StringComparison.Ordinal));
+                    Assert.Contains(fixture.VoidProxy.LogWriter.GetLinesSince(game.StartedAt), line => line.Contains("JoinGamePacket from \"Server\"", StringComparison.Ordinal));
 
                     await game.SendTextMessageAsync(expectedText, Timeouts.StepTimeoutToken);
                     await fixture.Server1.ExpectTextAsync(expectedText, lookupHistory: true, Timeouts.StepTimeoutToken);
@@ -78,7 +75,7 @@ public abstract class ProxiedOnlineForwardingTestBase(ConnectionsFixture fixture
         }, fixture.Game1, fixture.VoidProxy, fixture.Server1, fixture.SessionServer);
     }
 
-    private sealed class OnlineForwarding(byte[]? privateKey) : IEventListener
+    private sealed class OnlineForwarding(MinecraftServer server) : IEventListener
     {
         [Subscribe(PostOrder.Last)]
         public void OnAuthenticationStarting(AuthenticationStartingEvent @event)
@@ -86,10 +83,12 @@ public abstract class ProxiedOnlineForwardingTestBase(ConnectionsFixture fixture
             @event.Result = AuthenticationSide.Server;
         }
 
+        // Since Minecraft 26.4 a server may make its key anew as a player logs in. So the key is read when the proxy asks for it, which is
+        // after the server has sent the player the public key it agrees with.
         [Subscribe]
-        public void OnSearchServerPrivateKey(SearchServerPrivateKeyEvent @event)
+        public async ValueTask OnSearchServerPrivateKey(SearchServerPrivateKeyEvent @event, CancellationToken cancellationToken)
         {
-            @event.Result = privateKey;
+            @event.Result = await server.ReadPrivateKeyAsync(cancellationToken);
         }
     }
 }

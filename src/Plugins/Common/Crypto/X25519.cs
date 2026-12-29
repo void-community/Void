@@ -8,7 +8,7 @@ namespace Void.Proxy.Plugins.Common.Crypto;
 /// while .NET 11 does as <c>X25519DiffieHellman</c>, so this class is to be removed once the projects target .NET 11.
 /// </summary>
 /// <remarks>
-/// The arithmetic isn't constant-time, so private keys must be used for one exchange only, as the proxy does.
+/// Which steps the function takes doesn't depend on the private key, as a server's key serves every player it logs in for a while.
 /// </remarks>
 public static class X25519
 {
@@ -18,6 +18,9 @@ public static class X25519
 
     // The ASN.1 header of an X.509 SubjectPublicKeyInfo holding an X25519 public key, which the key's 32 bytes follow.
     private static readonly byte[] SubjectPublicKeyInfoHeader = [0x30, 0x2A, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x6E, 0x03, 0x21, 0x00];
+
+    // The ASN.1 header of a PKCS #8 PrivateKeyInfo holding an X25519 private key, which the key's 32 bytes follow.
+    private static readonly byte[] PrivateKeyInfoHeader = [0x30, 0x2E, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x6E, 0x04, 0x22, 0x04, 0x20];
 
     public static byte[] GeneratePrivateKey()
     {
@@ -54,6 +57,20 @@ public static class X25519
         return [.. SubjectPublicKeyInfoHeader, .. publicKey];
     }
 
+    public static bool TryImportPrivateKeyInfo(ReadOnlySpan<byte> privateKeyInfo, out byte[] privateKey)
+    {
+        privateKey = [];
+
+        if (privateKeyInfo.Length != PrivateKeyInfoHeader.Length + KeyLength)
+            return false;
+
+        if (!privateKeyInfo.StartsWith(PrivateKeyInfoHeader))
+            return false;
+
+        privateKey = privateKeyInfo[PrivateKeyInfoHeader.Length..].ToArray();
+        return true;
+    }
+
     public static bool TryImportSubjectPublicKeyInfo(ReadOnlySpan<byte> subjectPublicKeyInfo, out byte[] publicKey)
     {
         publicKey = [];
@@ -87,18 +104,14 @@ public static class X25519
         var z2 = FieldElement.Zero;
         var x3 = x1;
         var z3 = FieldElement.One;
-        var swap = false;
+        var swap = 0UL;
 
         for (var bit = 254; bit >= 0; bit--)
         {
-            var current = ((clamped[bit >> 3] >> (bit & 7)) & 1) != 0;
+            var current = (ulong)(clamped[bit >> 3] >> (bit & 7)) & 1;
 
-            if (swap != current)
-            {
-                (x2, x3) = (x3, x2);
-                (z2, z3) = (z3, z2);
-            }
-
+            FieldElement.Swap(ref x2, ref x3, swap ^ current);
+            FieldElement.Swap(ref z2, ref z3, swap ^ current);
             swap = current;
 
             var a = x2 + z2;
@@ -119,11 +132,8 @@ public static class X25519
             z2 = e * (aa + A24 * e);
         }
 
-        if (swap)
-        {
-            (x2, x3) = (x3, x2);
-            (z2, z3) = (z3, z2);
-        }
+        FieldElement.Swap(ref x2, ref x3, swap);
+        FieldElement.Swap(ref z2, ref z3, swap);
 
         var output = new byte[KeyLength];
         (x2 * z2.Invert()).Write(output);
@@ -160,6 +170,22 @@ public static class X25519
                 ((word1 >> 38) | (word2 << 26)) & LimbMask,
                 ((word2 >> 25) | (word3 << 39)) & LimbMask,
                 (word3 >> 12) & LimbMask);
+        }
+
+        /// <summary>Swaps two numbers when the bit is one, in the steps that leave them as they are when it is zero.</summary>
+        public static void Swap(ref FieldElement left, ref FieldElement right, ulong bit)
+        {
+            // All ones for a one and all zeros for a zero, so that what the limbs differ in is taken or dropped
+            var mask = 0UL - bit;
+            var difference = new FieldElement(
+                (left.Limb0 ^ right.Limb0) & mask,
+                (left.Limb1 ^ right.Limb1) & mask,
+                (left.Limb2 ^ right.Limb2) & mask,
+                (left.Limb3 ^ right.Limb3) & mask,
+                (left.Limb4 ^ right.Limb4) & mask);
+
+            left = new FieldElement(left.Limb0 ^ difference.Limb0, left.Limb1 ^ difference.Limb1, left.Limb2 ^ difference.Limb2, left.Limb3 ^ difference.Limb3, left.Limb4 ^ difference.Limb4);
+            right = new FieldElement(right.Limb0 ^ difference.Limb0, right.Limb1 ^ difference.Limb1, right.Limb2 ^ difference.Limb2, right.Limb3 ^ difference.Limb3, right.Limb4 ^ difference.Limb4);
         }
 
         public static FieldElement operator +(FieldElement left, FieldElement right)

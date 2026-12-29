@@ -68,6 +68,8 @@ public class ChannelServiceTests
             new Latest.Packets.Serverbound.LoginStartPacket { Profile = Profile },
             new Latest.Packets.Clientbound.LoginKeyRequestPacket { Salt = 0, ServerId = "", PublicKey = [], ShouldAuthenticate = true },
             new Latest.Packets.Serverbound.LoginKeyResponsePacket { PublicKey = [], Signature = [] },
+            new Latest.Packets.Clientbound.ApplyOptionsPacket { Options = Latest.Packets.ConnectionOptions.Encryption },
+            new Latest.Packets.Serverbound.OptionsAppliedPacket(),
             new Latest.Packets.Clientbound.SetCompressionPacket { Threshold = 256 },
             new Latest.Packets.Clientbound.LoginSuccessPacket { GameProfile = Profile, StrictErrorHandling = null, SessionId = null },
             new Latest.Packets.Serverbound.LoginAcknowledgedPacket()
@@ -126,7 +128,7 @@ public class ChannelServiceTests
                 Side? waiting = message.GetType().Name switch
                 {
                     "SetCompressionPacket" or "LoginSuccessPacket" => Side.Client,
-                    "EncryptionResponsePacket" or "LoginKeyResponsePacket" or "LoginAcknowledgedPacket" => Side.Server,
+                    "EncryptionResponsePacket" or "LoginKeyResponsePacket" or "OptionsAppliedPacket" or "LoginAcknowledgedPacket" => Side.Server,
                     _ => null
                 };
 

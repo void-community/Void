@@ -38,16 +38,11 @@ public abstract class AbstractEncryptionService(IEventService events, ICryptoSer
         if (!IsEncryptionResponsePacket(@event.Message, out var sharedSecret))
             return;
 
-        // The secret of 26.4 and later is agreed on with keys the server makes anew, so no key of the server can read the connection.
-        var privateKey = sharedSecret.Length is 0 ? null : await events.ThrowWithResultAsync(new SearchServerPrivateKeyEvent(@event.Link.Server), cancellationToken);
+        var privateKey = await SearchServerPrivateKeyAsync(@event.Link, cancellationToken);
 
         if (privateKey is null)
         {
-            @event.Link.ServerChannel.Remove<MinecraftPacketMessageStream>();
-            @event.Link.PlayerChannel.Remove<MinecraftPacketMessageStream>();
-
-            @event.Link.ServerChannel.Add<TransparentMessageStream>();
-            @event.Link.PlayerChannel.Add<TransparentMessageStream>();
+            PassOnUnread(@event.Link);
         }
         else
         {
@@ -98,6 +93,26 @@ public abstract class AbstractEncryptionService(IEventService events, ICryptoSer
 
         link.PlayerChannel.AddBefore<MinecraftPacketMessageStream, AesCfb8BufferedStream>(new AesCfb8BufferedStream(sharedSecret));
         return true;
+    }
+
+    /// <summary>
+    /// Asks the listeners for the private key of the server that logs the link's player in itself.
+    /// </summary>
+    protected async ValueTask<byte[]?> SearchServerPrivateKeyAsync(ILink link, CancellationToken cancellationToken)
+    {
+        return await events.ThrowWithResultAsync(new SearchServerPrivateKeyEvent(link.Server), cancellationToken);
+    }
+
+    /// <summary>
+    /// Passes on what the player and the server send from now on without reading it, as they encrypt it with keys the proxy doesn't have.
+    /// </summary>
+    protected static void PassOnUnread(ILink link)
+    {
+        link.ServerChannel.Remove<MinecraftPacketMessageStream>();
+        link.PlayerChannel.Remove<MinecraftPacketMessageStream>();
+
+        link.ServerChannel.Add<TransparentMessageStream>();
+        link.PlayerChannel.Add<TransparentMessageStream>();
     }
 
     protected bool VerifyToken(IPlayer player, ReadOnlySpan<byte> original, ReadOnlySpan<byte> encrypted, long salt = 0)

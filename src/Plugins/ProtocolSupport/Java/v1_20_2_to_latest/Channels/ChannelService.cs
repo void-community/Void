@@ -22,7 +22,7 @@ public class ChannelService : AbstractChannelService
             return;
 
         // The player's answer changes how the server's next messages are read. So the server isn't read until the answer has been passed on.
-        if (@event.Message is EncryptionRequestPacket or LoginKeyRequestPacket or LoginSuccessPacket or StartConfigurationPacket)
+        if (@event.Message is EncryptionRequestPacket or LoginKeyRequestPacket or ApplyOptionsPacket or LoginSuccessPacket or StartConfigurationPacket)
             @event.Link.ServerChannel.Pause();
 
         // These messages change how the player's next ones are read. So the player isn't read until that is done, unless a kick stopped it already.
@@ -36,7 +36,7 @@ public class ChannelService : AbstractChannelService
         if (@event.Origin is Side.Proxy)
             return;
 
-        if (@event.Message is EncryptionResponsePacket or LoginKeyResponsePacket or LoginAcknowledgedPacket or AcknowledgeConfigurationPacket)
+        if (@event.Message is EncryptionResponsePacket or LoginKeyResponsePacket or OptionsAppliedPacket or LoginAcknowledgedPacket or AcknowledgeConfigurationPacket)
             @event.Link.ServerChannel.Resume();
 
         if (@event.Message is SetCompressionPacket or LoginSuccessPacket)

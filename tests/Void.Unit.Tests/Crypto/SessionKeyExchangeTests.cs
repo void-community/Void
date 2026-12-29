@@ -26,6 +26,25 @@ public class SessionKeyExchangeTests
     }
 
     [Fact]
+    public void ImportsAPrivateKeyAsJavaEncodesIt()
+    {
+        // A key pair of Java 25's generator for X25519, each key as its getEncoded gives it
+        var privateKeyInfo = Convert.FromHexString("302e020100300506032b656e04220420e5c56bfe3c6da0b25a296fe7415a3a42dfb882491c27f210f9cd189ad6de0f29");
+        var publicKeyInfo = Convert.FromHexString("302a300506032b656e03210016b2353388845d0aabe6a9b1dc00617329a845914b018870bdfa8255c9f06104");
+
+        Assert.True(X25519.TryImportPrivateKeyInfo(privateKeyInfo, out var privateKey));
+        Assert.Equal(publicKeyInfo, X25519.ExportSubjectPublicKeyInfo(X25519.GetPublicKey(privateKey)));
+
+        // Neither the RSA key of servers before 26.4 is one, nor a key with a byte too many, nor an Ed25519 key, which is as long and
+        // differs by one byte of its header
+        using var rsa = RSA.Create();
+
+        Assert.False(X25519.TryImportPrivateKeyInfo(rsa.ExportPkcs8PrivateKey(), out privateKey));
+        Assert.False(X25519.TryImportPrivateKeyInfo([.. privateKeyInfo, 0], out privateKey));
+        Assert.False(X25519.TryImportPrivateKeyInfo(Convert.FromHexString("302e020100300506032b657004220420e5c56bfe3c6da0b25a296fe7415a3a42dfb882491c27f210f9cd189ad6de0f29"), out privateKey));
+    }
+
+    [Fact]
     public void DerivesTheSharedSecretOfRfc7748()
     {
         var sharedSecret = Convert.FromHexString("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742");
