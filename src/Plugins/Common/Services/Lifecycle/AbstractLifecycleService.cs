@@ -1,4 +1,5 @@
-﻿using System.Diagnostics;
+﻿using System.Collections.Concurrent;
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Void.Minecraft.Components.Text;
 using Void.Minecraft.Events;
@@ -33,6 +34,7 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
     private const string DefaultKickMessage = "You were kicked from proxy";
 
     private readonly KeepAliveForwarding _keepAliveForwarding = new();
+    private readonly ConcurrentDictionary<ILink, IPlayer> _startedLogins = [];
 
     [Subscribe]
     public void OnPlayerConnecting(PlayerConnectingEvent @event)
@@ -96,12 +98,19 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
     }
 
     [Subscribe(PostOrder.First)]
-    public void OnLinkStopped(LinkStoppedEvent @event)
+    public async ValueTask OnLinkStopped(LinkStoppedEvent @event, CancellationToken cancellationToken)
     {
         // A server closes the connection once it has answered a status request. So the request ends here, before the platform looks for
         // another server.
         if (IsAnswering(@event.Player))
             @event.Link.PlayerChannel.Close();
+
+        if (!_startedLogins.TryRemove(@event.Link, out var player))
+            return;
+
+        // The server logs the player in itself, and the proxy has already read a part of the login for it. No other server can get that part.
+        if (player.Phase is Phase.Login && @event.Reason is LinkStopReason.ServerDisconnected && @event.Link.PlayerChannel.IsAlive)
+            await player.KickAsync("The server closed the connection while you were logging in", cancellationToken);
     }
 
     [Subscribe]
@@ -112,6 +121,9 @@ public abstract class AbstractLifecycleService(ILogger logger, IEventService eve
 
         if (!IsSupportedVersion(@event.Player.ProtocolVersion))
             return;
+
+        if (@event is { Direction: Direction.Serverbound, Player.Phase: Phase.Login, Link.IsAlive: true })
+            _startedLogins.TryAdd(@event.Link, @event.Player);
 
         // Plugins such as SlowJoin may answer keep-alives on the player's behalf.
         if (@event.Result)
