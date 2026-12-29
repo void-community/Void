@@ -7,6 +7,7 @@ using Void.Minecraft.Components.Text.Properties.Content;
 using Void.Minecraft.Events;
 using Void.Minecraft.Events.Chat;
 using Void.Minecraft.Network;
+using Void.Minecraft.Network.Channels.Extensions;
 using Void.Minecraft.Players.Extensions;
 using Void.Proxy.Api.Commands;
 using Void.Proxy.Api.Events;
@@ -112,7 +113,11 @@ public abstract class AbstractCommandService(ILogger logger, IEventService event
                     return;
 
                 @event.Cancel();
-                
+
+                // The player still types, but was told to configure and can't read the answer any more
+                if (!@event.Link.PlayerChannel.MinecraftRegistries.PacketIdSystem.Write.Contains<CommandSuggestionsResponsePacket>())
+                    return;
+
                 await @event.Player.SendPacketAsync(new CommandSuggestionsResponsePacket
                 {
                     TransactionId = packet.TransactionId,
