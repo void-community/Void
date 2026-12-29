@@ -29,6 +29,11 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
     private const int PrivateKeySize = 1024;
     // The numbers Java keeps an RSA private key as: its modulus, its two exponents, its two primes, and what it computes faster with
     private static readonly string[] PrivateKeyNumbers = ["n", "e", "d", "p", "q", "pe", "qe", "coeff"];
+    // Since Minecraft 26.4 a server agrees on keys with a player with an X25519 key pair, in place of the RSA one. Java keeps such a private
+    // key as its 32 bytes in this field, and PKCS #8 writes them after this header.
+    private const string CurvePrivateKeyField = "k";
+    private const int CurvePrivateKeyLength = 32;
+    private static readonly byte[] CurvePrivateKeyInfoHeader = [0x30, 0x2E, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2B, 0x65, 0x6E, 0x04, 0x22, 0x04, 0x20];
     // The thread a server of any version and loader plays its game on
     private const string ServerThreadName = "Server thread";
     // Minecraft's class of a server, as Java writes its name down after its package, which Paper before Minecraft 1.17 has its own for
@@ -141,8 +146,10 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
     }
 
     /// <summary>
-    /// Reads the private key a server makes when it starts, out of the server's memory, as a debugger does. The server gives the key to
-    /// nobody, while a proxy that leaves logging players in to the server needs it to read what the two then say to each other.
+    /// Reads the private key a server logs players in with, out of the server's memory, as a debugger does. The server gives the key to
+    /// nobody, while a proxy that leaves logging players in to the server needs it to read what the two then say to each other. A server makes
+    /// the key when it starts, and since Minecraft 26.4 anew when a player logs in more than a minute after it last made one, unless its
+    /// <c>key-rotation-period-seconds</c> says otherwise.
     /// </summary>
     public async Task<byte[]> ReadPrivateKeyAsync(CancellationToken cancellationToken = default)
     {
@@ -153,6 +160,12 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
         {
             if (await debugger.ReadFieldAsync(keyPair, "privateKey", cancellationToken) is not { } privateKey)
                 continue;
+
+            if (await debugger.ReadFieldAsync(privateKey, CurvePrivateKeyField, cancellationToken) is { } curvePrivateKey && await debugger.ReadArrayAsync(curvePrivateKey, cancellationToken) is { Length: CurvePrivateKeyLength } curvePrivateKeyBytes)
+            {
+                privateKeys.Add([.. CurvePrivateKeyInfoHeader, .. curvePrivateKeyBytes]);
+                continue;
+            }
 
             var numbers = new List<byte[]>();
 
@@ -187,7 +200,7 @@ public abstract record MinecraftServer(IContainer Container, string LogFileName)
                 privateKeys.Add(rsa.ExportPkcs8PrivateKey());
         }
 
-        return privateKeys.Count is 1 ? privateKeys[0] : throw new IntegrationTestException($"The server keeps {privateKeys.Count} private keys of {PrivateKeySize} bits, where it should keep the one it logs players in with");
+        return privateKeys.Count is 1 ? privateKeys[0] : throw new IntegrationTestException($"The server keeps {privateKeys.Count} private keys that it could log players in with, where it should keep one");
     }
 
     public async Task ExpectTextAsync(string text, bool lookupHistory = false, CancellationToken cancellationToken = default)
