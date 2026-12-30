@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Threading;
@@ -20,7 +21,8 @@ namespace Void.EndToEnd.Tests.Connections;
 /// logging the player in to the server, and is given the server's private key. The server logs the player in at the session server, the proxy
 /// reads what the two say with the key, and what the game says reaches the server. The servers are in online mode only while the test plays.
 /// </summary>
-public abstract class ProxiedOnlineForwardingTestBase(ConnectionsFixture fixture) : IntegrationUnitBase
+/// <param name="movesBetweenServers">Whether the game also moves to the other server and back, and plays the same on each.</param>
+public abstract class ProxiedOnlineForwardingTestBase(ConnectionsFixture fixture, bool movesBetweenServers = false) : IntegrationUnitBase
 {
     private const string ExpectedText = "hello online void!";
 
@@ -30,12 +32,11 @@ public abstract class ProxiedOnlineForwardingTestBase(ConnectionsFixture fixture
     {
         fixture.SkipIfUnavailable();
 
-        var expectedText = $"{ExpectedText} test #{Random.Shared.Next()}";
         var events = fixture.VoidProxy.RunResult.Services.GetRequiredService<IEventService>();
 
         await LoggedExecutorAsync(async () =>
         {
-            var onlineForwarding = new OnlineForwarding(fixture.Server1);
+            var onlineForwarding = new OnlineForwarding(fixture.Servers);
 
             try
             {
@@ -44,22 +45,25 @@ public abstract class ProxiedOnlineForwardingTestBase(ConnectionsFixture fixture
 
                 Task playerDisconnectionTask;
 
-                await using (var game = await fixture.Game1.BeginSessionAsync(nameof(ProxiedOnlineForwardingTestBase), [fixture.VoidProxy, fixture.Server1, fixture.SessionServer], Timeouts.SetupTimeoutToken))
+                await using (var game = await fixture.Game1.BeginSessionAsync(movesBetweenServers ? nameof(ProxiedOnlineForwardingRedirectionTestBase) : nameof(ProxiedOnlineForwardingTestBase), [fixture.VoidProxy, .. fixture.Servers, fixture.SessionServer], Timeouts.SetupTimeoutToken))
                 {
-                    // A proxy that leaves the login to the server isn't told the player's name, and logs the player by its address.
-                    playerDisconnectionTask = fixture.VoidProxy.LogWriter.WaitForLineAsync(line => line.Contains("Player ", StringComparison.Ordinal) && line.EndsWith(" disconnected", StringComparison.Ordinal), Timeouts.SetupTimeoutToken);
+                    var logins = CountLogins(game);
 
                     await game.JoinServerAsync(ProxyEndPoint, Timeouts.SetupTimeoutToken);
-                    await fixture.Server1.ExpectLoginAsync(game.Username, game.StartedAt, Timeouts.SetupTimeoutToken);
-                    await game.EnsureStableAsync(Timeouts.SetupTimeoutToken);
+                    await PlayAsync(game, fixture.Server1, game.StartedAt, logins);
 
-                    Assert.Contains(game.Username, fixture.SessionServer.VerifiedPlayers);
+                    // A server logs in only a game that connects anew, so the proxy has the game do that for each move.
+                    foreach (var (server, name) in movesBetweenServers ? [(fixture.Server2, "args-server-2"), (fixture.Server1, "args-server-1")] : Array.Empty<(MinecraftServer, string)>())
+                    {
+                        var movedAt = DateTime.UtcNow;
+                        logins = CountLogins(game);
 
-                    // The server sends this packet after it has encrypted the connection, so the proxy names it only when it reads with the key.
-                    Assert.Contains(fixture.VoidProxy.LogWriter.GetLinesSince(game.StartedAt), line => line.Contains("JoinGamePacket from \"Server\"", StringComparison.Ordinal));
+                        await game.SendTextMessageAsync($"/server {name}", Timeouts.StepTimeoutToken);
+                        await PlayAsync(game, server, movedAt, logins);
+                    }
 
-                    await game.SendTextMessageAsync(expectedText, Timeouts.StepTimeoutToken);
-                    await fixture.Server1.ExpectTextAsync(expectedText, lookupHistory: true, Timeouts.StepTimeoutToken);
+                    // A proxy that leaves the login to the server isn't told the player's name, and logs the player by its address.
+                    playerDisconnectionTask = fixture.VoidProxy.LogWriter.WaitForLineAsync(line => line.Contains("Player ", StringComparison.Ordinal) && line.EndsWith(" disconnected", StringComparison.Ordinal), Timeouts.SetupTimeoutToken);
 
                     await game.EndAsync(fixture.Server1, Timeouts.StepTimeoutToken);
                 }
@@ -72,10 +76,34 @@ public abstract class ProxiedOnlineForwardingTestBase(ConnectionsFixture fixture
                 events.UnregisterListeners(onlineForwarding);
                 await Task.WhenAll(fixture.Servers.Select(server => server.SetOnlineModeAsync(onlineMode: false, Timeouts.StepTimeoutToken)));
             }
-        }, fixture.Game1, fixture.VoidProxy, fixture.Server1, fixture.SessionServer);
+        }, fixture.Game1, fixture.VoidProxy, fixture.Server1, fixture.Server2, fixture.SessionServer);
     }
 
-    private sealed class OnlineForwarding(MinecraftServer server) : IEventListener
+    private int CountLogins(GameSession game)
+    {
+        return fixture.SessionServer.VerifiedPlayers.Count(player => player == game.Username);
+    }
+
+    /// <summary>Plays on the server that logs the game in for what it has just done.</summary>
+    /// <param name="since">When the game did that.</param>
+    /// <param name="loginsBefore">How often the session server had verified the game's player until then.</param>
+    private async Task PlayAsync(GameSession game, MinecraftServer server, DateTime since, int loginsBefore)
+    {
+        var expectedText = $"{ExpectedText} test #{Random.Shared.Next()}";
+
+        await server.ExpectLoginAsync(game.Username, since, Timeouts.SetupTimeoutToken);
+        await game.EnsureStableAsync(Timeouts.SetupTimeoutToken);
+
+        Assert.True(CountLogins(game) > loginsBefore, $"The session server wasn't asked about {game.Username}");
+
+        // The server sends this packet after it has encrypted the connection, so the proxy names it only when it reads with the key.
+        Assert.Contains(fixture.VoidProxy.LogWriter.GetLinesSince(since), line => line.Contains("JoinGamePacket from \"Server\"", StringComparison.Ordinal));
+
+        await game.SendTextMessageAsync(expectedText, Timeouts.StepTimeoutToken);
+        await server.ExpectTextAsync(expectedText, lookupHistory: true, Timeouts.StepTimeoutToken);
+    }
+
+    private sealed class OnlineForwarding(IReadOnlyList<MinecraftServer> servers) : IEventListener
     {
         [Subscribe(PostOrder.Last)]
         public void OnAuthenticationStarting(AuthenticationStartingEvent @event)
@@ -88,7 +116,7 @@ public abstract class ProxiedOnlineForwardingTestBase(ConnectionsFixture fixture
         [Subscribe]
         public async ValueTask OnSearchServerPrivateKey(SearchServerPrivateKeyEvent @event, CancellationToken cancellationToken)
         {
-            @event.Result = await server.ReadPrivateKeyAsync(cancellationToken);
+            @event.Result = await servers.Single(server => server.Port == @event.Server.Port).ReadPrivateKeyAsync(cancellationToken);
         }
     }
 }
