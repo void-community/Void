@@ -299,6 +299,11 @@ public class AuthenticationServiceTests
         {
             return ValueTask.FromResult(AuthenticationResult.Authenticated);
         }
+
+        protected override GameProfile? GetLoginSuccessProfile(INetworkMessage message)
+        {
+            return null;
+        }
     }
 
     private sealed class ExposedAuthenticationService(IEventService events) : AuthenticationService(

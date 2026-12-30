@@ -10,6 +10,7 @@ using Void.Minecraft.Network.Definitions;
 using Void.Minecraft.Network.Messages.Binary;
 using Void.Minecraft.Network.Messages.Packets;
 using Void.Minecraft.Players.Extensions;
+using Void.Minecraft.Profiles;
 using Void.Proxy.Api.Console;
 using Void.Proxy.Api.Console.Extensions;
 using Void.Proxy.Api.Events;
@@ -235,6 +236,27 @@ public abstract class AbstractAuthenticationService(IEventService events, IPlaye
         }
 
         @event.Result = serverAuthenticationResult;
+    }
+
+    /// <summary>
+    /// Gives a player that a server logs in itself the profile that the server answers with, which the proxy reads only when a listener gave
+    /// it the server's private key. Until the server answers, nobody has verified what the player's game says of itself.
+    /// </summary>
+    [Subscribe]
+    public void OnMessageSent(MessageSentEvent @event)
+    {
+        if (!@event.Player.IsMinecraft)
+            return;
+
+        if (!IsSupportedVersion(@event.Player.ProtocolVersion))
+            return;
+
+        // What the proxy sends by itself belongs to a login that it does itself, where the player has its profile already
+        if (@event.Origin is not Side.Server)
+            return;
+
+        if (GetLoginSuccessProfile(@event.Message) is { } profile)
+            @event.Player.Profile = profile;
     }
 
     private async ValueTask<HandshakeBuildEventResult> BuildHandshakeAsync(ILink link, CancellationToken cancellationToken)
@@ -479,4 +501,7 @@ public abstract class AbstractAuthenticationService(IEventService events, IPlaye
     protected abstract ValueTask StartServerLoginAsync(ILink link, CancellationToken cancellationToken);
 
     protected abstract ValueTask<AuthenticationResult> HandleServerPacketAsync(ILink link, IMinecraftClientboundPacket packet, CancellationToken cancellationToken);
+
+    /// <returns>The profile of a Login Success packet, or <see langword="null" /> for any other message.</returns>
+    protected abstract GameProfile? GetLoginSuccessProfile(INetworkMessage message);
 }

@@ -3,10 +3,12 @@ using Void.Minecraft.Links.Extensions;
 using Void.Minecraft.Network;
 using Void.Minecraft.Network.Messages.Packets;
 using Void.Minecraft.Players.Extensions;
+using Void.Minecraft.Profiles;
 using Void.Proxy.Api.Console;
 using Void.Proxy.Api.Events.Authentication;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
+using Void.Proxy.Api.Network.Messages;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Api.Servers;
@@ -111,6 +113,11 @@ public class AuthenticationService(ILogger<AuthenticationService> logger, IEvent
             await link.SendPacketAsync(joinGamePacket, cancellationToken);
 
         return true;
+    }
+
+    protected override GameProfile? GetLoginSuccessProfile(INetworkMessage message)
+    {
+        return message is LoginSuccessPacket loginSuccess ? loginSuccess.GameProfile : null;
     }
 
     protected override async ValueTask<AuthenticationResult> HandleServerPacketAsync(ILink link, IMinecraftClientboundPacket packet, CancellationToken cancellationToken)
