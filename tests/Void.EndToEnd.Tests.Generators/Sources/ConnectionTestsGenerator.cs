@@ -5,10 +5,10 @@ using Void.Minecraft.Network;
 namespace Void.EndToEnd.Tests.Generators.Sources;
 
 /// <summary>
-/// Generates a test class of every connection test family for every server type and protocol version both can play, from their first one to the
-/// latest one the proxy supports, such as <c>PaperDirectConnectionTests_1_12_1</c> and <c>ForgeDirectConnectionTests_1_12_1</c>. Each class
-/// runs in a test collection of its server type and protocol version, whose fixture holds the servers, proxy and games the collection's
-/// classes share.
+/// Generates a test class of every connection test scenario for every forwarding the scenario plays with, and every server type and protocol
+/// version all three can play, from their first one to the latest one the proxy supports, such as <c>PaperProxiedKickTests_1_12_1</c>,
+/// <c>ForgeProxiedKickTests_1_12_1</c> and <c>PaperOnlineProxiedConnectionTests_1_16</c>. Each class runs in a test collection of its server type
+/// and protocol version, whose fixture holds the servers, proxy and games the collection's classes share.
 /// </summary>
 [Generator(LanguageNames.CSharp)]
 public sealed class ConnectionTestsGenerator : IIncrementalGenerator
@@ -17,7 +17,7 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
     private const string FixturesNamespace = "global::Void.EndToEnd.Tests.Infrastructure.Fixtures";
 
     /// <summary>
-    /// The servers every family runs against: Paper for vanilla clients, or vanilla Minecraft's server for a version Paper never built, and the
+    /// The servers every scenario runs against: Paper for vanilla clients, or vanilla Minecraft's server for a version Paper never built, and the
     /// mod loaders the proxy supports. Each collection starts its own servers of its own version.
     /// </summary>
     private static readonly ServerType[] ServerTypes =
@@ -41,7 +41,20 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
         new(Name: "NeoForge", IsModded: true, FirstVersion: ProtocolVersion.MINECRAFT_1_20, MissingVersions: [])
     ];
 
-    private static readonly Family[] Families =
+    /// <summary>The proxy logs players in itself, and the servers are in offline mode. Every scenario plays that way.</summary>
+    private static readonly Forwarding None = new(Name: "None", ClassNamePrefix: "");
+
+    /// <summary>
+    /// The servers are in online mode and log players in themselves, and the proxy reads what they say with each server's private key. Games
+    /// before Minecraft 1.16 log in only at Mojang's own session server, where a game of the tests has no account.
+    /// </summary>
+    private static readonly Forwarding Online = new(Name: "Online", ClassNamePrefix: "Online", FirstVersion: ProtocolVersion.MINECRAFT_1_16);
+
+    /// <summary>
+    /// What a game does in a test. A scenario whose steps depend on how the player is logged in names the forwardings it plays with, and gets
+    /// a class for each of them. The others play without forwarding only.
+    /// </summary>
+    private static readonly Scenario[] Scenarios =
     [
         new(
             Name: "DirectConnectionTests",
@@ -51,31 +64,20 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
         new(
             Name: "ProxiedConnectionTests",
             BaseClassName: "ProxiedConnectionTestBase",
-            MethodNameFormat: "PortableMinecraftClientConnectsTo{0}ServerThroughProxy"
+            MethodNameFormat: "PortableMinecraftClientConnectsTo{0}ServerThroughProxy",
+            Forwardings: [new(None), new(Online)]
         ),
         new(
             Name: "ProxiedPlayerTests",
             BaseClassName: "global::Void.EndToEnd.Tests.Connections.ProxiedPlayerTestBase",
             MethodNameFormat: "PortableMinecraftClientsExposeReciprocalCoordinates"
         ),
+        // Games since Minecraft 1.20.5 can be transferred, which is how the proxy moves a player to a server that logs it in itself.
         new(
             Name: "ProxiedServerRedirectionTests",
             BaseClassName: "ProxiedServerRedirectionTestBase",
-            MethodNameFormat: "PortableMinecraftClientMovesBetween{0}ServersThroughProxy"
-        ),
-        // Games before Minecraft 1.16 log in only at Mojang's own session server, where a game of the tests has no account.
-        new(
-            Name: "ProxiedOnlineForwardingTests",
-            BaseClassName: "ProxiedOnlineForwardingTestBase",
-            MethodNameFormat: "PortableMinecraftClientPlaysOn{0}ServerInOnlineModeThroughProxy",
-            FirstVersion: ProtocolVersion.MINECRAFT_1_16
-        ),
-        // Games since Minecraft 1.20.5 can be transferred, which is how the proxy moves a player to a server that logs it in itself.
-        new(
-            Name: "ProxiedOnlineForwardingRedirectionTests",
-            BaseClassName: "ProxiedOnlineForwardingRedirectionTestBase",
-            MethodNameFormat: "PortableMinecraftClientMovesBetween{0}ServersInOnlineModeThroughProxy",
-            FirstVersion: ProtocolVersion.MINECRAFT_1_20_5
+            MethodNameFormat: "PortableMinecraftClientMovesBetween{0}ServersThroughProxy",
+            Forwardings: [new(None), new(Online, FirstVersion: ProtocolVersion.MINECRAFT_1_20_5)]
         ),
         new(
             Name: "ProxiedKickTests",
@@ -125,7 +127,8 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
         new(
             Name: "ProxiedLoginPluginReloadTests",
             BaseClassName: "ProxiedLoginPluginReloadTestBase",
-            MethodNameFormat: "PortableMinecraftClientJoins{0}ServerWhilePluginsReload"
+            MethodNameFormat: "PortableMinecraftClientJoins{0}ServerWhilePluginsReload",
+            Forwardings: [new(None), new(Online)]
         ),
         new(
             Name: "ProxiedRedirectionPluginReloadTests",
@@ -164,11 +167,11 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
     /// <see cref="ProtocolVersion.MINECRAFT_1_7_6"/>. Versions after the last one known here are always included, so a new Minecraft release
     /// gets its collections before the server type has a build for it.
     /// </summary>
-    /// <param name="firstVersion">The oldest protocol version to include, or <see langword="null"/> for the server type's first one.</param>
-    private static IEnumerable<string> GetProtocolVersionKeys(ServerType serverType, ProtocolVersion? firstVersion = null)
+    /// <param name="firstVersions">Protocol versions that all have to be reached, each of which may be <see langword="null"/> for no limit.</param>
+    private static IEnumerable<string> GetProtocolVersionKeys(ServerType serverType, params ProtocolVersion?[] firstVersions)
     {
         return ProtocolVersion.Range(serverType.FirstVersion, ProtocolVersion.Latest)
-            .Where(version => !serverType.MissingVersions.Contains(version) && (firstVersion is null || version >= firstVersion))
+            .Where(version => !serverType.MissingVersions.Contains(version) && firstVersions.All(firstVersion => firstVersion is null || version >= firstVersion))
             .Select(version => version.FirstRelease.ToString().Replace('.', '_'));
     }
 
@@ -177,10 +180,14 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
         var collectionsSourceProvider = context.CompilationProvider.Select(static (_, cancellationToken) => GenerateCollectionsSource(cancellationToken));
         context.RegisterSourceOutput(collectionsSourceProvider, static (sourceProductionContext, generatedSource) => sourceProductionContext.AddSource("ServerCollections.g.cs", generatedSource));
 
-        foreach (var family in Families)
+        foreach (var scenario in Scenarios)
         {
-            var familySourceProvider = context.CompilationProvider.Select((_, cancellationToken) => GenerateFamilySource(family, cancellationToken));
-            context.RegisterSourceOutput(familySourceProvider, (sourceProductionContext, generatedSource) => sourceProductionContext.AddSource($"{family.Name}.g.cs", generatedSource));
+            foreach (var scenarioForwarding in scenario.Forwardings ?? [new(None)])
+            {
+                var name = $"{scenarioForwarding.Forwarding.ClassNamePrefix}{scenario.Name}";
+                var sourceProvider = context.CompilationProvider.Select((_, cancellationToken) => GenerateScenarioSource(scenario, scenarioForwarding, cancellationToken));
+                context.RegisterSourceOutput(sourceProvider, (sourceProductionContext, generatedSource) => sourceProductionContext.AddSource($"{name}.g.cs", generatedSource));
+            }
         }
     }
 
@@ -215,28 +222,33 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
         return sourceBuilder.ToString();
     }
 
-    private static string GenerateFamilySource(Family family, CancellationToken cancellationToken)
+    private static string GenerateScenarioSource(Scenario scenario, ScenarioForwarding scenarioForwarding, CancellationToken cancellationToken)
     {
         var sourceBuilder = new StringBuilder();
+        var forwarding = scenarioForwarding.Forwarding;
+        var name = $"{forwarding.ClassNamePrefix}{scenario.Name}";
+
+        // The base of a scenario that names its forwardings takes the one to play with
+        var baseArguments = scenario.Forwardings is null ? "fixture" : $"fixture, global::Void.EndToEnd.Tests.Infrastructure.Harness.Forwarding.{forwarding.Name}";
 
         sourceBuilder.AppendLine("// <auto-generated />");
         sourceBuilder.AppendLine("#nullable enable");
         sourceBuilder.AppendLine();
-        sourceBuilder.AppendLine($"namespace Void.EndToEnd.Tests.Connections.{family.Name};");
+        sourceBuilder.AppendLine($"namespace Void.EndToEnd.Tests.Connections.{name};");
         sourceBuilder.AppendLine();
 
         foreach (var serverType in ServerTypes)
         {
-            var methodName = string.Format(family.MethodNameFormat, serverType.Name);
+            var methodName = string.Format(scenario.MethodNameFormat, serverType.Name);
 
-            foreach (var key in GetProtocolVersionKeys(serverType, family.FirstVersion))
+            foreach (var key in GetProtocolVersionKeys(serverType, forwarding.FirstVersion, scenarioForwarding.FirstVersion))
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var className = $"{serverType.Name}{family.Name}_{key}";
+                var className = $"{serverType.Name}{name}_{key}";
 
                 sourceBuilder.AppendLine($"[global::Xunit.Collection(typeof(global::{CollectionsNamespace}.{CollectionName(serverType, key)}))]");
-                sourceBuilder.AppendLine($"public sealed class {className}(global::{CollectionsNamespace}.{FixtureName(serverType, key)} fixture) : {family.BaseClassName}(fixture)");
+                sourceBuilder.AppendLine($"public sealed class {className}(global::{CollectionsNamespace}.{FixtureName(serverType, key)} fixture) : {scenario.BaseClassName}({baseArguments})");
                 sourceBuilder.AppendLine("{");
                 sourceBuilder.AppendLine("    [global::Xunit.Fact]");
                 sourceBuilder.AppendLine($"    public async global::System.Threading.Tasks.Task {methodName}()");
@@ -266,9 +278,20 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
     /// <param name="MissingVersions">Protocol versions after the first one that the server type never released a build for.</param>
     private sealed record ServerType(string Name, bool IsModded, ProtocolVersion FirstVersion, ProtocolVersion[] MissingVersions);
 
-    /// <param name="Name">The family's class name without its server type prefix and protocol version suffix.</param>
-    /// <param name="BaseClassName">The test base the family's classes derive from, which takes the collection's fixture.</param>
+    /// <param name="Name">The scenario's class name without its server type and forwarding prefixes and its protocol version suffix.</param>
+    /// <param name="BaseClassName">The test base the scenario's classes derive from, which takes the collection's fixture.</param>
     /// <param name="MethodNameFormat">The test method name, with <c>{0}</c> standing for the server type.</param>
-    /// <param name="FirstVersion">The oldest protocol version the family's test can play, or <see langword="null"/> when it plays every one.</param>
-    private sealed record Family(string Name, string BaseClassName, string MethodNameFormat, ProtocolVersion? FirstVersion = null);
+    /// <param name="Forwardings">
+    /// The forwardings the scenario plays with, whose test base takes the forwarding after the fixture, or <see langword="null"/> when it
+    /// plays without forwarding only.
+    /// </param>
+    private sealed record Scenario(string Name, string BaseClassName, string MethodNameFormat, ScenarioForwarding[]? Forwardings = null);
+
+    /// <param name="Name">The forwarding's name in the <c>Forwarding</c> enumeration of the tests.</param>
+    /// <param name="ClassNamePrefix">What the names of the forwarding's classes have before their scenario, after their server type.</param>
+    /// <param name="FirstVersion">The oldest protocol version whose game can play with the forwarding, or <see langword="null"/> when every one can.</param>
+    private sealed record Forwarding(string Name, string ClassNamePrefix, ProtocolVersion? FirstVersion = null);
+
+    /// <param name="FirstVersion">The oldest protocol version the scenario can play with the forwarding, or <see langword="null"/> for the forwarding's first one.</param>
+    private sealed record ScenarioForwarding(Forwarding Forwarding, ProtocolVersion? FirstVersion = null);
 }

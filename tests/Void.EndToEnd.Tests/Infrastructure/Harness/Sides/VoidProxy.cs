@@ -205,7 +205,13 @@ public record VoidProxy(CollectingTextWriter LogWriter, VoidEntryPoint.RunResult
         }, cancellationToken);
     }
 
-    public async Task WaitForServerConnectionAndKeepAliveAsync(string username, string serverName, CancellationToken cancellationToken = default)
+    public Task WaitForServerConnectionAndKeepAliveAsync(string username, string serverName, CancellationToken cancellationToken = default)
+    {
+        return WaitForServerConnectionAndKeepAliveAsync(username, serverName, reconnects: false, cancellationToken);
+    }
+
+    /// <param name="reconnects">Whether the player leaves the proxy and connects anew to get to the server, which otherwise means that it never gets there.</param>
+    public async Task WaitForServerConnectionAndKeepAliveAsync(string username, string serverName, bool reconnects, CancellationToken cancellationToken = default)
     {
         var stateLock = new Lock();
         var connected = false;
@@ -229,7 +235,7 @@ public record VoidProxy(CollectingTextWriter LogWriter, VoidEntryPoint.RunResult
             return answerForwarded || line.Contains($"answered a Keep Alive on {serverName}", StringComparison.Ordinal);
         }, waiterCancellationTokenSource.Token);
         var disconnectedTask = LogWriter.WaitForLineAsync(
-            line => line.Contains($"Player {username} disconnected", StringComparison.Ordinal),
+            line => !reconnects && line.Contains($"Player {username} disconnected", StringComparison.Ordinal),
             waiterCancellationTokenSource.Token);
 
         try
