@@ -29,7 +29,8 @@ public sealed class SessionServer : IIntegrationSide
     private readonly CollectingTextWriter _log = new();
     // The profile each game joined as, by the hash that the game and its server both make of the secret and the key they agreed on
     private readonly ConcurrentDictionary<string, string> _joins = new();
-    private readonly ConcurrentBag<string> _verifiedPlayers = [];
+    // The players that a server asked about after their games joined it, and when
+    private readonly ConcurrentBag<(string Username, DateTime At)> _verifiedPlayers = [];
 
     private SessionServer(WebApplication application)
     {
@@ -55,7 +56,7 @@ public sealed class SessionServer : IIntegrationSide
             if (!_joins.TryGetValue(serverId, out var profile))
                 return Results.NoContent();
 
-            _verifiedPlayers.Add(username);
+            _verifiedPlayers.Add((username, DateTime.UtcNow));
             return Results.Json(new { id = profile, name = username, properties = Array.Empty<object>() });
         });
 
@@ -84,8 +85,11 @@ public sealed class SessionServer : IIntegrationSide
     public string LogFileName => "session-server.log";
     public IEnumerable<string> Logs => _log.Lines;
 
-    /// <summary>The players a server asked about after their games joined it, which is how a server in online mode logs a player in.</summary>
-    public IReadOnlyCollection<string> VerifiedPlayers => _verifiedPlayers;
+    /// <summary>Whether a server has asked about a player since a time, after the player's game joined it, which is how a server in online mode logs a player in.</summary>
+    public bool HasVerified(string username, DateTime since)
+    {
+        return _verifiedPlayers.Any(player => player.Username == username && player.At >= since);
+    }
 
     /// <summary>
     /// What a game or a server in a container starts its Java with to log players in here. Since Minecraft 1.16 they read where each of Mojang's

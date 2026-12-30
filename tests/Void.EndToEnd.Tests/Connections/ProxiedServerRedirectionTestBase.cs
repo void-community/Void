@@ -10,8 +10,10 @@ using Xunit;
 
 namespace Void.EndToEnd.Tests.Connections;
 
-public abstract class ProxiedServerRedirectionTestBase(ConnectionsFixture fixture) : IntegrationUnitBase
+public abstract class ProxiedServerRedirectionTestBase(ConnectionsFixture fixture, Forwarding forwarding) : IntegrationUnitBase
 {
+    private readonly ForwardingEnvironment _forwarding = new(fixture, forwarding);
+
     private EndPoint ProxyEndPoint => new IPEndPoint(IPAddress.Loopback, fixture.VoidProxy.Port);
 
     protected async Task RunAsync()
@@ -24,36 +26,44 @@ public abstract class ProxiedServerRedirectionTestBase(ConnectionsFixture fixtur
 
         await LoggedExecutorAsync(async () =>
         {
+            await using var environment = await _forwarding.BeginAsync(Timeouts.StepTimeoutToken);
             Task playerDisconnectionTask;
             string username;
             DateTime startedAt;
 
-            await using (var game = await fixture.Game1.BeginSessionAsync(nameof(ProxiedServerRedirectionTestBase), [fixture.VoidProxy, fixture.Server1, fixture.Server2], Timeouts.SetupTimeoutToken))
+            await using (var game = await fixture.Game1.BeginSessionAsync(_forwarding.Name(nameof(ProxiedServerRedirectionTestBase)), [fixture.VoidProxy, fixture.Server1, fixture.Server2, .. _forwarding.Sides], Timeouts.SetupTimeoutToken))
             {
                 username = game.Username;
                 startedAt = game.StartedAt;
-                playerDisconnectionTask = fixture.VoidProxy.WaitForPlayerDisconnectionAsync(game.Username, Timeouts.SetupTimeoutToken);
 
                 await game.JoinServerAsync(ProxyEndPoint, Timeouts.SetupTimeoutToken);
                 await fixture.Server1.ExpectLoginAsync(game.Username, game.StartedAt, Timeouts.SetupTimeoutToken);
                 await game.EnsureStableAsync(Timeouts.SetupTimeoutToken);
+                _forwarding.AssertLoggedIn(game.Username, game.StartedAt);
 
                 await game.SendTextMessageAsync(firstMessage, Timeouts.StepTimeoutToken);
                 await fixture.Server1.ExpectTextAsync(firstMessage, lookupHistory: true, Timeouts.StepTimeoutToken);
 
-                var secondServerReadyTask = fixture.VoidProxy.WaitForServerConnectionAndKeepAliveAsync(game.Username, "args-server-2", Timeouts.StepTimeoutToken);
+                var movedAt = DateTime.UtcNow;
+                var secondServerReadyTask = fixture.VoidProxy.WaitForServerConnectionAndKeepAliveAsync(game.Username, "args-server-2", _forwarding.ReconnectsToMove, Timeouts.StepTimeoutToken);
                 await game.SendTextMessageAsync("/server args-server-2", Timeouts.StepTimeoutToken);
                 await secondServerReadyTask;
+                _forwarding.AssertLoggedIn(game.Username, movedAt);
 
                 await game.SendTextMessageAsync(secondMessage, Timeouts.StepTimeoutToken);
                 await fixture.Server2.ExpectTextAsync(secondMessage, lookupHistory: true, Timeouts.StepTimeoutToken);
 
-                var firstServerReadyTask = fixture.VoidProxy.WaitForServerConnectionAndKeepAliveAsync(game.Username, "args-server-1", Timeouts.StepTimeoutToken);
+                movedAt = DateTime.UtcNow;
+                var firstServerReadyTask = fixture.VoidProxy.WaitForServerConnectionAndKeepAliveAsync(game.Username, "args-server-1", _forwarding.ReconnectsToMove, Timeouts.StepTimeoutToken);
                 await game.SendTextMessageAsync("/server args-server-1", Timeouts.StepTimeoutToken);
                 await firstServerReadyTask;
+                _forwarding.AssertLoggedIn(game.Username, movedAt);
 
                 await game.SendTextMessageAsync(thirdMessage, Timeouts.StepTimeoutToken);
                 await fixture.Server1.ExpectTextAsync(thirdMessage, lookupHistory: true, Timeouts.StepTimeoutToken);
+
+                // A player that connects anew to move leaves the proxy each time, so only from here on it leaves because the test ends.
+                playerDisconnectionTask = fixture.VoidProxy.WaitForPlayerDisconnectionAsync(game.Username, Timeouts.SetupTimeoutToken);
 
                 await game.EndAsync(fixture.Server1, Timeouts.StepTimeoutToken);
             }
@@ -69,6 +79,6 @@ public abstract class ProxiedServerRedirectionTestBase(ConnectionsFixture fixtur
 
             Assert.Contains(proxyLogs, line => line.Contains("connected to args-server-2"));
             Assert.True(proxyLogs.Count(line => line.Contains("connected to args-server-1")) is >= 2); // TODO: sometimes, proxy prints multiple times "connected to" message
-        }, fixture.Game1, fixture.VoidProxy, fixture.Server1, fixture.Server2);
+        }, [fixture.Game1, fixture.VoidProxy, fixture.Server1, fixture.Server2, .. _forwarding.Sides]);
     }
 }
