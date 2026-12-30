@@ -13,6 +13,7 @@ using Void.Proxy.Api.Events.Network;
 using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Links;
 using Void.Proxy.Api.Network;
+using Void.Proxy.Api.Network.Messages;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Api.Servers;
@@ -158,6 +159,11 @@ public class AuthenticationService(ILogger<AuthenticationService> logger, IEvent
             throw new InvalidOperationException("Player should be logged in already");
 
         await link.SendPacketAsync(new LoginStartPacket { Profile = profile }, cancellationToken);
+    }
+
+    protected override GameProfile? GetLoginSuccessProfile(INetworkMessage message)
+    {
+        return message is LoginSuccessPacket loginSuccess ? loginSuccess.GameProfile : null;
     }
 
     protected override async ValueTask<AuthenticationResult> HandleServerPacketAsync(ILink link, IMinecraftClientboundPacket packet, CancellationToken cancellationToken)

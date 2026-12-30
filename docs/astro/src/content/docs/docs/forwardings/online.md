@@ -114,6 +114,14 @@ public async ValueTask OnSearchServerPrivateKey(SearchServerPrivateKeyEvent @eve
 }
 ```
 
+## Player profile
+
+The server verifies the player, and Void doesn't. So the player has no `Profile` until the server has logged it in, whatever name its game starts the login with.
+
+- With the server's private key, Void reads the profile that the server logs the player in with, and the player's `Profile` becomes that one: the verified name, the UUID and the properties.
+- Without the key, Void can't read what the server answers. The player then never has a `Profile`: Void's log names it by its address, and nothing finds it by its name.
+- Void takes the server's word for that profile. A player that has it joins every other server as logged in already, also one that Void logs players in to itself.
+
 ## Redirections
 
 A server logs in only a player that connects anew. So to redirect a player that has already joined a server to a server with `AuthenticationSide` set to `Server`, Void transfers the player's game to the address the game connected to Void with. The game connects again, and Void sends it to that server, which logs it in.
