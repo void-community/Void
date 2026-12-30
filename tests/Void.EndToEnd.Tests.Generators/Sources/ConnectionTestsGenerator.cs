@@ -79,10 +79,12 @@ public sealed class ConnectionTestsGenerator : IIncrementalGenerator
             MethodNameFormat: "PortableMinecraftClientMovesBetween{0}ServersThroughProxy",
             Forwardings: [new(None), new(Online, FirstVersion: ProtocolVersion.MINECRAFT_1_20_5)]
         ),
+        // A kicked player moves to the other server, which a server that logs players in itself takes only from a game that can be transferred.
         new(
             Name: "ProxiedKickTests",
             BaseClassName: "ProxiedKickTestBase",
-            MethodNameFormat: "PortableMinecraftClientShows{0}ServerKickReasonsThroughProxy"
+            MethodNameFormat: "PortableMinecraftClientShows{0}ServerKickReasonsThroughProxy",
+            Forwardings: [new(None), new(Online, FirstVersion: ProtocolVersion.MINECRAFT_1_20_5)]
         ),
         new(
             Name: "EssentialsCommandsTests",
