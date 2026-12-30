@@ -29,6 +29,7 @@ using Void.Proxy.Api.Plugins.Dependencies;
 using Void.Proxy.Api.Servers;
 using Void.Proxy.Api.Settings;
 using Void.Proxy.Events;
+using Void.Proxy.Plugins.Common.Events;
 using Void.Proxy.Plugins.Common.Network.Messages.Binary;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 using Void.Proxy.Plugins.Dependencies;
@@ -197,6 +198,79 @@ public class TransferServiceTests
     }
 
     [Fact]
+    public async Task HandsWhatListenersKeepOfAPlayerOverToThePlayerItsGameComesBackAs()
+    {
+        var proxy = new Proxy();
+        var listener = new KeepingListener();
+        proxy.Events.RegisterListeners(listener);
+
+        var first = await proxy.TransferAsync();
+        var second = await proxy.TransferAsync();
+
+        Assert.Equal(2, listener.Left.Count);
+        Assert.Empty(listener.CameBack);
+
+        // The games come back in the other order, and each player gets what was kept of the one it was before.
+        foreach (var (cookie, kept) in new[] { (second, "kept of player 2"), (first, "kept of player 1") })
+        {
+            using var game = proxy.Connect();
+            game.Sends(new LoginStartPacket { Profile = new GameProfile("Steve") });
+            game.Sends(new CookieResponsePacket { Key = "void:transfer", Payload = cookie });
+
+            Assert.Same(proxy.Server, await proxy.SearchServerAsync(game));
+
+            var cameBack = listener.CameBack[^1];
+            Assert.Same(game.Player, cameBack.Player);
+            Assert.Equal([kept], cameBack.State);
+            Assert.DoesNotContain(game.Player, listener.Left);
+        }
+
+        Assert.Equal(2, listener.CameBack.Count);
+    }
+
+    [Fact]
+    public async Task TellsListenersOfATransferBeforeTheGameIsSentOff()
+    {
+        var proxy = new Proxy();
+        using var game = proxy.Connect();
+
+        var gotWhenTold = -1;
+        var listener = new KeepingListener { Leaving = () => gotWhenTold = game.Got.Count };
+        proxy.Events.RegisterListeners(listener);
+
+        await Assert.ThrowsAsync<StreamClosedException>(() => proxy.MoveAsync(game));
+
+        Assert.Same(game.Player, Assert.Single(listener.Left));
+        Assert.Equal(0, gotWhenTold);
+        Assert.Equal(2, game.Got.Count);
+    }
+
+    [Fact]
+    public async Task HandsNothingOverToAPlayerThatWasNotTransferred()
+    {
+        var proxy = new Proxy();
+        var listener = new KeepingListener();
+        proxy.Events.RegisterListeners(listener);
+
+        var cookie = await proxy.TransferAsync();
+
+        // One game brings a cookie that nobody got, and the other comes when its transfer has ended.
+        using var stranger = proxy.Connect();
+        stranger.Sends(new LoginStartPacket { Profile = new GameProfile("Alex") });
+        stranger.Sends(new CookieResponsePacket { Key = "void:transfer", Payload = new byte[16] });
+        Assert.Null(await proxy.SearchServerAsync(stranger));
+
+        proxy.Clock.Now += TimeSpan.FromSeconds(30);
+
+        using var late = proxy.Connect();
+        late.Sends(new LoginStartPacket { Profile = new GameProfile("Steve") });
+        late.Sends(new CookieResponsePacket { Key = "void:transfer", Payload = cookie });
+        Assert.Null(await proxy.SearchServerAsync(late));
+
+        Assert.Empty(listener.CameBack);
+    }
+
+    [Fact]
     public async Task GivesEachPlayerACookieOfItsOwn()
     {
         var proxy = new Proxy();
@@ -294,12 +368,17 @@ public class TransferServiceTests
     public async Task LeavesEveryOtherPlayerOnItsConnection(int protocol, bool isConfiguring, AuthenticationSide side)
     {
         var proxy = new Proxy();
+        var listener = new KeepingListener();
+        proxy.Events.RegisterListeners(listener);
         using var game = proxy.Connect(ProtocolVersion.Get(protocol));
 
         await proxy.MoveAsync(game, isConfiguring, side);
 
         Assert.Empty(game.Got);
         Assert.False(game.IsClosed);
+
+        // A listener that was told would give away what it keeps of a player that stays.
+        Assert.Empty(listener.Left);
 
         // Nobody was transferred, so the next player isn't asked for a cookie.
         using var next = proxy.Connect();
@@ -336,6 +415,31 @@ public class TransferServiceTests
         }
     }
 
+    /// <summary>A listener of another plugin, which keeps something about every player that is transferred, and notes who comes back with what.</summary>
+    private sealed class KeepingListener : IEventListener
+    {
+        public List<IPlayer> Left { get; } = [];
+
+        public List<PlayerTransferredEvent> CameBack { get; } = [];
+
+        /// <summary>What a test looks at while a player is told that it is transferred.</summary>
+        public Action? Leaving { get; init; }
+
+        [Subscribe]
+        public void OnPlayerTransferring(PlayerTransferringEvent @event)
+        {
+            Leaving?.Invoke();
+            Left.Add(@event.Player);
+            @event.State.Add($"kept of player {Left.Count}");
+        }
+
+        [Subscribe]
+        public void OnPlayerTransferred(PlayerTransferredEvent @event)
+        {
+            CameBack.Add(@event);
+        }
+    }
+
     /// <summary>The transfers of a proxy, with the games that connect to it.</summary>
     private sealed class Proxy
     {
@@ -346,7 +450,7 @@ public class TransferServiceTests
             container.RegisterInstance<IDependencyService>(new DependencyService(NullLogger<DependencyService>.Instance, container));
 
             // How long the proxy waits for a transferred game to leave, in milliseconds
-            Transfers = new TransferService(StandIn.Create<ISettings>((method, _) => method.Name is "get_KickTimeout" ? 100 : null), Clock);
+            Transfers = new TransferService(StandIn.Create<ISettings>((method, _) => method.Name is "get_KickTimeout" ? 100 : null), Clock, Events);
         }
 
         public Clock Clock { get; } = new();

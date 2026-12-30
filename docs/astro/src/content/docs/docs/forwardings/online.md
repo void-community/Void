@@ -129,4 +129,5 @@ A server logs in only a player that connects anew. So to redirect a player that 
 - Games know the [**Transfer packet**](https://minecraft.wiki/w/Java_Edition_protocol/Packets#Transfer_(configuration)) since Minecraft 1.20.5. An older game can't be redirected to such a server.
 - The address the game connected with has to lead to the same Void again. Another Void behind that address doesn't know the transfer, and sends the player to the server a new player joins.
 - The game closes its connection for the move, and Void closes it after `KickTimeout` milliseconds when the game doesn't. So plugins see the player disconnect, and a new player connect and join the server. `ILinkService.ConnectAsync` ends as for every player that has left, with a `StreamClosedException`.
+- A player that a server kicked is told why once it has joined the next server, as without a transfer. Essentials does that.
 - The game has 30 seconds to connect again. A game that comes later joins the server a new player joins.

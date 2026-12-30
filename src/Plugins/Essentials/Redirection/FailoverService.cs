@@ -8,6 +8,7 @@ using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Network;
 using Void.Proxy.Api.Events.Player;
 using Void.Proxy.Api.Servers;
+using Void.Proxy.Plugins.Common.Events;
 using Void.Proxy.Plugins.Common.Network.Packets.Clientbound;
 
 namespace Void.Proxy.Plugins.Essentials.Redirection;
@@ -33,6 +34,27 @@ public class FailoverService(IServerService servers) : IEventListener
 
         @event.Cancel();
         _kick = (@event.Link.Server, disconnect.Reason);
+    }
+
+    /// <summary>
+    /// Hands the kick over to the player that the game comes back as. A server that logs players in itself gets the player by a transfer,
+    /// where the game connects anew, and this player leaves before it has joined that server.
+    /// </summary>
+    [Subscribe]
+    public void OnPlayerTransferring(PlayerTransferringEvent @event)
+    {
+        if (_kick is not { } kick)
+            return;
+
+        _kick = null;
+        @event.State.Add(kick);
+    }
+
+    [Subscribe]
+    public void OnPlayerTransferred(PlayerTransferredEvent @event)
+    {
+        foreach (var kick in @event.State.OfType<(IServer, Component)>())
+            _kick = kick;
     }
 
     [Subscribe]

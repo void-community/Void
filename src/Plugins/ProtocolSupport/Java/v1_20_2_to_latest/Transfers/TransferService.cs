@@ -11,12 +11,14 @@ using Void.Minecraft.Players.Extensions;
 using Void.Proxy.Api.Events;
 using Void.Proxy.Api.Events.Authentication;
 using Void.Proxy.Api.Events.Player;
+using Void.Proxy.Api.Events.Services;
 using Void.Proxy.Api.Network.Channels;
 using Void.Proxy.Api.Network.Exceptions;
 using Void.Proxy.Api.Players;
 using Void.Proxy.Api.Players.Extensions;
 using Void.Proxy.Api.Servers;
 using Void.Proxy.Api.Settings;
+using Void.Proxy.Plugins.Common.Events;
 using Void.Proxy.Plugins.Common.Extensions;
 using Void.Proxy.Plugins.Common.Services;
 using Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Extensions;
@@ -27,9 +29,10 @@ namespace Void.Proxy.Plugins.ProtocolSupport.Java.v1_20_2_to_latest.Transfers;
 
 /// <summary>
 /// Moves players to servers that log them in themselves. A server logs in only a player that connects anew. So a player that has logged in
-/// already is transferred to the proxy itself, with a cookie that names the server it then joins.
+/// already is transferred to the proxy itself, with a cookie that names the server it then joins. The game comes back as another player, so
+/// listeners hand over what they keep about the player with <see cref="PlayerTransferringEvent"/> and <see cref="PlayerTransferredEvent"/>.
 /// </summary>
-public class TransferService(ISettings settings, TimeProvider timeProvider) : IPluginCommonService
+public class TransferService(ISettings settings, TimeProvider timeProvider, IEventService events) : IPluginCommonService
 {
     private const string CookieKey = "void:transfer";
 
@@ -42,7 +45,7 @@ public class TransferService(ISettings settings, TimeProvider timeProvider) : IP
     // The address each player connected to the proxy with, which its game connects to anew
     private readonly ConditionalWeakTable<IPlayer, IServer> _addresses = [];
 
-    // The servers of the players that are transferred, by the cookie each player got
+    // The players that are transferred, by the cookie each one got: its server, and what listeners keep of it
     private readonly ConcurrentDictionary<Guid, Transfer> _transfers = [];
 
     [Subscribe(PostOrder.First)]
@@ -80,8 +83,11 @@ public class TransferService(ISettings settings, TimeProvider timeProvider) : IP
         if (message is not CookieResponsePacket cookie)
             throw new InvalidOperationException($"Received {message} packet is not {typeof(CookieResponsePacket)} packet");
 
-        if (cookie.Payload is { Length: 16 } payload && _transfers.TryRemove(new Guid(payload), out var transfer))
-            @event.Result = transfer.Server;
+        if (cookie.Payload is not { Length: 16 } payload || !_transfers.TryRemove(new Guid(payload), out var transfer))
+            return;
+
+        @event.Result = transfer.Server;
+        await events.ThrowAsync(new PlayerTransferredEvent(@event.Player, transfer.State), cancellationToken);
     }
 
     [Subscribe(PostOrder.First)]
@@ -91,9 +97,12 @@ public class TransferService(ISettings settings, TimeProvider timeProvider) : IP
         if (@event.Side is not AuthenticationSide.Server || !_addresses.TryGetValue(@event.Player, out var address) || !await @event.Player.IsConfiguringAsync(cancellationToken))
             return;
 
+        var transferring = new PlayerTransferringEvent(@event.Player, []);
+        await events.ThrowAsync(transferring, cancellationToken);
+
         // The cookie alone says which server the player joins when it comes back, so nobody else may guess it
         var cookie = new Guid(RandomNumberGenerator.GetBytes(16));
-        _transfers[cookie] = new Transfer(@event.Link.Server, timeProvider.GetUtcNow() + ReturnTimeout);
+        _transfers[cookie] = new Transfer(@event.Link.Server, [.. transferring.State], timeProvider.GetUtcNow() + ReturnTimeout);
 
         await @event.Link.SendPacketAsync(new StoreCookiePacket { Key = CookieKey, Payload = cookie.ToByteArray() }, cancellationToken);
         await @event.Link.SendPacketAsync(new TransferPacket { Host = address.Host.Split(HostEnd)[0], Port = address.Port }, cancellationToken);
@@ -144,5 +153,5 @@ public class TransferService(ISettings settings, TimeProvider timeProvider) : IP
         return frame.ToArray();
     }
 
-    private sealed record Transfer(IServer Server, DateTimeOffset Expires);
+    private sealed record Transfer(IServer Server, IReadOnlyList<object> State, DateTimeOffset Expires);
 }
